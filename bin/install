@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# makepkg builds in its own clean directory with the packaging flags.
+cd "$ROOT/pkgbuild"
+exec makepkg -fsi "$@"

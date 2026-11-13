@@ -1,0 +1,28 @@
+#!/bin/sh
+# Builds and runs one module's tests on their own: src/real.cpp, src/<module>.cpp
+# and tests/test_<module>.cpp, in build/module-<module>. Lets several modules be
+# worked on at once without one half-finished file breaking the others' build.
+set -eu
+
+MODULE="${1:?usage: bin/test-module <module> [test args]}"
+shift
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+DIR="$ROOT/build/module-$MODULE"
+mkdir -p "$DIR"
+EXTRA_SRC=""; EXTRA_HDR=""
+if [ "$MODULE" != real ]; then EXTRA_SRC="$ROOT/src/$MODULE.cpp"; EXTRA_HDR="$ROOT/src/$MODULE.h"; fi
+cat > "$DIR/module.pro" <<PRO
+QT += core gui qml network testlib
+CONFIG += c++17 testcase
+TARGET = module_tests
+TEMPLATE = app
+INCLUDEPATH += $ROOT/src $ROOT/tests
+LIBS += -lmpfr -lgmp
+SOURCES += $ROOT/tests/main.cpp $ROOT/src/real.cpp $EXTRA_SRC $ROOT/tests/test_$MODULE.cpp
+HEADERS += $ROOT/tests/testregistry.h $ROOT/src/real.h $EXTRA_HDR
+PRO
+cd "$DIR"
+qmake6 module.pro >/dev/null
+make -j"$(nproc)" 2>&1 | grep -E "error|warning: unused|Error" || true
+test -x ./module_tests || { echo "build failed"; make 2>&1 | tail -30; exit 1; }
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= QT_FORCE_STDERR_LOGGING=1 ./module_tests "$@"

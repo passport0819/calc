@@ -1,0 +1,24 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="BitPad.qml">BitPad.qml</file>
+        <file alias="CalcKey.qml">CalcKey.qml</file>
+        <file alias="ConverterPage.qml">ConverterPage.qml</file>
+        <file alias="DateField.qml">DateField.qml</file>
+        <file alias="DatePage.qml">DatePage.qml</file>
+        <file alias="Flyout.qml">Flyout.qml</file>
+        <file alias="Glyph.qml">Glyph.qml</file>
+        <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
+        <file alias="HistoryList.qml">HistoryList.qml</file>
+        <file alias="KeyPad.qml">KeyPad.qml</file>
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="MemoryList.qml">MemoryList.qml</file>
+        <file alias="MemoryRow.qml">MemoryRow.qml</file>
+        <file alias="NumberDisplay.qml">NumberDisplay.qml</file>
+        <file alias="ProgrammerPage.qml">ProgrammerPage.qml</file>
+        <file alias="ScientificPage.qml">ScientificPage.qml</file>
+        <file alias="SidePane.qml">SidePane.qml</file>
+        <file alias="StandardPage.qml">StandardPage.qml</file>
+        <file alias="UnitPicker.qml">UnitPicker.qml</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+    </qresource>
+</RCC>

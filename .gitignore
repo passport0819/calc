@@ -1,0 +1,26 @@
+/build/
+/pkgbuild/pkg/
+/pkgbuild/src/
+*.pkg.tar.*
+# Session-local files and the sandbox's masked dotfiles, never part of the app.
+/.claude/
+/.sitzung-aktiv
+/.uebergabe-schnappschuss.md
+/.bash_profile
+/.bashrc
+/.gitconfig
+/.gitmodules
+/.idea
+/.mcp.json
+/.profile
+/.ripgreprc
+/.vscode
+/.zprofile
+/.zshrc
+
+# Personal project notes stay out of the app's history.
+/UEBERGABE.md
+/RUECKWEG.md
+/GATES.md
+/BEFUND-*.md
+/uebergabe-archiv/

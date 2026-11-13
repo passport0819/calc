@@ -1,0 +1,14 @@
+QT += core gui qml quick quickcontrols2 network testlib dbus
+CONFIG += c++17 testcase
+TARGET = calc_tests
+TEMPLATE = app
+
+INCLUDEPATH += ../src
+LIBS += -lmpfr -lgmp
+RESOURCES += ../src/resources.qrc
+
+# Every source except the app's main(), and every test_*.cpp beside this file.
+APP_SOURCES = $$files(../src/*.cpp)
+APP_SOURCES -= ../src/main.cpp
+SOURCES += main.cpp $$APP_SOURCES $$files(test_*.cpp)
+HEADERS += testregistry.h $$files(../src/*.h)

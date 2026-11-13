@@ -1,0 +1,1283 @@
+#include <QtTest>
+
+#include <QClipboard>
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QImage>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQmlProperty>
+#include <QQuickItem>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+
+#include <ctime>
+
+#include "calcengine.h"
+#include "converter.h"
+#include "datecalc.h"
+#include "programmer.h"
+#include "session.h"
+#include "testregistry.h"
+#include "theme.h"
+#include "translator.h"
+
+// Drives the real QML window offscreen with mouse clicks and key presses, the
+// way the user does: keys are found by objectName ("key_<command>") and
+// clicked at their centre. Every QML warning fails the test that caused it.
+class UiTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+    Theme *m_theme = nullptr;
+    Translator *m_translator = nullptr;
+    CalcEngine *m_calc = nullptr;
+    ProgrammerEngine *m_programmer = nullptr;
+    Converter *m_converter = nullptr;
+    DateCalc *m_datecalc = nullptr;
+    Session *m_session = nullptr;
+    QString m_startMode;
+    bool m_startScientific = false;
+    QQmlApplicationEngine *m_engine = nullptr;
+    QQuickWindow *m_window = nullptr;
+
+    QByteArray m_previousTz;
+    bool m_hadTz = false;
+
+    static inline QStringList s_warnings;
+    static inline QtMessageHandler s_previous = nullptr;
+
+    static void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message) {
+        if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
+            s_warnings << message;
+        if (s_previous)
+            s_previous(type, context, message);
+    }
+
+    static void writeFile(const QString &path, const QByteArray &data) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.write(data);
+    }
+
+    void writeTheme(bool light, const QByteArray &accent) {
+        const QByteArray colors = light
+            ? "mode = \"light\"\naccent = \"" + accent + "\"\nbackground = \"#f4f4f4\"\nlighter_background = \"#ffffff\"\n"
+              "foreground = \"#1a1a1a\"\nmuted = \"#6a6a6a\"\nselection = \"#dddddd\"\nred = \"#c0392b\"\n"
+            : "mode = \"dark\"\naccent = \"" + accent + "\"\nbackground = \"#101014\"\nlighter_background = \"#1c1c22\"\n"
+              "foreground = \"#e8e8ec\"\nmuted = \"#8a8a94\"\nselection = \"#2a2a33\"\nred = \"#e06c75\"\n";
+        const QByteArray shell = light
+            ? "[controls]\nnormal-color = \"#000000\"\nnormal-fill-alpha = 0.04\nnormal-border = \"#000000\"\n"
+              "normal-border-width = 1\nnormal-border-alpha = 0.3\nhover-cursor-fill-alpha = 0.08\n"
+              "hover-cursor-border-alpha = 0.5\npressed-fill-alpha = 0.2\nselected-fill-alpha = 0.15\n[font]\nbase-size = 12\n"
+            : "[controls]\nnormal-color = \"#ffffff\"\nnormal-fill-alpha = 0.04\nnormal-border = \"#ffffff\"\n"
+              "normal-border-width = 1\nnormal-border-alpha = 0.4\nhover-cursor-fill-alpha = 0.08\n"
+              "hover-cursor-border-alpha = 0.6\npressed-fill-alpha = 0.22\nselected-fill-alpha = 0.18\n[font]\nbase-size = 12\n";
+        writeFile(m_dir.filePath("theme/theme/colors.toml"), colors);
+        writeFile(m_dir.filePath("theme/theme/shell.toml"), shell);
+    }
+
+    // Lets bindings, layouts and the scene graph catch up.
+    void settle() {
+        for (int i = 0; i < 3; ++i) {
+            QCoreApplication::processEvents();
+            QTest::qWait(15);
+        }
+    }
+
+    QObject *root() const { return m_engine->rootObjects().constFirst(); }
+
+    static void collect(QQuickItem *item, QList<QQuickItem *> &out) {
+        out << item;
+        const auto children = item->childItems();
+        for (QQuickItem *child : children)
+            collect(child, out);
+    }
+
+    QList<QQuickItem *> allItems() const {
+        QList<QQuickItem *> items;
+        collect(m_window->contentItem(), items);
+        return items;
+    }
+
+    // The visible item with this objectName (pages are loaded one at a time,
+    // but a closed popup can still hold an invisible twin).
+    QQuickItem *find(const QString &name) const {
+        for (QQuickItem *item : allItems())
+            if (item->objectName() == name && item->isVisible())
+                return item;
+        return nullptr;
+    }
+
+    QString display() const {
+        QQuickItem *item = find("display");
+        return item ? item->property("text").toString() : QStringLiteral("<no display>");
+    }
+
+    void click(QQuickItem *item) {
+        QVERIFY(item);
+        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        settle();
+    }
+
+    void clickKey(const QString &command) {
+        QQuickItem *key = find("key_" + command);
+        QVERIFY2(key, qPrintable("no visible key " + command));
+        QVERIFY2(key->isEnabled(), qPrintable("key " + command + " is disabled"));
+        click(key);
+    }
+
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QTest::keyClick(m_window, key, modifiers);
+        settle();
+    }
+
+    // Types text key by key, the way QTest::keyClicks does for widgets.
+    void type(const char *text) {
+        for (const char *c = text; *c; ++c)
+            QTest::keyClick(m_window, *c);
+        settle();
+    }
+
+    void setMode(const QString &mode, int category = -1) {
+        QMetaObject::invokeMethod(root(), "setMode", Q_ARG(QVariant, mode),
+                                  Q_ARG(QVariant, category < 0 ? QVariant() : QVariant(category)));
+        settle();
+    }
+
+    QString mode() const { return root()->property("mode").toString(); }
+
+    void resize(int width, int height) {
+        m_window->resize(width, height);
+        QTRY_COMPARE(m_window->width(), width);
+        QTRY_COMPARE(m_window->height(), height);
+        settle();
+    }
+
+    QString focusName() const {
+        return m_window->activeFocusItem() ? m_window->activeFocusItem()->objectName() : QStringLiteral("<none>");
+    }
+
+    // The popup an item belongs to (its ancestor right below the overlay),
+    // or nullptr for the window's own content. A popup may cover the keys
+    // underneath; keys within one layer must not overlap.
+    static QQuickItem *layerOf(QQuickItem *item) {
+        for (QQuickItem *p = item; p && p->parentItem(); p = p->parentItem())
+            if (QByteArray(p->parentItem()->metaObject()->className()).contains("Overlay"))
+                return p;
+        return nullptr;
+    }
+
+    // True while any popup, drawer or dimmer is shown or still animating.
+    bool overlayBusy() const {
+        for (QQuickItem *item : allItems())
+            if (item->parentItem() && QByteArray(item->parentItem()->metaObject()->className()).contains("Overlay")
+                && item->isVisible())
+                return true;
+        return false;
+    }
+
+    // Closes every popup through the window, the way Escape does, and waits
+    // until their exit transitions are over.
+    void closePopups() {
+        for (int i = 0; i < 5; ++i)
+            QMetaObject::invokeMethod(root(), "closeTopPopup");
+        QTRY_VERIFY(!overlayBusy());
+        settle();
+    }
+
+    // The calendar days drawn as selected, by objectName.
+    QStringList selectedDays() const {
+        QStringList days;
+        for (QQuickItem *item : allItems())
+            if (item->isVisible() && item->objectName().startsWith("day_") && item->property("active").toBool())
+                days << item->objectName();
+        return days;
+    }
+
+    // The height of one line of a Text item after Text.Fit has shrunk it,
+    // which stands for the font size the user actually sees.
+    static qreal lineHeight(QQuickItem *text) {
+        const int lines = qMax(1, text->property("lineCount").toInt());
+        return text->property("contentHeight").toReal() / lines;
+    }
+
+    // The radix row value (HEX, DEC, OCT or BIN) under the main display.
+    QQuickItem *radixValue(const QString &radix) const {
+        QQuickItem *row = find("key_radix" + radix);
+        if (!row)
+            return nullptr;
+        QList<QQuickItem *> items;
+        collect(row, items);
+        for (QQuickItem *item : items)
+            if (item->objectName() == "radixValue")
+                return item;
+        return nullptr;
+    }
+
+    // Every visible key lies inside the window, has room for its label, and no
+    // two keys overlap; the number displays fit their width.
+    void checkGeometry(const QString &label) {
+        settle();
+        const QRectF window(0, 0, m_window->width(), m_window->height());
+        QList<QQuickItem *> keys;
+        QList<QRectF> rects;
+        for (QQuickItem *item : allItems()) {
+            const QString name = item->objectName();
+            if (item->isVisible() && name.startsWith("key_")) {
+                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                QVERIFY2(r.width() >= 8 && r.height() >= 8,
+                         qPrintable(QString("%1: %2 collapsed (%3x%4)").arg(label, name).arg(r.width()).arg(r.height())));
+                QVERIFY2(window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r),
+                         qPrintable(QString("%1: %2 outside the window: %3,%4 %5x%6").arg(label, name)
+                                        .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
+                for (QQuickItem *child : item->childItems()) {
+                    if (child->objectName() == "keylabel" && child->isVisible()) {
+                        const qreal painted = child->property("paintedWidth").toReal();
+                        QVERIFY2(painted <= child->width() + 1,
+                                 qPrintable(QString("%1: label of %2 clipped (%3 > %4)").arg(label, name)
+                                                .arg(painted).arg(child->width())));
+                    }
+                }
+                // Drop-downs elide their text; the chosen value must still show.
+                if (QQuickItem *content = item->property("contentItem").value<QQuickItem *>()) {
+                    QVERIFY2(!content->property("truncated").toBool(),
+                             qPrintable(QString("%1: text '%2' of %3 cut off (%4 wide)").arg(label,
+                                            content->property("text").toString(), name).arg(content->width())));
+                }
+                keys << item;
+                rects << r;
+            }
+            if (item->isVisible() && (name == "display" || name == "fieldValue" || name == "radixValue")) {
+                const qreal painted = item->property("paintedWidth").toReal();
+                QVERIFY2(painted <= item->width() + 0.5,
+                         qPrintable(QString("%1: %2 '%3' wider than its box (%4 > %5)").arg(label, name,
+                                        item->property("text").toString()).arg(painted).arg(item->width())));
+            }
+        }
+        QVERIFY2(keys.size() >= 4, qPrintable(label + ": too few keys found"));
+        for (int i = 0; i < keys.size(); ++i) {
+            for (int j = i + 1; j < keys.size(); ++j) {
+                if (keys[i]->isAncestorOf(keys[j]) || keys[j]->isAncestorOf(keys[i]))
+                    continue;
+                if (layerOf(keys[i]) != layerOf(keys[j]))
+                    continue;
+                const QRectF overlap = rects[i].intersected(rects[j]);
+                QVERIFY2(overlap.width() < 0.5 || overlap.height() < 0.5,
+                         qPrintable(QString("%1: %2 overlaps %3").arg(label, keys[i]->objectName(),
+                                                                      keys[j]->objectName())));
+            }
+        }
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        QVERIFY(QDir(m_dir.path()).mkpath("theme/theme"));
+        QVERIFY(QDir(m_dir.path()).mkpath("rates"));
+        // The window runs west of UTC: a QDate reaches QML as a JS Date at
+        // UTC midnight, which reads as the day before there, so this zone
+        // shows date mistakes that a zone east of UTC would hide.
+        m_hadTz = qEnvironmentVariableIsSet("TZ");
+        m_previousTz = qgetenv("TZ");
+        qputenv("TZ", "America/Los_Angeles");
+        tzset();
+        writeTheme(false, "#7aa2f7");
+        QJsonObject rates{{"USD", 1.08}, {"CHF", 0.94}, {"JPY", 162.37}, {"GBP", 0.86}};
+        QJsonObject cache{{"amount", 1.0}, {"base", "EUR"}, {"date", "2026-11-11"}, {"rates", rates},
+                          {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+        writeFile(m_dir.filePath("rates/rates.json"), QJsonDocument(cache).toJson());
+
+        s_warnings.clear();
+        s_previous = qInstallMessageHandler(messageHandler);
+
+        QQuickStyle::setStyle("Material");
+        m_translator = new Translator(m_dir.filePath("language"), ":/i18n");
+        QCoreApplication::installTranslator(m_translator);
+        m_theme = new Theme(m_dir.filePath("theme"));
+        m_calc = new CalcEngine;
+        m_programmer = new ProgrammerEngine;
+        m_converter = new Converter(m_dir.filePath("rates"), QUrl::fromLocalFile(m_dir.filePath("rates/none.json")));
+        m_datecalc = new DateCalc;
+        // Calc was last closed in Scientific mode.
+        QVERIFY(QDir(m_dir.path()).mkpath("state"));
+        writeFile(m_dir.filePath("state/session.json"), R"({"version": 1, "mode": "scientific"})");
+        m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
+
+        m_engine = new QQmlApplicationEngine;
+        QQmlContext *context = m_engine->rootContext();
+        context->setContextProperty("translator", m_translator);
+        context->setContextProperty("theme", m_theme);
+        context->setContextProperty("calc", m_calc);
+        context->setContextProperty("programmer", m_programmer);
+        context->setContextProperty("converter", m_converter);
+        context->setContextProperty("datecalc", m_datecalc);
+        context->setContextProperty("session", m_session);
+        m_engine->load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!m_engine->rootObjects().isEmpty());
+        m_startMode = mode();
+        m_startScientific = m_calc->scientific();
+        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
+        QVERIFY(m_window);
+        m_window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(m_window));
+        m_window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(m_window));
+        settle();
+        QVERIFY2(s_warnings.isEmpty(), qPrintable(s_warnings.join('\n')));
+    }
+
+    void cleanupTestCase() {
+        delete m_engine;
+        m_engine = nullptr;
+        QCoreApplication::processEvents();
+        delete m_session;
+        delete m_datecalc;
+        delete m_converter;
+        delete m_programmer;
+        delete m_calc;
+        delete m_theme;
+        QCoreApplication::removeTranslator(m_translator);
+        delete m_translator;
+        qInstallMessageHandler(s_previous);
+        if (m_hadTz)
+            qputenv("TZ", m_previousTz);
+        else
+            qunsetenv("TZ");
+        tzset();
+    }
+
+    // Every test starts in a narrow Standard window with a cleared display.
+    void init() {
+        s_warnings.clear();
+        closePopups();
+        resize(400, 640);
+        setMode("standard");
+        m_calc->press("C");
+        settle();
+    }
+
+    void cleanup() {
+        settle();
+        QVERIFY2(s_warnings.isEmpty(), qPrintable("QML warnings:\n" + s_warnings.join('\n')));
+    }
+
+    // The theme files Omarchy writes quote every color, and '#' starts a
+    // TOML comment only outside quotes.
+    void themeReadsQuotedColors() {
+        QCOMPARE(Theme::readValue("accent = \"#7aa2f7\" # the accent\n", {}, "accent"), QString("#7aa2f7"));
+        QCOMPARE(Theme::readValue("accent = '#7aa2f7'\n", {}, "accent"), QString("#7aa2f7"));
+        QCOMPARE(Theme::readValue("[controls]\nnormal-fill-alpha   = 0.04 # idle\n", "controls", "normal-fill-alpha"),
+                 QString("0.04"));
+        QCOMPARE(Theme::readValue("[font]\nbase-size = 12\n", "controls", "base-size"), QString());
+        QCOMPARE(m_theme->accent(), QColor("#7aa2f7"));
+        QCOMPARE(m_theme->background(), QColor("#101014"));
+        QCOMPARE(m_theme->normalBorderAlpha(), 0.4);
+    }
+
+    // G35: the window opens in the mode calc was closed in, and every mode
+    // change goes back to the session.
+    void opensInSavedMode() {
+        QCOMPARE(m_startMode, QString("scientific"));
+        QVERIFY(m_startScientific);
+        setMode("programmer");
+        QCOMPARE(m_session->mode(), QString("programmer"));
+        setMode("converter", 4);
+        QCOMPARE(m_session->mode(), QString("converter"));
+        QVERIFY(m_session->flush());
+        QFile file(m_dir.filePath("state/session.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(saved.value("mode").toString(), QString("converter"));
+        QCOMPARE(saved.value("converterCategory").toInt(), 4);
+    }
+
+    void keyHandlerHasFocusAtStart() {
+        QCOMPARE(focusName(), QString("keyHandler"));
+        QCOMPARE(m_window->title(), QString("Calc"));
+    }
+
+    void clickingSevenPlusEightGivesFifteen() {
+        clickKey("7");
+        clickKey("+");
+        clickKey("8");
+        clickKey("=");
+        QCOMPARE(display(), QString("15"));
+        QCOMPARE(m_calc->display(), QString("15"));
+    }
+
+    // G10, the main bug of the old app: keys must keep working after clicks.
+    void keyboardStillWorksAfterClicks() {
+        clickKey("7");
+        QCOMPARE(display(), QString("7"));
+        press(Qt::Key_8);
+        QCOMPARE(display(), QString("78"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+        clickKey("+");
+        press(Qt::Key_2);
+        QCOMPARE(display(), QString("2"));
+        clickKey("=");
+        QCOMPARE(display(), QString("80"));
+        press(Qt::Key_Plus);
+        clickKey("1");
+        press(Qt::Key_Return);
+        QCOMPARE(display(), QString("81"));
+        // Clicks on the memory row and on empty space keep the keyboard too.
+        clickKey("MS");
+        click(find("expression"));
+        press(Qt::Key_Escape);
+        QCOMPARE(display(), QString("0"));
+        press(Qt::Key_5);
+        QCOMPARE(display(), QString("5"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+    }
+
+    void keyboardWorksAfterPopupsAndDrawer() {
+        // Navigation drawer: open by click, close with Escape, then type.
+        clickKey("nav");
+        QQuickItem *navStandard = find("nav_standard");
+        QVERIFY(navStandard);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("nav_standard"));
+        press(Qt::Key_4);
+        QCOMPARE(display(), QString("4"));
+
+        // Switching mode through the drawer by mouse, then typing.
+        clickKey("nav");
+        click(find("nav_scientific"));
+        QCOMPARE(mode(), QString("scientific"));
+        QTRY_VERIFY(!find("nav_scientific"));
+        press(Qt::Key_2);
+        QCOMPARE(display(), QString("2"));
+
+        // A flyout: Escape closes it without clearing the display.
+        clickKey("trig");
+        QVERIFY(find("key_sin"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("key_sin"));
+        QCOMPARE(display(), QString("2"));
+        press(Qt::Key_3);
+        QCOMPARE(display(), QString("23"));
+
+        // A unit drop-down in the converter.
+        setMode("converter", Converter::Length);
+        clickKey("unit0");
+        press(Qt::Key_Escape);
+        press(Qt::Key_CapsLock); // a stray key the converter ignores
+        press(Qt::Key_Escape);
+        press(Qt::Key_9);
+        QCOMPARE(m_converter->fromValue(), QString("9"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+    }
+
+    void numpadAndReturn() {
+        press(Qt::Key_1, Qt::KeypadModifier);
+        press(Qt::Key_2, Qt::KeypadModifier);
+        press(Qt::Key_Asterisk, Qt::KeypadModifier);
+        press(Qt::Key_3, Qt::KeypadModifier);
+        press(Qt::Key_Enter, Qt::KeypadModifier);
+        QCOMPARE(display(), QString("36"));
+        // The German numpad's comma is the decimal point.
+        QTest::keyClick(m_window, Qt::Key_Comma, Qt::KeypadModifier);
+        press(Qt::Key_5, Qt::KeypadModifier);
+        QCOMPARE(display(), QString("0.5"));
+        press(Qt::Key_Plus, Qt::KeypadModifier);
+        press(Qt::Key_1);
+        press(Qt::Key_Return);
+        QCOMPARE(display(), QString("1.5"));
+    }
+
+    void escapeClears() {
+        press(Qt::Key_1);
+        press(Qt::Key_2);
+        press(Qt::Key_Plus);
+        press(Qt::Key_3);
+        QVERIFY(!find("expression")->property("text").toString().isEmpty());
+        press(Qt::Key_Escape);
+        QCOMPARE(display(), QString("0"));
+        QCOMPARE(find("expression")->property("text").toString(), QString());
+    }
+
+    void altTwoSwitchesToScientific() {
+        press(Qt::Key_2, Qt::AltModifier);
+        QCOMPARE(mode(), QString("scientific"));
+        QVERIFY(m_calc->scientific());
+        QCOMPARE(find("modeTitle")->property("text").toString(), QString("Scientific"));
+        // Precedence by click.
+        clickKey("2");
+        clickKey("+");
+        clickKey("3");
+        clickKey("*");
+        clickKey("4");
+        clickKey("=");
+        QCOMPARE(display(), QString("14"));
+        // And by key, with parentheses.
+        type("(2+3)*4");
+        settle();
+        QCOMPARE(m_calc->openParens(), 0);
+        press(Qt::Key_Return);
+        QCOMPARE(display(), QString("20"));
+        // The "(" key shows how many brackets are open.
+        clickKey("(");
+        QCOMPARE(find("key_(")->property("text").toString(), QString("(₁"));
+        clickKey("C");
+        // 2nd swaps x² for x³.
+        clickKey("3");
+        clickKey("second");
+        QVERIFY(find("key_cube"));
+        clickKey("cube");
+        QCOMPARE(display(), QString("27"));
+        clickKey("second");
+        QVERIFY(find("key_square"));
+        // A flyout function by click, then the keyboard.
+        clickKey("C");
+        press(Qt::Key_3);
+        press(Qt::Key_0);
+        clickKey("trig");
+        clickKey("sin");
+        QCOMPARE(display(), QString("0.5"));
+        press(Qt::Key_Q); // Q is x² on Windows, not quit.
+        QCOMPARE(display(), QString("0.25"));
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        QVERIFY(!m_calc->scientific());
+    }
+
+    // 2nd and hyp relabel the flyout's keys in place instead of rebuilding
+    // them (a rebuilt key would be a new item, and could flicker).
+    void trigTogglesKeepTheSameKeys() {
+        press(Qt::Key_2, Qt::AltModifier);
+        QCOMPARE(mode(), QString("scientific"));
+        clickKey("C");
+        clickKey("trig");
+        QPointer<QQuickItem> sine = find("key_sin");
+        QVERIFY(sine);
+        clickKey("trig2nd");
+        QVERIFY(sine);
+        QCOMPARE(sine->property("command").toString(), QString("asin"));
+        QCOMPARE(sine->property("text").toString(), QString("sin⁻¹"));
+        clickKey("hyp");
+        QVERIFY(sine);
+        QCOMPARE(sine->property("command").toString(), QString("asinh"));
+        QCOMPARE(sine->property("text").toString(), QString("sinh⁻¹"));
+        QCOMPARE(find("key_asinh"), sine.data());
+        clickKey("trig2nd");
+        clickKey("hyp");
+        QVERIFY(sine);
+        QCOMPARE(sine->property("command").toString(), QString("sin"));
+        // Choosing a function still works and closes the flyout.
+        press(Qt::Key_0);
+        click(sine);
+        QCOMPARE(display(), QString("0"));
+        QTRY_VERIFY(!find("key_sin"));
+        press(Qt::Key_1, Qt::AltModifier);
+    }
+
+    // The language file is where omarchy-language writes it.
+    void languageFileFollowsOmarchy() {
+        const QByteArray file = qgetenv("OMARCHY_LANGUAGE_FILE"), config = qgetenv("XDG_CONFIG_HOME");
+        const bool hadFile = qEnvironmentVariableIsSet("OMARCHY_LANGUAGE_FILE");
+        const bool hadConfig = qEnvironmentVariableIsSet("XDG_CONFIG_HOME");
+        qputenv("OMARCHY_LANGUAGE_FILE", "/tmp/somewhere/language");
+        qputenv("XDG_CONFIG_HOME", "/tmp/config");
+        QCOMPARE(Translator::defaultLanguageFile(), QString("/tmp/somewhere/language"));
+        qputenv("OMARCHY_LANGUAGE_FILE", "");
+        QCOMPARE(Translator::defaultLanguageFile(), QString("/tmp/config/omarchy/language"));
+        qunsetenv("OMARCHY_LANGUAGE_FILE");
+        qputenv("XDG_CONFIG_HOME", "");
+        QCOMPARE(Translator::defaultLanguageFile(), QDir::homePath() + "/.config/omarchy/language");
+        qunsetenv("XDG_CONFIG_HOME");
+        QCOMPARE(Translator::defaultLanguageFile(), QDir::homePath() + "/.config/omarchy/language");
+
+        // The translator itself reads that file when given none.
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile language(dir.filePath("language"));
+        QVERIFY(language.open(QIODevice::WriteOnly));
+        language.write("de\n");
+        language.close();
+        const QLocale locale;
+        qputenv("OMARCHY_LANGUAGE_FILE", dir.filePath("language").toLocal8Bit());
+        {
+            Translator translator;
+            QCOMPARE(translator.language(), QString("de"));
+        }
+        QLocale::setDefault(locale);
+        qunsetenv("OMARCHY_LANGUAGE_FILE");
+
+        if (hadFile) qputenv("OMARCHY_LANGUAGE_FILE", file);
+        if (hadConfig) qputenv("XDG_CONFIG_HOME", config);
+    }
+
+    void programmerRadixClickAndHexTyping() {
+        press(Qt::Key_3, Qt::AltModifier);
+        QCOMPARE(mode(), QString("programmer"));
+        clickKey("radixHEX");
+        QCOMPARE(m_programmer->radix(), 16);
+        QVERIFY(find("key_hexA")->isEnabled());
+        press(Qt::Key_F);
+        press(Qt::Key_F);
+        QCOMPARE(display(), QString("FF"));
+        QCOMPARE(m_programmer->dec(), QString("255"));
+        clickKey("hexA");
+        QCOMPARE(display(), QString("FFA"));
+        clickKey("radixDEC");
+        QCOMPARE(m_programmer->radix(), 10);
+        QVERIFY(!find("key_hexA")->isEnabled());
+        QVERIFY(!find("key_.")->isEnabled());
+        QCOMPARE(display(), QString("4,090"));
+        // Word size and the bit pad.
+        clickKey("wordsize");
+        QCOMPARE(m_programmer->wordSizeName(), QString("DWORD"));
+        clickKey("bitpad");
+        QVERIFY(find("key_bit0"));
+        QVERIFY(!find("key_7"));
+        clickKey("bit0");
+        QCOMPARE(m_programmer->dec(), QString("4,091"));
+        QVERIFY(!find("key_bit40")->isEnabled());
+        press(Qt::Key_Escape);
+        QCOMPARE(display(), QString("0"));
+        clickKey("fullpad");
+        // Bitwise flyout by click: 12 AND 10 = 8.
+        clickKey("1");
+        clickKey("2");
+        clickKey("bitwise");
+        clickKey("and");
+        press(Qt::Key_1);
+        press(Qt::Key_0);
+        press(Qt::Key_Return);
+        QCOMPARE(display(), QString("8"));
+        // Shift mode radio switches the shift keys to rotations.
+        clickKey("bitshift");
+        clickKey("shift_rotate");
+        QCOMPARE(m_programmer->shiftMode(), QString("rotate"));
+        QCOMPARE(find("key_lsh")->property("text").toString(), QString("RoL"));
+        clickKey("bitshift");
+        clickKey("shift_arithmetic");
+        clickKey("wordsize");
+        clickKey("wordsize");
+        clickKey("wordsize");
+        QCOMPARE(m_programmer->wordSizeName(), QString("QWORD"));
+        press(Qt::Key_Escape);
+    }
+
+    void converterTypingUpdatesOtherField() {
+        setMode("converter", Converter::Length);
+        QCOMPARE(find("modeTitle")->property("text").toString(), QString("Length"));
+        m_converter->setActiveField(0);
+        m_converter->press("CE");
+        settle();
+        const QVariantList units = m_converter->currentUnits();
+        int inch = -1, cm = -1;
+        for (int i = 0; i < units.size(); ++i) {
+            const QString abbreviation = units[i].toMap().value("abbreviation").toString();
+            if (abbreviation == "in") inch = i;
+            if (abbreviation == "cm") cm = i;
+        }
+        QVERIFY(inch >= 0 && cm >= 0);
+        m_converter->setFromUnit(inch);
+        m_converter->setToUnit(cm);
+        settle();
+        clickKey("1");
+        clickKey("2");
+        QCOMPARE(m_converter->fromValue(), QString("12"));
+        QCOMPARE(m_converter->toValue(), QString("30.48"));
+        press(Qt::Key_5);
+        QCOMPARE(m_converter->fromValue(), QString("125"));
+        QCOMPARE(m_converter->toValue(), QString("317.5"));
+        // The unit picker shows the converter's unit.
+        QCOMPARE(find("key_unit0")->property("currentIndex").toInt(), inch);
+        // Clicking the lower field makes it the one the keypad types into.
+        clickKey("field1");
+        QCOMPARE(m_converter->activeField(), 1);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Delete);
+        clickKey("2");
+        clickKey("5");
+        clickKey(".");
+        clickKey("4");
+        QCOMPARE(m_converter->toValue(), QString("25.4"));
+        QCOMPARE(m_converter->fromValue(), QString("10"));
+        // ± only where negative values make sense.
+        QVERIFY(!find("key_negate")->isEnabled());
+        setMode("converter", Converter::Temperature);
+        QVERIFY(find("key_negate")->isEnabled());
+        // Currency shows the rate line and the date of the rates.
+        setMode("converter", Converter::Currency);
+        QVERIFY(find("key_updaterates"));
+        QVERIFY(!m_converter->currencyRatio().isEmpty());
+        m_converter->setActiveField(0);
+    }
+
+    void historyEntryClickRecalls() {
+        resize(1100, 800);
+        QVERIFY(find("sidePane"));
+        QVERIFY(!find("key_history")); // the pane replaces the history button
+        QVERIFY(!find("key_memlist"));
+        m_calc->clearHistory();
+        type("5+3=");
+        type("2*4=");
+        settle();
+        QCOMPARE(display(), QString("8"));
+        type("9");
+        settle();
+        clickKey("tabhistory");
+        QQuickItem *older = find("history_1");
+        QVERIFY(older);
+        click(older);
+        QCOMPARE(display(), QString("8"));
+        QCOMPARE(find("expression")->property("text").toString(), QString("5 + 3 ="));
+        press(Qt::Key_Return); // repeats + 3
+        QCOMPARE(display(), QString("11"));
+
+        // Narrow: the history button opens a sheet; a click recalls and closes it.
+        resize(400, 640);
+        QVERIFY(!find("sidePane"));
+        clickKey("history");
+        QQuickItem *newest = find("history_0");
+        QVERIFY(newest);
+        click(newest);
+        QTRY_VERIFY(!find("history_0"));
+        QCOMPARE(display(), QString("11"));
+        // Ctrl+H opens it too, and typing still works afterwards.
+        press(Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(find("history_0"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("history_0"));
+        press(Qt::Key_7);
+        QCOMPARE(display(), QString("7"));
+    }
+
+    void memoryListAndItemButtons() {
+        m_calc->memoryAction("MC", -1);
+        settle();
+        QVERIFY(!find("key_MR")->isEnabled());
+        press(Qt::Key_6);
+        clickKey("MS");
+        press(Qt::Key_Escape);
+        clickKey("MR");
+        QCOMPARE(display(), QString("6"));
+        clickKey("memlist");
+        QQuickItem *item = find("memory_0");
+        QVERIFY(item);
+        // The per-item buttons show without hovering (the mouse is moved to
+        // a corner away from the list first).
+        QTest::mouseMove(m_window, QPoint(1, 1));
+        settle();
+        QQuickItem *plus = find("mem_M+_0");
+        QVERIFY(plus);
+        QVERIFY(find("mem_MC_0"));
+        QVERIFY(find("mem_M-_0"));
+        QCOMPARE(plus->opacity(), 1.0);
+        QCOMPARE(plus->parentItem()->opacity(), 1.0);
+        press(Qt::Key_4);
+        click(plus);
+        QCOMPARE(m_calc->memory().value(0).toString(), QString("10"));
+        press(Qt::Key_Escape); // closes the sheet first
+        QTRY_VERIFY(!find("memory_0"));
+        QCOMPARE(display(), QString("4"));
+        m_calc->memoryAction("MC", -1);
+    }
+
+    // With more values than fit, the list's scroll bar lies over the items'
+    // right edge; the M− button must stay clear of it and take the click.
+    // The buttons also name the value they act on.
+    void memoryButtonsClearOfScrollBar() {
+        m_calc->memoryAction("MC", -1);
+        settle();
+        for (int i = 1; i <= 12; ++i) {
+            press(Qt::Key_Escape);
+            press(Qt::Key(Qt::Key_0 + i % 10));
+            m_calc->memoryAction("MS", -1);
+        }
+        settle();
+        press(Qt::Key_Escape);
+        press(Qt::Key_5);
+        clickKey("memlist");
+        QTRY_VERIFY(find("memory_0"));
+        QQuickItem *minus = find("mem_M-_0");
+        QVERIFY(minus);
+        QQuickItem *bar = nullptr;
+        for (QQuickItem *item : allItems())
+            if (item->objectName() == "memoryScrollBar")
+                bar = item;
+        QVERIFY(bar);
+        QTRY_VERIFY(bar->isVisible()); // the list does overflow
+        const QRectF button = minus->mapRectToScene(QRectF(0, 0, minus->width(), minus->height()));
+        const QRectF track = bar->mapRectToScene(QRectF(0, 0, bar->width(), bar->height()));
+        QVERIFY2(button.right() <= track.left(),
+                 qPrintable(QString("M− ends at %1, scroll bar starts at %2").arg(button.right()).arg(track.left())));
+        // A click 2 px inside the button's right edge reaches the button.
+        const QString before = m_calc->memory().value(0).toString();
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier,
+                          QPoint(int(button.right()) - 2, int(button.center().y())));
+        settle();
+        QCOMPARE(before, QString("2"));
+        QCOMPARE(m_calc->memory().value(0).toString(), QString("-3"));
+        // The list was rebuilt with the new value; look the button up again.
+        minus = find("mem_M-_0");
+        QVERIFY(minus);
+        QCOMPARE(QQmlProperty(minus, "Accessible.name", qmlContext(minus)).read().toString(),
+                 QString("Subtract from memory item -3"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("memory_0"));
+        m_calc->memoryAction("MC", -1);
+    }
+
+    void dateCalculationPickers() {
+        press(Qt::Key_4, Qt::AltModifier);
+        QCOMPARE(mode(), QString("date"));
+        m_datecalc->setDifferenceMode(true);
+        m_datecalc->setFromDate(QDate(2026, 3, 10));
+        m_datecalc->setToDate(QDate(2026, 3, 10));
+        settle();
+        QCOMPARE(find("differenceText")->property("text").toString(), QString("Same dates"));
+        clickKey("from");
+        QQuickItem *day = find("day_2026_3_20");
+        QVERIFY(day);
+        click(day);
+        QCOMPARE(m_datecalc->fromDate(), QDate(2026, 3, 20));
+        QTRY_VERIFY(!find("day_2026_3_20"));
+        QCOMPARE(find("differenceText")->property("text").toString(), QString("1 week, 3 days"));
+        // Month navigation.
+        clickKey("to");
+        click(find("calendar_next"));
+        QQuickItem *april = find("day_2026_4_5");
+        QVERIFY(april);
+        click(april);
+        QCOMPARE(m_datecalc->toDate(), QDate(2026, 4, 5));
+        // Add or subtract days.
+        m_datecalc->setDifferenceMode(false);
+        m_datecalc->setStartDate(QDate(2026, 1, 31));
+        m_datecalc->setSubtract(false);
+        m_datecalc->setYears(0);
+        m_datecalc->setMonths(1);
+        m_datecalc->setDays(0);
+        settle();
+        clickKey("subtract");
+        QVERIFY(m_datecalc->subtract());
+        clickKey("add");
+        QCOMPARE(find("resultText")->property("text").toString(), m_datecalc->resultText());
+        QVERIFY(!m_datecalc->resultText().isEmpty());
+        // Keys still reach the window: Alt+1 goes back.
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        m_datecalc->setDifferenceMode(true);
+    }
+
+    void helpAndClipboard() {
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("helpContent"));
+        QTest::keyClick(m_window, Qt::Key_Question, Qt::ShiftModifier, 0);
+        QTRY_VERIFY(find("helpContent"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("helpContent"));
+        press(Qt::Key_1);
+        press(Qt::Key_2);
+        press(Qt::Key_3);
+        press(Qt::Key_4);
+        QCOMPARE(display(), QString("1,234"));
+        press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("1234"));
+        QGuiApplication::clipboard()->setText("42");
+        press(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(display(), QString("42"));
+    }
+
+    void keysDoNothingBehindHelpOrNavigation() {
+        press(Qt::Key_7);
+        QCOMPARE(display(), QString("7"));
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        press(Qt::Key_5);
+        press(Qt::Key_Return);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("helpContent"));
+        QCOMPARE(display(), QString("7"));
+
+        clickKey("nav");
+        QTRY_VERIFY(find("nav_standard"));
+        press(Qt::Key_9);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("nav_standard"));
+        QCOMPARE(display(), QString("7"));
+        press(Qt::Key_1);
+        QCOMPARE(display(), QString("71"));
+    }
+
+    void themeChangesApplyLive() {
+        QQuickItem *equals = find("key_=");
+        QVERIFY(equals);
+        auto background = [&] {
+            return equals->property("background").value<QQuickItem *>()->property("color").value<QColor>();
+        };
+        QCOMPARE(background(), QColor("#7aa2f7"));
+        writeTheme(true, "#d35400");
+        QTRY_COMPARE(background(), QColor("#d35400"));
+        QTRY_COMPARE(m_window->color(), QColor("#f4f4f4"));
+        settle();
+        checkGeometry("light theme");
+        writeTheme(false, "#7aa2f7");
+        QTRY_COMPARE(background(), QColor("#7aa2f7"));
+        QTRY_COMPARE(m_window->color(), QColor("#101014"));
+    }
+
+    // The calendar marks the model's day and keeps to its limits in a time
+    // zone west of UTC (the test window runs in one).
+    void calendarMarksTheModelDay() {
+        setMode("date");
+        m_datecalc->setDifferenceMode(true);
+        const QDate dates[] = {QDate(2026, 3, 1), QDate(1601, 1, 1), QDate(9999, 12, 31)};
+        for (const QDate date : dates) {
+            m_datecalc->setFromDate(date);
+            settle();
+            QCOMPARE(m_datecalc->fromDate(), date);
+            clickKey("from");
+            const QString cell = QString("day_%1_%2_%3").arg(date.year()).arg(date.month()).arg(date.day());
+            QCOMPARE(selectedDays(), QStringList{cell});
+            QVERIFY2(find(cell)->isEnabled(), qPrintable(cell + " is disabled"));
+            // The calendar opens on the model's month: the first of it is shown.
+            QVERIFY(find(QString("day_%1_%2_1").arg(date.year()).arg(date.month())));
+            closePopups();
+        }
+        // Nothing before 1601-01-01 or after 9999-12-31 can be picked.
+        m_datecalc->setFromDate(QDate(1601, 1, 1));
+        settle();
+        clickKey("from");
+        QQuickItem *before = find("day_1600_12_31");
+        QVERIFY(before);
+        QVERIFY(!before->isEnabled());
+        QVERIFY(!find("calendar_previous")->isEnabled());
+        closePopups();
+        m_datecalc->setFromDate(QDate(9999, 12, 31));
+        settle();
+        clickKey("from");
+        QVERIFY(!find("calendar_next")->isEnabled());
+        click(find("day_9999_12_30"));
+        QCOMPARE(m_datecalc->fromDate(), QDate(9999, 12, 30));
+        closePopups();
+        m_datecalc->setFromDate(QDate(2026, 3, 10));
+        settle();
+    }
+
+    // Windows closes a light-dismiss flyout when the window changes size; a
+    // flyout left open could end up outside the window or away from its button.
+    void flyoutClosesWhenTheWindowResizes() {
+        resize(1000, 700);
+        setMode("scientific");
+        clickKey("func");
+        QVERIFY(find("key_floor"));
+        resize(320, 500);
+        QTRY_VERIFY(!find("key_floor"));
+        resize(400, 640);
+        clickKey("func");
+        QVERIFY(find("key_floor"));
+        resize(900, 700);
+        QTRY_VERIFY(!find("key_floor"));
+        QVERIFY(!overlayBusy());
+    }
+
+    // A flyout that is closing takes no more clicks: a double click on an
+    // entry applies it once, and a click right after choosing an entry
+    // reaches the key under the flyout.
+    void closingFlyoutTakesNoClicks() {
+        resize(400, 640);
+        setMode("scientific");
+        type("30");
+        clickKey("trig");
+        QQuickItem *sine = find("key_sin");
+        QVERIFY(sine);
+        QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier,
+                           sine->mapToScene(QPointF(sine->width() / 2, sine->height() / 2)).toPoint());
+        settle();
+        QVERIFY2(!find("expression")->property("text").toString().contains("(sin"),
+                 qPrintable(find("expression")->property("text").toString()));
+        closePopups();
+        m_calc->press("C");
+
+        setMode("programmer");
+        type("12");
+        clickKey("bitwise");
+        QQuickItem *notKey = find("key_not");
+        QVERIFY(notKey);
+        QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier,
+                           notKey->mapToScene(QPointF(notKey->width() / 2, notKey->height() / 2)).toPoint());
+        settle();
+        QVERIFY2(!find("expression")->property("text").toString().contains("NOT(NOT"),
+                 qPrintable(find("expression")->property("text").toString()));
+        closePopups();
+        m_programmer->press("C");
+
+        // Choose an entry, then click at once on a page key under it.
+        clickKey("bitshift");
+        QQuickItem *logical = find("key_shift_logical");
+        QVERIFY(logical);
+        const QPointF point = logical->mapToScene(QPointF(logical->width() / 2, logical->height() / 2));
+        QQuickItem *under = nullptr;
+        for (QQuickItem *item : allItems()) {
+            if (item->isVisible() && item->isEnabled() && item->objectName().startsWith("key_") && !layerOf(item)
+                && item->mapRectToScene(QRectF(0, 0, item->width(), item->height())).contains(point))
+                under = item;
+        }
+        QVERIFY2(under, "no page key under the Logical shift entry");
+        QSignalSpy clicked(under, SIGNAL(clicked()));
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, point.toPoint());
+        QCOMPARE(m_programmer->shiftMode(), QString("logical"));
+        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, point.toPoint());
+        settle();
+        QCOMPARE(clicked.count(), 1);
+        closePopups();
+        m_programmer->setShiftMode("arithmetic");
+        m_programmer->press("C");
+        settle();
+    }
+
+    // The opener opens its flyout again right after it was closed by Escape
+    // or by choosing an entry, and still closes it when clicked while open.
+    void flyoutOpenerReactsAtOnce() {
+        setMode("scientific");
+        clickKey("trig");
+        QVERIFY(find("key_sin"));
+        press(Qt::Key_Escape);
+        QVERIFY(!find("key_sin"));
+        clickKey("trig");
+        QVERIFY2(find("key_sin"), "the flyout did not open again after Escape");
+        clickKey("trig");
+        QTRY_VERIFY(!find("key_sin"));
+        clickKey("trig");
+        QVERIFY2(find("key_sin"), "the flyout did not open again after the opener closed it");
+        clickKey("sin");
+        QVERIFY(!find("key_sin"));
+        clickKey("trig");
+        QVERIFY2(find("key_sin"), "the flyout did not open again after choosing an entry");
+        closePopups();
+        m_calc->press("C");
+    }
+
+    // A 64-bit binary value wraps rather than shrinking below the radix rows.
+    void binaryDisplayStaysReadable() {
+        setMode("programmer");
+        const QSize sizes[] = {QSize(320, 500), QSize(400, 640), QSize(640, 640)};
+        for (const QSize size : sizes) {
+            resize(size.width(), size.height());
+            m_programmer->press("HEX");
+            type("FFFFFFFFFFFFFFFF");
+            m_programmer->press("BIN");
+            settle();
+            QQuickItem *value = find("display");
+            QQuickItem *bin = radixValue("BIN");
+            QVERIFY(value && bin);
+            const QString label = QString("%1x%2: display %3 px, BIN row %4 px")
+                                      .arg(size.width()).arg(size.height())
+                                      .arg(lineHeight(value)).arg(lineHeight(bin));
+            QVERIFY2(lineHeight(value) >= lineHeight(bin), qPrintable(label));
+            QVERIFY2(lineHeight(value) >= m_theme->fontSize(), qPrintable(label));
+            checkGeometry(label);
+            m_programmer->press("C");
+            m_programmer->press("DEC");
+        }
+    }
+
+    // The rates footer shows its whole text, the date included, at the
+    // smallest window size.
+    void currencyStatusFitsTheNarrowWindow() {
+        resize(320, 500);
+        setMode("converter", Converter::Currency);
+        clickKey("updaterates");
+        QQuickItem *status = find("ratesStatus");
+        QVERIFY(status);
+        QTRY_VERIFY(status->property("text").toString().startsWith("Offline"));
+        settle();
+        QVERIFY2(!status->property("truncated").toBool(),
+                 qPrintable(QString("'%1' cut off at %2 px").arg(status->property("text").toString())
+                                .arg(status->width())));
+        checkGeometry("currency offline at 320x500");
+    }
+
+    // G12/G13: every mode at the smallest and a large window size.
+    void geometryAndWarningsInEveryMode_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::newRow("320x500") << 320 << 500;
+        QTest::newRow("1100x800") << 1100 << 800;
+    }
+
+    void geometryAndWarningsInEveryMode() {
+        QFETCH(int, width);
+        QFETCH(int, height);
+        resize(width, height);
+        const QString size = QString("%1x%2 ").arg(width).arg(height);
+
+        setMode("standard");
+        type("1234567890123456");
+        settle();
+        checkGeometry(size + "standard, 16 digits");
+        m_calc->press("C");
+        type("1/0=");
+        settle();
+        QCOMPARE(display(), QString("Cannot divide by zero"));
+        checkGeometry(size + "standard, error");
+        m_calc->press("C");
+
+        setMode("scientific");
+        type("12345678901234567890123456789012");
+        settle();
+        checkGeometry(size + "scientific, 32 digits");
+        clickKey("second");
+        checkGeometry(size + "scientific, 2nd");
+        clickKey("second");
+        clickKey("trig");
+        checkGeometry(size + "scientific, trigonometry flyout");
+        closePopups();
+        m_calc->press("C");
+
+        setMode("programmer");
+        m_programmer->press("HEX");
+        type("FFFFFFFFFFFFFFFF");
+        m_programmer->press("BIN");
+        settle();
+        checkGeometry(size + "programmer, 64 bits in BIN");
+        clickKey("bitpad");
+        checkGeometry(size + "programmer, bit pad");
+        clickKey("fullpad");
+        clickKey("bitshift");
+        checkGeometry(size + "programmer, bit shift flyout");
+        closePopups();
+        m_programmer->press("C");
+        m_programmer->press("DEC");
+
+        setMode("date");
+        m_datecalc->setDifferenceMode(true);
+        settle();
+        checkGeometry(size + "date difference");
+        clickKey("from");
+        checkGeometry(size + "date calendar");
+        closePopups();
+        m_datecalc->setDifferenceMode(false);
+        m_datecalc->setYears(12);
+        m_datecalc->setMonths(7);
+        m_datecalc->setDays(365);
+        settle();
+        checkGeometry(size + "date add");
+        m_datecalc->setYears(0);
+        m_datecalc->setMonths(0);
+        m_datecalc->setDays(0);
+        m_datecalc->setDifferenceMode(true);
+
+        for (int category = 0; category < Converter::CategoryCount; ++category) {
+            setMode("converter", category);
+            m_converter->setActiveField(0);
+            m_converter->press("CE");
+            type("123456789012345");
+            settle();
+            checkGeometry(size + "converter " + m_converter->categories().at(category));
+            m_converter->press("CE");
+        }
+
+        // The side pane at the large size, both tabs.
+        if (width >= 640) {
+            setMode("standard");
+            QVERIFY(find("sidePane"));
+            clickKey("tabmemory");
+            checkGeometry(size + "memory tab");
+            clickKey("tabhistory");
+        } else {
+            setMode("standard");
+            clickKey("history");
+            checkGeometry(size + "history sheet");
+            closePopups();
+        }
+
+        clickKey("nav");
+        settle();
+        QVERIFY(find("nav_standard"));
+        QVERIFY(find("nav_converter_0"));
+        closePopups();
+    }
+
+    // Writes PNGs of the window for a human to look at, only when asked to:
+    // CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the test theme.
+    void renderForReview() {
+        const QString directory = qEnvironmentVariable("CALC_RENDER_DIR");
+        if (directory.isEmpty())
+            QSKIP("set CALC_RENDER_DIR to write renders");
+        QVERIFY(QDir().mkpath(directory));
+        auto save = [&](const QString &name) {
+            settle();
+            QTest::qWait(100);
+            const QImage image = m_window->grabWindow();
+            QVERIFY(!image.isNull());
+            QVERIFY(image.save(directory + "/" + name + ".png"));
+        };
+        m_calc->clearHistory();
+        m_calc->memoryAction("MC", -1);
+
+        resize(760, 640);
+        type("1250*12=");
+        type("15000-1234.5=");
+        m_calc->memoryAction("MS", -1);
+        type("2+3*4");
+        save("standard");
+
+        resize(420, 680);
+        setMode("scientific");
+        type("(2+3)*4^2");
+        save("scientific");
+
+        resize(440, 700);
+        setMode("programmer");
+        m_programmer->press("HEX");
+        type("1F4A");
+        save("programmer");
+
+        resize(400, 640);
+        setMode("converter", Converter::Length);
+        m_converter->setActiveField(0);
+        m_converter->press("CE");
+        type("12");
+        save("converter");
+
+        setMode("date");
+        m_datecalc->setFromDate(QDate(2026, 3, 1));
+        m_datecalc->setToDate(QDate(2027, 5, 18));
+        save("date");
+
+        resize(320, 500);
+        setMode("programmer");
+        m_programmer->press("C");
+        m_programmer->press("HEX");
+        type("FFFFFFFFFFFFFFFF");
+        m_programmer->press("BIN");
+        save("programmer-bin-narrow");
+        m_programmer->press("C");
+        m_programmer->press("DEC");
+
+        setMode("date");
+        m_datecalc->setDifferenceMode(false);
+        m_datecalc->setYears(12);
+        m_datecalc->setMonths(7);
+        m_datecalc->setDays(365);
+        save("date-add-narrow");
+        m_datecalc->setYears(0);
+        m_datecalc->setMonths(0);
+        m_datecalc->setDays(0);
+        m_datecalc->setDifferenceMode(true);
+
+        setMode("standard");
+        m_calc->press("C");
+        type("98765.4321");
+        save("standard-narrow");
+        m_calc->press("C");
+    }
+};
+
+CALC_TEST(UiTests)
+#include "test_ui.moc"
