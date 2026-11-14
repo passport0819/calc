@@ -22,6 +22,7 @@
 #include "converter.h"
 #include "datecalc.h"
 #include "notepad.h"
+#include "ratetable.h"
 #include "programmer.h"
 #include "session.h"
 #include "testregistry.h"
@@ -162,8 +163,13 @@ class UiTests : public QObject {
 
     // Types text key by key, the way QTest::keyClicks does for widgets.
     void type(const char *text) {
-        for (const char *c = text; *c; ++c)
-            QTest::keyClick(m_window, *c);
+        // ASCII as key clicks; "€", "×" and the like as text-only key events.
+        for (const QChar c : QString::fromUtf8(text)) {
+            if (c.unicode() < 128)
+                QTest::keyClick(m_window, char(c.unicode()));
+            else
+                QTest::sendKeyEvent(QTest::Click, m_window, Qt::Key_unknown, QString(c), Qt::NoModifier);
+        }
         settle();
     }
 
@@ -324,6 +330,10 @@ private slots:
         QJsonObject cache{{"amount", 1.0}, {"base", "EUR"}, {"date", "2026-11-11"}, {"rates", rates},
                           {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
         writeFile(m_dir.filePath("rates/rates.json"), QJsonDocument(cache).toJson());
+        QJsonObject market{{"date", "2026-11-12"},
+                           {"eur", QJsonObject{{"afn", 80.5}, {"btc", 0.0000162}, {"kwd", 0.34}}},
+                           {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+        writeFile(m_dir.filePath("rates/rates-market.json"), QJsonDocument(market).toJson());
 
         s_warnings.clear();
         s_previous = qInstallMessageHandler(messageHandler);
@@ -334,13 +344,16 @@ private slots:
         m_theme = new Theme(m_dir.filePath("theme"));
         m_calc = new CalcEngine;
         m_programmer = new ProgrammerEngine;
-        m_converter = new Converter(m_dir.filePath("rates"), QUrl::fromLocalFile(m_dir.filePath("rates/none.json")));
+        m_converter = new Converter(m_dir.filePath("rates"), QUrl::fromLocalFile(m_dir.filePath("rates/none.json")),
+                                    QUrl::fromLocalFile(m_dir.filePath("rates/none-market.json")), QString());
         m_datecalc = new DateCalc;
         // Calc was last closed in Scientific mode.
         QVERIFY(QDir(m_dir.path()).mkpath("state"));
         writeFile(m_dir.filePath("state/session.json"), R"({"version": 1, "mode": "scientific"})");
         m_notepad = new Notepad(m_dir.filePath("config/settings.json"));
         m_notepad->setCalculator(m_calc);
+        // One rate table for both, as in main().
+        connect(m_converter->rateTable(), &RateTable::ratesChanged, m_notepad, &Notepad::ratesChanged);
         m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
         m_session->attachNotepad(m_notepad);
 
@@ -1299,6 +1312,68 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
     }
 
+    // G64: every currency result shows the date of its rates, pale beside
+    // it and in full under the notepad.
+    void notepadShowsRatesDate() {
+        freshNotepad();
+        type("100 € in $");
+        QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
+        QVERIFY2(resultOf(0).contains("· Nov 11"), qPrintable(resultOf(0)));
+        QCOMPARE(find("readAs")->property("text").toString(),
+                 QString("read as: 100 euro → dollar · ECB rates of Nov 11, 2026"));
+        QCOMPARE(m_notepad->lines().at(0).toMap().value("rates").toString(),
+                 QString("ECB rates of Nov 11, 2026"));
+        press(Qt::Key_Return);
+        type("10 AFN in KWD");
+        QVERIFY2(resultOf(1).contains("· Nov 12"), qPrintable(resultOf(1)));
+        QVERIFY(find("readAs")->property("text").toString().endsWith("market rates of Nov 12, 2026"));
+        press(Qt::Key_Return);
+        type("100 DEM in €");
+        QVERIFY2(resultOf(2).contains("· fixed"), qPrintable(resultOf(2)));
+        press(Qt::Key_Return);
+        type("5 + 3");
+        QCOMPARE(resultOf(3), QString("8")); // no date without a currency
+        press(Qt::Key_Return);
+        type("5 Franken in Euro");
+        QVERIFY2(resultOf(4).startsWith("5.32 €"), qPrintable(resultOf(4))); // 5 / 0.94
+        QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // G62: the converter lists every currency; the long list opens and scrolls.
+    void converterListsManyCurrencies() {
+        setMode("converter", Converter::Currency);
+        const QVariantList units = m_converter->units(Converter::Currency);
+        QCOMPARE(units.size(), 8); // EUR + 4 ECB + 3 market in the test's rates
+        QQuickItem *picker = find("key_unit1");
+        QVERIFY(picker);
+        QCOMPARE(picker->property("count").toInt(), 8);
+        QObject *popup = picker->property("popup").value<QObject *>();
+        QVERIFY(popup);
+        QMetaObject::invokeMethod(popup, "open");
+        QTRY_VERIFY(popup->property("opened").toBool());
+        QMetaObject::invokeMethod(popup, "close");
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        // The rates line belongs to the pair shown.
+        int afn = -1, eur = -1;
+        for (int i = 0; i < units.size(); ++i) {
+            const QString code = units.at(i).toMap().value("abbreviation").toString();
+            afn = code == "AFN" ? i : afn;
+            eur = code == "EUR" ? i : eur;
+        }
+        m_converter->setFromUnit(eur);
+        m_converter->setToUnit(afn);
+        settle();
+        // (The line itself may say "Offline" here: an earlier test refreshed
+        // from sources that do not exist.)
+        QCOMPARE(m_converter->ratesDate(), QString("Updated Nov 12, 2026"));
+        m_converter->setFromUnit(afn);
+        int usd = -1;
+        for (int i = 0; i < units.size(); ++i)
+            usd = units.at(i).toMap().value("abbreviation") == "USD" ? i : usd;
+        m_converter->setToUnit(usd);
+        QCOMPARE(m_converter->ratesDate(), QString("Updated Nov 11, 2026")); // the older of the two
+    }
+
     // G51: the keys write into the line with the cursor.
     void keysWriteIntoTheNotepad() {
         freshNotepad();
@@ -1545,6 +1620,34 @@ private slots:
         type("1,000 + 1");
         save("standard-question");
         clickKey("C");
+        for (const char *line : {"Miete = 850 €", "Miete × 12 in Dollar", "100 Franken in Euro", "1 Bitcoin in Euro",
+                                 "10 AFN in KWD", "100 DEM in €", "5 € + 2,50 $", "5 € × 3 $"}) {
+            if (!notepadText().isEmpty())
+                press(Qt::Key_Return);
+            type(line);
+        }
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        resize(760, 640);
+        save("standard-currencies");
+        resize(400, 640);
+        save("standard-currencies-narrow");
+        clickKey("C");
+        setMode("converter", Converter::Currency);
+        save("converter-currency");
+        {
+            QQuickItem *picker = find("key_unit1");
+            QObject *popup = picker->property("popup").value<QObject *>();
+            QMetaObject::invokeMethod(popup, "open");
+            QTest::qWait(1500); // past every opening animation
+            save("converter-currency-list");
+            QMetaObject::invokeMethod(popup, "close");
+        }
+        setMode("standard");
 
         resize(420, 680);
         setMode("scientific");

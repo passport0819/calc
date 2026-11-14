@@ -1,7 +1,14 @@
 #include "qalc.h"
 
+#include "converter.h"
+#include "freetext.h"
+#include "real.h"
+
+#include <QDir>
+
 #include <QRegularExpression>
 #include <QCoreApplication>
+#include <QFile>
 #include <QHash>
 
 #include <libqalculate/qalculate.h>
@@ -147,8 +154,68 @@ PrintOptions printOptions(bool unicode, bool longNames) {
 
 } // namespace
 
+// A currency raised to a power other than 1 or -1 somewhere in m.
+bool currencyPowered(const MathStructure &m) {
+    if (m.isPower() && m.size() == 2 && m[0].isUnit() && m[0].unit()->isCurrency()) {
+        const MathStructure &e = m[1];
+        if (!e.isNumber() || !(e.number().isOne() || e.number().isMinusOne()))
+            return true;
+    }
+    for (size_t i = 0; i < m.size(); ++i)
+        if (currencyPowered(m[i]))
+            return true;
+    return false;
+}
+
+QString &ratesDirectory() {
+    static QString dir = [] {
+        QString state = qEnvironmentVariable("XDG_STATE_HOME");
+        if (state.isEmpty())
+            state = QDir::homePath() + QStringLiteral("/.local/state");
+        return state + QStringLiteral("/calc/qalculate");
+    }();
+    return dir;
+}
+
+// Points libqalculate at calc's own rate files; it reads the variable every
+// time it looks for them.
+void applyRatesDirectory() {
+    QDir().mkpath(ratesDirectory());
+    // Set only when it changes: libqalculate's own thread may read the
+    // environment, and setting it is not safe while another thread reads.
+    const QByteArray dir = QFile::encodeName(ratesDirectory());
+    if (qgetenv("QALCULATE_USER_DIR") != dir)
+        qputenv("QALCULATE_USER_DIR", dir);
+}
+
+// The currency a currency unit stands for: its own code ("USD"), the code of
+// the unit it is defined by (US cent -> "USD", euro cent -> "EUR"), or empty
+// when it is none of calc's. rated: calc has a rate for it; fixed: an old
+// euro currency with its fixed conversion rate.
+QString currencyOf(Unit *unit, const QHash<QString, Qalc::RateInfo> &rates, bool &rated, bool &fixed) {
+    rated = fixed = false;
+    for (int depth = 0; unit && depth < 8; ++depth) {
+        const QString code = QString::fromStdString(unit->referenceName());
+        if (code == QLatin1String("EUR"))
+            return code;
+        if (rates.contains(code)) {
+            rated = true;
+            return code;
+        }
+        if (Qalc::fixedEuroCurrencies().contains(code)) {
+            fixed = true;
+            return code;
+        }
+        if (unit->subtype() != SUBTYPE_ALIAS_UNIT)
+            return {};
+        unit = static_cast<AliasUnit *>(unit)->firstBaseUnit();
+    }
+    return {};
+}
+
 struct Qalc::Private {
     EvaluationOptions eo;
+    QHash<QString, Qalc::RateInfo> rates;
     QHash<int, KnownVariable *> references;
     MathStructure last;
     bool lastOk = false;
@@ -191,14 +258,30 @@ Qalc &Qalc::instance() {
 
 Qalc::Qalc() : d(new Private) {
     const CNumericLocale cLocale;
+    applyRatesDirectory();
     if (!CALCULATOR)
         new Calculator(true);
     // libqalculate calculates in a thread of its own (for the time limit);
     // it must end before the program does, or the program never exits.
     qAddPostRoutine([] { CALCULATOR->terminateThreads(); });
     // Only the definitions that ship with libqalculate; the user's own
-    // Qalculate! definitions and exchange rates stay out of calc.
+    // Qalculate! definitions and exchange rates stay out of calc. The rates
+    // must be there before the definitions, or "$", "£" and "¥" are not
+    // tied to their currencies. Their age shows as the rates date of each
+    // result; libqalculate's warning about it would refuse every line.
+    CALCULATOR->setExchangeRatesWarningEnabled(false);
+    CALCULATOR->loadExchangeRates();
     CALCULATOR->loadGlobalDefinitions();
+    if (Unit *euro = CALCULATOR->getUnit("EUR"))
+        CALCULATOR->setLocalCurrency(euro);
+    // Amounts read like every other result, number first: "125 $", not
+    // "$ × 125" (calc prints with an explicit multiplication sign).
+    CALCULATOR->place_currency_code_before = false;
+    CALCULATOR->place_currency_sign_before = false;
+    CALCULATOR->place_currency_code_before_negative = false;
+    CALCULATOR->place_currency_sign_before_negative = false;
+    // No currency counts until calc's rate table says where its rate is from.
+    loadRates(ratesDirectory(), {});
     CALCULATOR->useDecimalPoint(false);
     CALCULATOR->setPrecision(EvalPrecision);
 
@@ -218,6 +301,58 @@ Qalc::Qalc() : d(new Private) {
     eo.parse_options.limit_implicit_multiplication = true;
     eo.parse_options.dot_as_separator = false;
     eo.parse_options.comma_as_separator = false;
+}
+
+void Qalc::setRatesDir(const QString &dir) {
+    ratesDirectory() = dir;
+    if (CALCULATOR)
+        applyRatesDirectory();
+}
+
+const QStringList &Qalc::fixedEuroCurrencies() {
+    // The currencies replaced by the euro, which libqalculate defines with
+    // their irrevocable conversion rates.
+    static const QStringList codes = {"ATS", "BEF", "BGN", "CYP", "DEM", "EEK", "ESP", "FIM", "FRF", "GRD", "HRK",
+                                      "IEP", "ITL", "LTL", "LUF", "LVL", "MTL", "NLG", "PTE", "SIT", "SKK"};
+    return codes;
+}
+
+QSet<QString> Qalc::loadRates(const QString &dir, const QHash<QString, RateInfo> &info) {
+    const CNumericLocale cLocale;
+    ratesDirectory() = dir;
+    applyRatesDirectory();
+    if (!info.isEmpty())
+        CALCULATOR->loadExchangeRates();
+    QString ignored;
+    d->takeMessages(ignored);
+    d->rates = info;
+    QSet<QString> active;
+    static const QRegularExpression code(QStringLiteral("^[A-Z]{3}$"));
+    for (Unit *unit : CALCULATOR->units) {
+        if (!unit->isCurrency())
+            continue;
+        const QString name = fromStd(unit->referenceName());
+        if (!code.match(name).hasMatch())
+            continue; // euro cent, US cent: follow their currency
+        // libqalculate also makes a bare unit for every unknown code in the
+        // market file (crypto tokens such as "NFT", named by their code);
+        // only the currencies it defines with a name count.
+        const bool named = fromStd(unit->title(false)) != name && !unit->title(false).empty();
+        const bool on = name == QLatin1String("EUR") || fixedEuroCurrencies().contains(name)
+                        || (info.contains(name) && named);
+        unit->setActive(on);
+        if (on)
+            active.insert(name);
+    }
+    FreeText::setCurrencyCodes(active);
+    return active;
+}
+
+QString Qalc::currencyTitle(const QString &code) const {
+    for (Unit *unit : CALCULATOR->units)
+        if (unit->isCurrency() && fromStd(unit->referenceName()) == code)
+            return fromStd(unit->title(false));
+    return code;
 }
 
 QString Qalc::referenceName(int index) {
@@ -332,9 +467,73 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         return result;
     }
 
+    // Money squared (5 € × 3 $, 5 € ^ 2) or a product of two currencies
+    // means nothing; a ratio of two amounts (100 € / 5 $ = 20) does.
+    int currenciesInResult = 0;
+    for (Unit *unit : resultUnits)
+        currenciesInResult += unit->isCurrency() ? 1 : 0;
+    if (currenciesInResult > 1 || currencyPowered(value)) {
+        result.error = QStringLiteral("not understood");
+        return result;
+    }
+
+    // Where the rates of the currencies involved come from. A rate is only
+    // used when two different currencies meet ("100 € in $", "5 € + 2 $");
+    // "100 $ + 19 %" uses none and shows no rates date.
+    std::set<Unit *> all = inputUnits;
+    all.insert(targetUnits.begin(), targetUnits.end());
+    all.insert(resultUnits.begin(), resultUnits.end());
+    QStringList involved, rated;
+    bool anyFixed = false;
+    for (Unit *unit : all) {
+        if (!unit->isCurrency())
+            continue;
+        bool isRated = false, isFixed = false;
+        const QString code = currencyOf(unit, d->rates, isRated, isFixed);
+        if (code.isEmpty() || involved.contains(code))
+            continue;
+        involved << code;
+        if (isRated)
+            rated << code;
+        anyFixed = anyFixed || isFixed;
+    }
+    if (involved.size() > 1) {
+        QStringList sources;
+        for (const QString &code : std::as_const(rated)) {
+            result.currencies << code;
+            const RateInfo &info = d->rates[code];
+            if (!result.ratesDate.isValid() || info.date < result.ratesDate)
+                result.ratesDate = info.date;
+            if (!sources.contains(info.source))
+                sources << info.source;
+        }
+        std::sort(result.currencies.begin(), result.currencies.end());
+        std::sort(sources.begin(), sources.end());
+        result.ratesSource = sources.join(QStringLiteral(", "));
+        result.fixedRate = anyFixed && result.currencies.isEmpty();
+    }
+
     result.ok = true;
     result.hasUnit = !resultUnits.empty();
     result.text = groupDigits(d->print(value, ShownPrecision, true));
+    // An amount of one currency: rounded like the converter rounds it, so
+    // both show the same ("1,047,533.09 AOA"); libqalculate's own rounding
+    // of currencies varies from 0 to 4 decimals.
+    const MathStructure *amount = nullptr;
+    const MathStructure *money = nullptr;
+    if (value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isUnit()
+        && value[1].unit()->isCurrency()) {
+        amount = &value[0];
+        money = &value[1];
+    }
+    if (amount && money) {
+        bool parsed = false;
+        const Real number = Real::parse(d->print(*amount, EvalPrecision, false, false, false), &parsed);
+        const QString shown = parsed ? Converter::formatAmount(number, fromStd(money->unit()->referenceName())) : QString();
+        // An amount too small for cents keeps all its digits (0.00002 €).
+        if (!shown.isEmpty())
+            result.text = shown + QLatin1Char(' ') + fromStd(money->unit()->print(false, true, true));
+    }
     if (!result.hasUnit && value.isNumber())
         result.number = d->print(value, NumberPrecision, false);
     QString readAs = d->print(parsed, ShownPrecision, true, true, false);

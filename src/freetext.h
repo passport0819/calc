@@ -2,6 +2,7 @@
 
 #include <QList>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -37,8 +38,7 @@ public:
         QStringList answered;
         // The first word or number that is not understood, as typed.
         QString unknownWord;
-        // A currency was typed; currencies come with the exchange rates in
-        // a later version.
+        // A currency was typed that calc has no exchange rate for.
         bool currency = false;
         // A number, a reference or a constant appears, so the line is meant
         // as a calculation rather than as a note.
@@ -54,6 +54,11 @@ public:
     // True for a single word FreeText reads itself (a unit, function,
     // operator or conversion word): such a word cannot name a line.
     static bool isReserved(const QString &name);
+
+    // The currency codes calc has rates for ("EUR", "USD", ...); set by
+    // Qalc whenever rates are loaded. Codes typed in upper case are read
+    // as currencies only when they are in this set.
+    static void setCurrencyCodes(const QSet<QString> &codes);
 
     // The English names FreeText can produce for units, functions and
     // constants, for the check that libqalculate knows every one of them.

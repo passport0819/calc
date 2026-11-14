@@ -191,10 +191,26 @@ const Dictionary &words() {
         // from where they stand.
         for (const QString &w : {"nach", "zu", "als", "to", "into", "as", "in"})
             add(d, {w}, "to", Kind::Candidate);
-        // Currencies: not in this version.
-        for (const QString &w : {"eur", "euro", "euros", "usd", "dollar", "dollars", "chf", "franken", "gbp",
-                                 "pfund_sterling", "jpy", "yen", "btc", "bitcoin", "cent", "cents", "ct"})
-            add(d, {w}, w, Kind::Currency);
+        // Currencies, as libqalculate's codes. Only unambiguous names; a
+        // code in lower case only where it is no word ("all", "top", "mad",
+        // "try", "cup" stay unknown), in upper case every code works.
+        const Kind C = Kind::Currency;
+        add(d, {"euro", "euros", "eur"}, "EUR", C);
+        add(d, {"cent", "cents", "ct", "eurocent", "eurocents"}, "eurocent", C);
+        add(d, {"dollar", "dollars", "us-dollar", "us-dollars", "usd"}, "USD", C);
+        add(d, {"franken", "schweizer franken", "chf"}, "CHF", C);
+        add(d, {"pfund sterling", "sterling", "gbp"}, "GBP", C);
+        add(d, {"yen", "jpy"}, "JPY", C);
+        add(d, {"yuan", "renminbi", "cny"}, "CNY", C);
+        add(d, {"bitcoin", "bitcoins", "btc"}, "BTC", C);
+        add(d, {"rubel", "ruble", "rubles"}, "RUB", C);
+        add(d, {"zloty", "złoty", "pln"}, "PLN", C);
+        add(d, {"forint", "huf"}, "HUF", C);
+        add(d, {"rupie", "rupien", "rupee", "rupees", "inr"}, "INR", C);
+        // Not "sek": that is the German abbreviation of seconds.
+        for (const QString &code : {"nok", "dkk", "czk", "aud", "cad", "nzd", "sgd", "hkd", "krw", "zar",
+                                    "mxn", "brl", "ils", "thb", "idr", "ron", "isk", "myr", "aed", "afn", "uah"})
+            add(d, {code}, code.toUpper(), C);
         return d;
     }();
     return d;
@@ -382,8 +398,9 @@ bool ambiguousWord(const Token &t, const QMap<QString, QString> &choices, FreeTe
     FreeTextQuestion q;
     if (w == QLatin1String("pfund") || w == QLatin1String("pfd")) {
         key = QStringLiteral("pfund");
-        q.options = {QStringLiteral("lb"), QStringLiteral("pfund_de")};
-        q.labels = {QStringLiteral("pound (453.59 g)"), QStringLiteral("German Pfund (500 g)")};
+        q.options = {QStringLiteral("lb"), QStringLiteral("pfund_de"), QStringLiteral("GBP")};
+        q.labels = {QStringLiteral("pound (453.59 g)"), QStringLiteral("German Pfund (500 g)"),
+                    QStringLiteral("pound sterling (GBP)")};
     } else if (QStringList{"kb", "mb", "gb", "tb"}.contains(w)
                && !QStringList{"kB", "KB", "MB", "GB", "TB"}.contains(t.text)) {
         key = QStringLiteral("bits:") + w;
@@ -424,7 +441,37 @@ const QSet<QString> &functionNames() {
     return names;
 }
 
+QSet<QString> &currencyCodeSet() {
+    static QSet<QString> codes;
+    return codes;
+}
+
+// Two or three tokens that are one currency name ("US-Dollar",
+// "Pfund Sterling", "Schweizer Franken") become one token.
+void joinCurrencyNames(QList<Token> &tokens) {
+    for (int i = 0; i + 2 < tokens.size(); ++i) {
+        const QString a = tokens.at(i).text.toLower();
+        const QString b = tokens.at(i + 1).text;
+        const QString c = tokens.at(i + 2).text.toLower();
+        const bool usDollar = a == QLatin1String("us") && b == QLatin1String("-")
+                              && (c == QLatin1String("dollar") || c == QLatin1String("dollars"));
+        const bool sterling = (a == QLatin1String("pfund") || a == QLatin1String("pfd")) && tokens.at(i + 1).space
+                              && c == QLatin1String("sterling");
+        const bool swiss = a == QLatin1String("schweizer") && tokens.at(i + 1).space && c == QLatin1String("franken");
+        if (!usDollar && !sterling && !swiss)
+            continue;
+        tokens[i].text = usDollar ? tokens.at(i).text + b + tokens.at(i + 2).text
+                                  : tokens.at(i).text + QLatin1Char(' ') + tokens.at(i + 2).text;
+        tokens.removeAt(i + 1);
+        tokens.removeAt(i + 1);
+    }
+}
+
 } // namespace
+
+void FreeText::setCurrencyCodes(const QSet<QString> &codes) {
+    currencyCodeSet() = codes;
+}
 
 bool FreeText::isReserved(const QString &name) {
     const QString n = name.trimmed();
@@ -449,6 +496,7 @@ QStringList FreeText::englishNames() {
 FreeText::Translation FreeText::translate(const QString &input, const QMap<QString, QString> &choices) {
     Translation out;
     QList<Token> tokens = tokenize(input);
+    joinCurrencyNames(tokens);
     static const QRegularExpression reference(QStringLiteral("^zzcalcref\\d+$"));
 
     // 1. Every token on its own.
@@ -480,6 +528,9 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 const Entry &e = words().value(lower(t.text));
                 t.kind = e.kind;
                 t.english = e.english;
+            } else if (t.text.size() == 3 && t.text == t.text.toUpper() && currencyCodeSet().contains(t.text)) {
+                t.kind = Kind::Currency; // "AFN"
+                t.english = t.text;
             } else if (lower(t.text) == QLatin1String("x")) {
                 t.kind = Kind::Operator; // checked below: only between values
                 t.english = QStringLiteral("*");
@@ -502,8 +553,8 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             {"(", {"(", Kind::Open}},     {")", {")", Kind::Close}},     {"%", {"%", Kind::Postfix}},
             {"!", {"!", Kind::Postfix}},  {"²", {"^2", Kind::Postfix}},  {"³", {"^3", Kind::Postfix}},
             {"√", {"√", Kind::Prefix}},   {"→", {"to", Kind::Candidate}}, {"->", {"to", Kind::Candidate}},
-            {"=>", {"to", Kind::Candidate}}, {"€", {"€", Kind::Currency}}, {"$", {"$", Kind::Currency}},
-            {"£", {"£", Kind::Currency}}, {"¥", {"¥", Kind::Currency}},
+            {"=>", {"to", Kind::Candidate}}, {"€", {"EUR", Kind::Currency}}, {"$", {"USD", Kind::Currency}},
+            {"£", {"GBP", Kind::Currency}}, {"¥", {"JPY", Kind::Currency}},
         };
         const auto op = operators.constFind(t.text);
         if (op != operators.cend()) {
@@ -513,6 +564,13 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             t.kind = Kind::Unknown;
         }
     }
+
+    // A currency is a unit once calc has a rate for it; otherwise it stays
+    // a currency and the line says that there is no rate.
+    for (Token &t : tokens)
+        if (!t.space && t.kind == Kind::Currency
+            && (t.english == QLatin1String("eurocent") || currencyCodeSet().contains(t.english)))
+            t.kind = Kind::Unit;
 
     // 2. Phrases of several words.
     for (int i = 0; i < tokens.size(); ++i) {
@@ -668,16 +726,28 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             previous = i;
         }
     }
-    for (const Token &t : std::as_const(tokens)) {
-        if (t.space)
-            continue;
-        if (t.kind == Kind::Currency) {
-            out.currency = true;
-            if (out.unknownWord.isEmpty())
-                out.unknownWord = t.text;
-        } else if (t.kind == Kind::Unknown && out.unknownWord.isEmpty()) {
-            out.unknownWord = t.text;
+    // The word to name: a currency without a rate first, then an unknown
+    // word, and only then a conversion word that is left over because what
+    // follows it is not understood ("100 € in ZWL" names "ZWL", not "in").
+    {
+        static const QStringList conversionWords = {"nach", "zu", "als", "to", "into", "as", "in", "→", "->", "=>"};
+        QString currencyWord, unknown, conversion;
+        for (const Token &t : std::as_const(tokens)) {
+            if (t.space)
+                continue;
+            if (t.kind == Kind::Currency) {
+                if (currencyWord.isEmpty())
+                    currencyWord = t.text;
+            } else if (t.kind == Kind::Unknown) {
+                QString &slot = conversionWords.contains(t.text.toLower()) ? conversion : unknown;
+                if (slot.isEmpty())
+                    slot = t.text;
+            }
         }
+        if (out.unknownWord.isEmpty())
+            out.unknownWord = !currencyWord.isEmpty() ? currencyWord : !unknown.isEmpty() ? unknown : conversion;
+        // The line is refused for the missing rate only when that is the word named.
+        out.currency = !currencyWord.isEmpty() && out.unknownWord == currencyWord;
     }
 
     // 6. The English text. A function followed directly by a number takes

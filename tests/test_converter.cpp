@@ -1,5 +1,7 @@
 #include <QtTest>
 
+#include <QCollator>
+
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -8,6 +10,7 @@
 #include <QTemporaryDir>
 
 #include "converter.h"
+#include "ratetable.h"
 #include "testregistry.h"
 
 // Pins the converter to the Windows 11 Calculator's behaviour with concrete
@@ -27,17 +30,46 @@ class ConverterTests : public QObject {
         return QJsonObject{{"USD", 1.08}, {"CHF", 0.94}, {"JPY", 162.37}};
     }
 
+    // The market source (libqalculate's): lower-case codes under "eur".
+    static QByteArray marketJson(const QString &date, const QDateTime &fetched, const QJsonObject &eur) {
+        QJsonObject root{{"date", date}, {"eur", eur}};
+        if (fetched.isValid())
+            root.insert("fetched", fetched.toString(Qt::ISODate));
+        return QJsonDocument(root).toJson();
+    }
+
+    // USD from the market differs from the ECB's on purpose: the ECB wins.
+    // DEM is a fixed euro currency and stays libqalculate's; "zzq" and
+    // "1inch" are unknown to libqalculate and never show up.
+    static QJsonObject fakeMarket() {
+        return QJsonObject{{"afn", 80.5}, {"kwd", 0.34}, {"btc", 0.0000162}, {"xau", 0.00028},
+                           {"usd", 9.99}, {"dem", 1.9}, {"zzq", 1.0}, {"1inch", 5.0}};
+    }
+
     static void writeFile(const QString &path, const QByteArray &data) {
         QFile file(path);
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.write(data);
     }
 
-    // A converter with a fresh cache, so it never tries to fetch.
+    // A converter of its own table that can reach nothing: both sources are
+    // missing files, libqalculate's shipped rates are left out.
+    static Converter *make(const QString &dir, const QString &ecbFile = {}, const QString &marketFile = {}) {
+        return new Converter(dir, QUrl::fromLocalFile(ecbFile.isEmpty() ? dir + "/unreachable.json" : ecbFile),
+                             QUrl::fromLocalFile(marketFile.isEmpty() ? dir + "/unreachable-market.json" : marketFile),
+                             QString());
+    }
+
+    static void writeFreshCaches(const QString &dir) {
+        writeFile(dir + "/rates.json", ratesJson("2026-11-11", QDateTime::currentDateTimeUtc(), fakeRates()));
+        writeFile(dir + "/rates-market.json",
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), fakeMarket()));
+    }
+
+    // A converter with fresh caches of both sources, so it never tries to fetch.
     static Converter *freshConverter(QTemporaryDir &dir) {
-        writeFile(dir.filePath("rates.json"),
-                  ratesJson("2026-11-11", QDateTime::currentDateTimeUtc(), fakeRates()));
-        return new Converter(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        writeFreshCaches(dir.path());
+        return make(dir.path());
     }
 
     static int unitIndex(const Converter &c, int category, const QString &abbreviation) {
@@ -572,16 +604,20 @@ private slots:
         QCOMPARE(c->ratesDate(), QString("Updated Nov 11, 2026"));
         QCOMPARE(c->isCurrency(), true);
 
-        // EUR first in nothing: currencies are sorted by English name.
+        // EUR first in nothing: currencies are sorted by English name. Since
+        // 0.5.0 the ECB currencies are joined by the market ones libqalculate
+        // knows (AFN, BTC, XAU, KWD); DEM (fixed) and unknown codes are not listed.
         const QVariantList units = c->units(Converter::Currency);
-        QCOMPARE(units.size(), 4);
-        QCOMPARE(units.at(0).toMap().value("name").toString(), QString("Euro"));
-        QCOMPARE(units.at(1).toMap().value("name").toString(), QString("Japanese Yen"));
-        QCOMPARE(units.at(2).toMap().value("name").toString(), QString("Swiss Franc"));
-        QCOMPARE(units.at(3).toMap().value("name").toString(), QString("US Dollar"));
-        QCOMPARE(units.at(3).toMap().value("abbreviation").toString(), QString("USD"));
+        QStringList names, codes;
+        for (const QVariant &unit : units) {
+            names << unit.toMap().value("name").toString();
+            codes << unit.toMap().value("abbreviation").toString();
+        }
+        QCOMPARE(names, QStringList({"Afghan Afghani", "Bitcoin", "Euro", "Gold (one troy ounce)", "Japanese Yen",
+                                     "Kuwaiti Dinar", "Swiss Franc", "US Dollar"}));
+        QCOMPARE(codes, QStringList({"AFN", "BTC", "EUR", "XAU", "JPY", "KWD", "CHF", "USD"}));
 
-        // Default pair EUR → USD.
+        // Default pair EUR → USD; the ECB's 1.08 wins over the market's 9.99.
         QCOMPARE(fromAbbreviation(*c), QString("EUR"));
         QCOMPARE(toAbbreviation(*c), QString("USD"));
         keys(*c, "1");
@@ -615,6 +651,24 @@ private slots:
         QCOMPARE(c->fromValue(), QString("16,237"));
         QCOMPARE(c->toValue(), QString("100"));
         QVERIFY(c->suggestions().isEmpty());
+
+        // Market currencies: their own date, ISO minor units, Bitcoin to the
+        // satoshi, gold to a millionth of a troy ounce.
+        select(*c, Converter::Currency, "EUR", "AFN");
+        QCOMPARE(c->ratesDate(), QString("Updated Nov 12, 2026"));
+        keys(*c, "CE 1 0");
+        QCOMPARE(c->toValue(), QString("805"));
+        select(*c, Converter::Currency, "USD", "AFN");
+        QCOMPARE(c->ratesDate(), QString("Updated Nov 11, 2026")); // the older of the two
+        select(*c, Converter::Currency, "EUR", "KWD");
+        keys(*c, "CE 1 0");
+        QCOMPARE(c->toValue(), QString("3.400"));
+        select(*c, Converter::Currency, "EUR", "BTC");
+        keys(*c, "CE 1 0 0");
+        QCOMPARE(c->toValue(), QString("0.00162000"));
+        select(*c, Converter::Currency, "EUR", "XAU");
+        keys(*c, "CE 1 0 0 0");
+        QCOMPARE(c->toValue(), QString("0.280000"));
     }
 
     void currencyHalfDownRounding() {
@@ -622,7 +676,8 @@ private slots:
         QTemporaryDir dir;
         writeFile(dir.filePath("rates.json"),
                   ratesJson("2026-11-11", QDateTime::currentDateTimeUtc(), QJsonObject{{"USD", 1.005}}));
-        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> c_(make(dir.path()));
+        Converter &c = *c_;
         keys(c, "1");
         QCOMPARE(c.toValue(), QString("1.00"));
         keys(c, "CE 3");
@@ -631,7 +686,8 @@ private slots:
 
     void missingCacheAndNoConnection() {
         QTemporaryDir dir;
-        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> c_(make(dir.path()));
+        Converter &c = *c_;
         QVERIFY(c.ratesLoading());
         QCOMPARE(c.ratesStatus(), QString("Updating…"));
         QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
@@ -645,11 +701,65 @@ private slots:
         QVERIFY(!QFile::exists(dir.filePath("rates.json")));
     }
 
+    void shippedRatesStandIn() {
+        // Without any cache, the rates that ship with libqalculate stand in,
+        // said with their date; a fetch is tried at once.
+        QTemporaryDir dir, shipped;
+        writeFile(shipped.filePath("eurofxref-daily.xml"),
+                  "<?xml version=\"1.0\"?><gesmes:Envelope><Cube><Cube time='2026-09-28'>"
+                  "<Cube currency='USD' rate='1.1378'/><Cube currency='JPY' rate='178.50'/>"
+                  "</Cube></Cube></gesmes:Envelope>");
+        writeFile(shipped.filePath("rates.json"), marketJson("2026-09-27", QDateTime(), fakeMarket()));
+        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                    QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), shipped.path());
+        QVERIFY(c.ratesLoading());
+        QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
+        QCOMPARE(c.ratesStatus(), QString("Offline — showing rates from Sep 28, 2026"));
+        QCOMPARE(c.units(Converter::Currency).size(), 7); // EUR, USD, JPY + AFN, KWD, BTC, XAU
+        keys(c, "1 0");
+        QCOMPARE(c.toValue(), QString("11.38"));
+        select(c, Converter::Currency, "EUR", "AFN");
+        QCOMPARE(c.ratesStatus(), QString("Offline — showing rates from Sep 27, 2026"));
+        // Nothing was fetched, so no cache is written.
+        QVERIFY(!QFile::exists(dir.filePath("rates.json")));
+    }
+
+    void realShippedRatesListManyCurrencies() {
+        // libqalculate's own files (as installed): G62 asks for at least 140.
+        if (!QFile::exists("/usr/share/qalculate/rates.json"))
+            QSKIP("libqalculate's rates are not installed");
+        QTemporaryDir dir;
+        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                    QUrl::fromLocalFile(dir.filePath("unreachable-market.json")));
+        const QVariantList units = c.units(Converter::Currency);
+        qInfo("currencies from the shipped rates: %lld", qlonglong(units.size()));
+        QVERIFY2(units.size() >= 140, qPrintable(QString::number(units.size())));
+        QStringList names;
+        for (const QVariant &unit : units) {
+            const QString name = unit.toMap().value("name").toString();
+            QVERIFY(!name.isEmpty());
+            // A name of its own, not the bare code of an unknown token.
+            QVERIFY2(name != unit.toMap().value("abbreviation").toString(), qPrintable(name));
+            QVERIFY2(!name.contains("obsolete"), qPrintable(name));
+            names << name;
+        }
+        // Sorted like a dictionary, accents included ("São Tomé" before "Saudi").
+        QStringList sorted = names;
+        QCollator collator{QLocale(QLocale::English, QLocale::UnitedStates)};
+        collator.setCaseSensitivity(Qt::CaseInsensitive);
+        std::sort(sorted.begin(), sorted.end(),
+                  [&collator](const QString &a, const QString &b) { return collator.compare(a, b) < 0; });
+        QVERIFY(names.indexOf(QRegularExpression("^S.o Tom")) < names.indexOf("Saudi Riyal"));
+        QCOMPARE(names, sorted);
+        QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
+    }
+
     void staleCacheAndNoConnection() {
         QTemporaryDir dir;
         writeFile(dir.filePath("rates.json"),
                   ratesJson("2026-11-11", QDateTime::currentDateTimeUtc().addSecs(-48 * 3600), fakeRates()));
-        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> c_(make(dir.path()));
+        Converter &c = *c_;
         QVERIFY(c.ratesLoading());
         QCOMPARE(c.ratesStatus(), QString("Updating…"));
         QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
@@ -668,13 +778,16 @@ private slots:
             QVERIFY(file.open(QIODevice::ReadWrite));
             QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(-3), QFileDevice::FileModificationTime));
         }
-        Converter stale(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> stale_(make(dir.path()));
+        Converter &stale = *stale_;
         QVERIFY(stale.ratesLoading());
         QTRY_VERIFY_WITH_TIMEOUT(!stale.ratesLoading(), 5000);
 
         QTemporaryDir dir2;
         writeFile(dir2.filePath("rates.json"), ratesJson("2026-11-11", QDateTime(), fakeRates()));
-        Converter fresh(dir2.path(), QUrl::fromLocalFile(dir2.filePath("unreachable.json")));
+        writeFile(dir2.filePath("rates-market.json"), marketJson("2026-11-12", QDateTime(), fakeMarket()));
+        QScopedPointer<Converter> fresh_(make(dir2.path()));
+        Converter &fresh = *fresh_;
         QVERIFY(!fresh.ratesLoading());
         QCOMPARE(fresh.ratesStatus(), QString());
     }
@@ -683,7 +796,9 @@ private slots:
         QTemporaryDir dir;
         QTemporaryDir server;
         writeFile(server.filePath("latest.json"), ratesJson("2026-11-12", QDateTime(), fakeRates()));
-        Converter c(dir.path(), QUrl::fromLocalFile(server.filePath("latest.json")));
+        writeFile(server.filePath("market.json"), marketJson("2026-11-13", QDateTime(), fakeMarket()));
+        QScopedPointer<Converter> c_(make(dir.path(), server.filePath("latest.json"), server.filePath("market.json")));
+        Converter &c = *c_;
         QSignalSpy unitsSpy(&c, &Converter::unitsChanged);
         QVERIFY(c.ratesLoading());
         QCOMPARE(toAbbreviation(c), QString("EUR")); // USD not known yet
@@ -706,9 +821,17 @@ private slots:
         const QDateTime fetched = QDateTime::fromString(cached.value("fetched").toString(), Qt::ISODate);
         QVERIFY(fetched.isValid());
         QVERIFY(qAbs(fetched.secsTo(QDateTime::currentDateTimeUtc())) < 60);
+        // The market answer is cached beside it.
+        QFile market(dir.filePath("rates-market.json"));
+        QVERIFY(market.open(QIODevice::ReadOnly));
+        const QJsonObject cachedMarket = QJsonDocument::fromJson(market.readAll()).object();
+        QCOMPARE(cachedMarket.value("date").toString(), QString("2026-11-13"));
+        QCOMPARE(cachedMarket.value("eur").toObject().value("afn").toDouble(), 80.5);
+        QVERIFY(QDateTime::fromString(cachedMarket.value("fetched").toString(), Qt::ISODate).isValid());
 
         // A second converter reads the fresh cache and does not fetch.
-        Converter again(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> again_(make(dir.path()));
+        Converter &again = *again_;
         QVERIFY(!again.ratesLoading());
         QCOMPARE(again.ratesDate(), QString("Updated Nov 12, 2026"));
     }
@@ -718,8 +841,11 @@ private slots:
         QTemporaryDir server;
         const QString source = server.filePath("latest.json");
         writeFile(source, "{\"base\":\"EUR\",\"date\":\"2026-11-12\",\"rates\":{\"USD\":\"oops\"}}");
-        delete freshConverter(dir); // leaves a fresh cache dated Nov 11 behind
-        Converter withBadSource(dir.path(), QUrl::fromLocalFile(source));
+        const QString marketSource = server.filePath("market.json");
+        writeFile(marketSource, "{\"date\":\"2026-11-12\",\"eur\":\"oops\"}");
+        delete freshConverter(dir); // leaves fresh caches dated Nov 11 and 12 behind
+        QScopedPointer<Converter> bad_(make(dir.path(), source, marketSource));
+        Converter &withBadSource = *bad_;
         QVERIFY(!withBadSource.ratesLoading());
         select(withBadSource, Converter::Currency, "USD", "CHF");
         withBadSource.refreshRates();
@@ -731,10 +857,15 @@ private slots:
         QCOMPARE(toAbbreviation(withBadSource), QString("CHF"));
 
         writeFile(source, ratesJson("2026-11-12", QDateTime(), QJsonObject{{"USD", 1.1}, {"CHF", 0.99}, {"GBP", 0.87}}));
+        // Half of the market's 7 currencies at least (fewer would be refused).
+        writeFile(marketSource, marketJson("2026-11-13", QDateTime(),
+                                           QJsonObject{{"afn", 81.0}, {"kwd", 0.34}, {"btc", 0.0000162}, {"xau", 0.00028}}));
         withBadSource.refreshRates();
         QTRY_VERIFY_WITH_TIMEOUT(!withBadSource.ratesLoading(), 5000);
         QCOMPARE(withBadSource.ratesStatus(), QString());
-        QCOMPARE(withBadSource.units(Converter::Currency).size(), 4); // British Pound added, JPY gone
+        // British Pound added, JPY gone; of the market AFN, KWD, BTC and XAU
+        // are left: EUR, USD, CHF, GBP and those four.
+        QCOMPARE(withBadSource.units(Converter::Currency).size(), 8);
         QCOMPARE(fromAbbreviation(withBadSource), QString("USD"));
         QCOMPARE(toAbbreviation(withBadSource), QString("CHF"));
         keys(withBadSource, "CE 1 1");
@@ -768,7 +899,8 @@ private slots:
 
     void currencyRatioNeedsRates() {
         QTemporaryDir dir;
-        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> c_(make(dir.path()));
+        Converter &c = *c_;
         QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
         QCOMPARE(c.currencyRatio(), QString());
     }
@@ -803,7 +935,8 @@ private slots:
         QTemporaryDir dir;
         writeFile(dir.filePath("rates.json"),
                   ratesJson("2026-11-11", QDateTime::currentDateTimeUtc().addSecs(-48 * 3600), fakeRates()));
-        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> c_(make(dir.path()));
+        Converter &c = *c_;
         QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
         QCOMPARE(c.ratesStatus(), QString("Offline — showing rates from Nov 11, 2026"));
         c.setCategory(Converter::Length);
@@ -826,7 +959,8 @@ private slots:
     void brokenCacheIsIgnored() {
         QTemporaryDir dir;
         writeFile(dir.filePath("rates.json"), "{ this is not json");
-        Converter c(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")));
+        QScopedPointer<Converter> c_(make(dir.path()));
+        Converter &c = *c_;
         QVERIFY(c.ratesLoading());
         QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
         QCOMPARE(c.ratesStatus(), QString("No exchange rates yet — check the connection"));
@@ -836,7 +970,8 @@ private slots:
         QTemporaryDir usd;
         writeFile(usd.filePath("rates.json"),
                   "{\"base\":\"USD\",\"date\":\"2026-11-11\",\"rates\":{\"EUR\":0.92}}");
-        Converter d(usd.path(), QUrl::fromLocalFile(usd.filePath("unreachable.json")));
+        QScopedPointer<Converter> d_(make(usd.path()));
+        Converter &d = *d_;
         QTRY_VERIFY_WITH_TIMEOUT(!d.ratesLoading(), 5000);
         QCOMPARE(d.ratesDate(), QString());
         QCOMPARE(d.units(Converter::Currency).size(), 1);
@@ -868,8 +1003,10 @@ private slots:
         QTemporaryDir state, home;
         qputenv("XDG_STATE_HOME", state.path().toUtf8());
         {
-            Converter c({}, QUrl::fromLocalFile(state.filePath("unreachable.json")));
+            Converter c({}, QUrl::fromLocalFile(state.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(state.filePath("unreachable-market.json")), QString());
             QCOMPARE(c.cacheFile(), state.path() + "/calc/rates.json");
+            QCOMPARE(c.rateTable()->qalculateDir(), state.path() + "/calc/qalculate");
             QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
         }
         qunsetenv("XDG_STATE_HOME");
@@ -878,13 +1015,14 @@ private slots:
             // A fresh cache under ~/.local/state/calc means no fetch, so the
             // default URL can be checked without touching the network.
             QDir().mkpath(home.filePath(".local/state/calc"));
-            writeFile(home.filePath(".local/state/calc/rates.json"),
-                      ratesJson("2026-11-11", QDateTime::currentDateTimeUtc(), fakeRates()));
+            writeFreshCaches(home.filePath(".local/state/calc"));
             Converter c;
             QCOMPARE(c.cacheFile(), home.path() + "/.local/state/calc/rates.json");
             QVERIFY(!c.ratesLoading());
             QCOMPARE(c.ratesUrl(), QUrl("https://api.frankfurter.dev/v1/latest?base=EUR"));
-            QCOMPARE(c.units(Converter::Currency).size(), 4);
+            QCOMPARE(c.rateTable()->marketUrl(),
+                     QUrl("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json"));
+            QCOMPARE(c.units(Converter::Currency).size(), 8);
         }
         qputenv("HOME", oldHome);
         if (oldState.isEmpty())

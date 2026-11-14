@@ -15,6 +15,7 @@
 #include "datecalc.h"
 #include "notepad.h"
 #include "programmer.h"
+#include "ratetable.h"
 #include "session.h"
 #include "theme.h"
 #include "translator.h"
@@ -40,7 +41,7 @@ void raise(QQuickWindow *window) {
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("calc");
-    app.setApplicationVersion("0.4.0");
+    app.setApplicationVersion("0.5.0");
 
     // Matches the window to calc.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
@@ -57,11 +58,15 @@ int main(int argc, char *argv[]) {
     Theme theme;
     CalcEngine calc;
     ProgrammerEngine programmer;
-    Converter converter;
+    // One table of exchange rates for the converter and the notepad; it
+    // goes online only once this is the one calc that runs.
+    RateTable rates({}, {}, {}, QStringLiteral("/usr/share/qalculate"), RateTable::StartLater);
+    Converter converter(&rates);
     DateCalc datecalc;
     // Before the session, which saves it when it is destroyed.
     Notepad notepad;
     notepad.setCalculator(&calc);
+    QObject::connect(&rates, &RateTable::ratesChanged, &notepad, &Notepad::ratesChanged);
     // After the engines, so it is destroyed (and writes) while they still exist.
     Session session(&calc, &programmer, &converter);
 
@@ -74,6 +79,7 @@ int main(int argc, char *argv[]) {
     }
 
     session.attachNotepad(&notepad);
+    rates.start();
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);

@@ -8,7 +8,8 @@ current Omarchy theme and following theme changes live.
 
 - **Standard**: a notepad of calculations above the keypad. Every line shows
   its result as you type, in German or English: `5 kg in lb`,
-  `19 % von 340`, `Wurzel aus 2`, `3 Stunden in Minuten`. A line
+  `19 % von 340`, `Wurzel aus 2`, `3 Stunden in Minuten`,
+  `100 Euro in Dollar`, `5 € + 2,50 $`. A line
   `Rent = 850` names its result for the lines below (`Rent × 12`). Calc shows
   how it read the line, says "not understood" instead of guessing, and asks
   when something can mean two things (`1,000`, `Pfund`, `kb`), for this line
@@ -22,12 +23,28 @@ current Omarchy theme and following theme changes live.
   bit-toggling keypad.
 - **Date calculation**: the difference between two dates, or a date plus or
   minus years, months and days.
-- **Converter**: currency (ECB reference rates, cached for offline use),
-  volume, length, weight and mass, temperature, energy, area, speed, time,
-  power, data, pressure and angle.
+- **Converter**: currency (about 150 currencies, Bitcoin and precious
+  metals), volume, length, weight and mass, temperature, energy, area, speed,
+  time, power, data, pressure and angle.
 
 Numbers are exact decimals (MPFR in Scientific, libqalculate in Standard), so
-`0.1 + 0.2 = 0.3`. Currencies are in the converter only, for now.
+`0.1 + 0.2 = 0.3`.
+
+## Exchange rates
+
+The notepad and the converter share one table of exchange rates, so they
+always agree. Calc fetches it from exactly two addresses, at most once a day
+each, with plain requests that carry no cookies or identifiers:
+
+- `api.frankfurter.dev`: the ECB reference rates (about 30 currencies; they
+  win where both sources know a currency),
+- `cdn.jsdelivr.net` (fawazahmed0/currency-api): market rates for all other
+  currencies, the source libqalculate itself uses.
+
+Both answers are cached in `~/.local/state/calc/` for offline use; before the
+first download Calc uses the rates that ship with libqalculate. Every currency
+result shows the date of its rates. libqalculate itself never goes online and
+never reads Qalculate!'s own rate files.
 
 Calc keeps the notepad, the history, the memory (Standard/Scientific and
 Programmer), the last mode and the converter category when it is closed, in

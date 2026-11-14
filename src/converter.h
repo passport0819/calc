@@ -11,8 +11,7 @@
 
 #include "real.h"
 
-class QNetworkAccessManager;
-class QNetworkReply;
+class RateTable;
 
 // The unit converter of the Windows 11 Calculator: 13 categories (Currency
 // first, then Volume … Angle in Windows order), two fields that each show a
@@ -24,9 +23,10 @@ class QNetworkReply;
 // two is active. Conversion factors are exact decimal strings parsed into Real,
 // so 1 in shows exactly 2.54 cm and 180 deg shows π rad to 16 digits.
 //
-// Currency rates are the ECB reference rates from api.frankfurter.dev, cached
-// in <cacheDir>/rates.json. EUR is always available; the other currencies
-// appear once rates are known.
+// Currency rates come from calc's RateTable, shared with the Standard
+// notepad: the ECB reference rates plus the market rates libqalculate uses
+// for all other currencies. EUR is always available; the other currencies
+// appear once rates are known. Old currencies ("(obsolete)") are not listed.
 class Converter : public QObject {
     Q_OBJECT
     // Category names in Windows order ("Currency", "Volume", …, "Angle").
@@ -83,10 +83,12 @@ public:
     // Windows limits typed input to 15 digits in the converter.
     static constexpr int MaxDigits = 15;
 
-    // cacheDir defaults to $XDG_STATE_HOME/calc (~/.local/state/calc) and
-    // ratesUrl to the frankfurter.dev ECB endpoint; tests pass a temp dir and
-    // a file:// URL so they never touch the network.
-    explicit Converter(const QString &cacheDir = {}, const QUrl &ratesUrl = {}, QObject *parent = nullptr);
+    // Uses calc's shared exchange rate table (the notepad uses the same).
+    explicit Converter(RateTable *rates, QObject *parent = nullptr);
+    // With a rate table of its own (see RateTable for the arguments); tests
+    // pass a temp dir and file:// URLs so they never touch the network.
+    explicit Converter(const QString &cacheDir = {}, const QUrl &ecbUrl = {}, const QUrl &marketUrl = {},
+                       const QString &bundledDir = QStringLiteral("/usr/share/qalculate"), QObject *parent = nullptr);
     ~Converter() override;
 
     QStringList categories() const;
@@ -107,7 +109,7 @@ public:
     bool isCurrency() const { return m_category == Currency; }
     QString ratesDate() const;
     QString ratesStatus() const;
-    bool ratesLoading() const { return m_ratesLoading; }
+    bool ratesLoading() const;
     QString currencyRatio() const { return m_currencyRatio; }
 
     // [{name, abbreviation}] for one category, in Windows order. Currency
@@ -127,9 +129,17 @@ public:
     // Puts a pasted plain number into the active field; false if it is none.
     Q_INVOKABLE bool paste(const QString &text);
 
-    // The rates file and URL in use (for diagnostics and tests).
+    // An amount of money for the notepad: the currency's minor units like
+    // the converter, whole amounts without a point, grouped
+    // ("1,047,533.09"), but rounded commercially (0.125 → 0.13). Empty when
+    // the amount is not zero but would show as zero (0.001 €): the caller
+    // then shows it with all its digits.
+    static QString formatAmount(const Real &value, const QString &code);
+
+    // The ECB rates file and URL in use (for diagnostics and tests).
     QString cacheFile() const;
-    QUrl ratesUrl() const { return m_ratesUrl; }
+    QUrl ratesUrl() const;
+    RateTable *rateTable() const { return m_rates; }
 
 signals:
     void categoryChanged();
@@ -194,16 +204,15 @@ private:
     static QString scientificText(const Real &value);
     static QString formatFixed(const Real &value, int decimals);
     QString formatCurrency(const Real &value, int toIndex) const;
+    static QString currencyAmount(const Real &value, const QString &code, bool commercial);
     QString computeCurrencyRatio() const;
     // Cuts typed decimals the active currency does not have (1.23 EUR → 1 JPY).
     void fitInputToCurrency();
 
     // Currency rates.
-    void loadCache();
-    // True when there are no rates or they were downloaded more than a day ago.
-    bool ratesStale() const;
-    bool applyRatesJson(const QByteArray &json, bool fromCache);
-    void onRatesReply(QNetworkReply *reply);
+    void init();
+    // Takes the currencies from the rate table.
+    void applyRates();
     int currencyIndex(const QString &code) const;
 
     int m_category = Currency;
@@ -223,13 +232,6 @@ private:
     QStringList m_disabledCommands;
     QString m_currencyRatio;
 
-    QString m_cacheDir;
-    QUrl m_ratesUrl;
-    QNetworkAccessManager *m_network = nullptr;
-    QNetworkReply *m_reply = nullptr;
+    RateTable *m_rates = nullptr;
     QVector<CurrencyRate> m_currencies; // sorted by name, always contains EUR
-    QDate m_ratesDate;              // the ECB date of the rates in use
-    QDateTime m_fetchedAt;          // when they were downloaded
-    bool m_ratesLoading = false;
-    bool m_lastFetchFailed = false;
 };

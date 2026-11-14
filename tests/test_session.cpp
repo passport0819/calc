@@ -108,7 +108,9 @@ struct App {
     Session session;
 
     App(const QString &stateDir, const QString &ratesDir)
-        : converter(ratesDir, QUrl::fromLocalFile(ratesDir + "/none.json")),
+        // No network and no shipped rates: the session needs none.
+        : converter(ratesDir, QUrl::fromLocalFile(ratesDir + "/none.json"),
+                    QUrl::fromLocalFile(ratesDir + "/none-market.json"), QString()),
           session(&calc, &programmer, &converter, stateDir) {}
 };
 
@@ -447,7 +449,7 @@ private slots:
 
         CalcEngine calc;
         ProgrammerEngine programmer;
-        Converter converter(rates(), QUrl::fromLocalFile(rates() + "/none.json"));
+        Converter converter(rates(), QUrl::fromLocalFile(rates() + "/none.json"), QUrl::fromLocalFile(rates() + "/none-market.json"), QString());
         {
             EnvGuard xdg("XDG_STATE_HOME", m_dir.filePath("xdg").toUtf8());
             Session session(&calc, &programmer, &converter);

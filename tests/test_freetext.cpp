@@ -25,7 +25,12 @@ class FreeTextTests : public QObject {
     }
 
 private slots:
-    void initTestCase() { QVERIFY(m_dir.isValid()); }
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        // No exchange rates in these tests, whatever ran before: a currency
+        // then has no rate and is refused (RateTests cover them with rates).
+        Qalc::instance().loadRates(m_dir.filePath("qalculate"), {});
+    }
 
     // Every unit, function and constant FreeText can produce is one that
     // libqalculate knows, so no dictionary entry leads to a split word.
@@ -177,8 +182,9 @@ private slots:
             {"5 kg to m", "error"},
             {"3 Stunden in kg", "error"},
             {"1 kilobarn", "error"},
+            // Without exchange rates (see initTestCase), never a number.
             {"12 USD", "error"},
-            {"5 Euro", "error"},
+            {"5 Franken", "error"}, // ("5 Euro" is 5 €: the euro needs no rate)
             {"5 € in $", "error"},
             {"Wurzel(-1)", "error"},
             {"sqrt(-4)", "error"},

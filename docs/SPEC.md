@@ -26,7 +26,8 @@ src/theme.{h,cpp}        DONE. Omarchy colors + shell.toml control tokens + Hypr
 src/translator.{h,cpp}   DONE. Skill template, English only (src/i18n/en.json).
 src/calcengine.{h,cpp}   Standard + Scientific engine, memory, history, its key map.
 src/programmer.{h,cpp}   Programmer engine (64-bit integers), memory, its key map.
-src/converter.{h,cpp}    Unit converter (12 categories) + currency (ECB rates).
+src/converter.{h,cpp}    Unit converter (12 categories) + currency.
+src/ratetable.{h,cpp}    Exchange rates shared by converter and notepad (0.5.0).
 src/datecalc.{h,cpp}     Date calculation.
 src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
                          (lines, names, questions, what the keys do).
@@ -173,8 +174,20 @@ FreeText (German and English):
 - Units: German and English names and the usual symbols (lists in
   `freetext.cpp`); every English name is checked against libqalculate in the
   tests. Watt-hours become watt × hour (libqalculate has no "kWh" symbol).
-- Currencies are refused in this version with a hint to the Currency
-  converter (exchange rates come with section 2 of the plan).
+- Currencies (since 0.5.0, the converter's rate table, see "Exchange rates"):
+  € $ £ ¥, ISO codes in upper case for every currency the table has ("AFN"),
+  in lower case only where the code is no word ("all", "top", "mad", "try",
+  "cup" stay unknown), and German/English names ("Euro", "Dollar",
+  "US-Dollar", "Franken", "Schweizer Franken", "Pfund Sterling", "Yen",
+  "Bitcoin", "Cent"/"ct" = euro cent …, list in `freetext.cpp`). "Pfund" asks
+  between pound, German Pfund and pound sterling. A currency without a rate
+  is an error ("No exchange rate for “Franken”"). Money is shown like the
+  converter shows it (the currency's minor units). Every currency result
+  carries the date of its rates: pale next to the result ("Nov 13"), and in
+  the "read as" line "ECB rates of Nov 13, 2026" ("ECB and market rates of
+  …" when both sources are involved, then the older date); the old fixed
+  euro currencies ("100 DEM in EUR") say "fixed euro rate". libqalculate's
+  warning about old rates refuses nothing; the age is in the date.
 
 Answers: "this time" holds for that line (by its text, saved in the session);
 "always" holds for every line and is kept in
@@ -250,15 +263,40 @@ values make sense: Temperature), `swap()`. `suggestions`: QVariantList of up to
 3 "About equal to" strings in other units, like Windows. Data uses decimal
 (kB = 1000 B) and binary (KiB) units as Windows does.
 
-Currency: ECB reference rates from `https://api.frankfurter.dev/v1/latest?base=EUR`
-(no key needed), cached in `$XDG_STATE_HOME/calc/rates.json`
-(`~/.local/state/calc/rates.json`; the constructor takes the cache directory
-and URL so tests use a temp dir and a local file). Fetch at start when the
-cache is older than 24 h; `refreshRates()` on demand. Properties
-`ratesDate` ("Updated 11 Nov 2026" style, from the ECB date),
-`ratesStatus` ("" or a short error like "Offline — showing rates from 11 Nov 2026"
-or "No exchange rates yet — check the connection"). Never silently show
-nothing. Default pair EUR → USD.
+Currency: every currency of the shared rate table (see "Exchange rates")
+that libqalculate does not mark "(obsolete)", about 150, sorted by name;
+amounts rounded to ISO 4217 minor units (JPY 0, KWD 3, else 2), Bitcoin 8,
+precious metals 6. Properties `ratesDate` ("Updated Nov 11, 2026", the older
+date of the two currencies shown), `ratesStatus` ("" or a short note like
+"Offline — showing rates from Nov 11, 2026" or "No exchange rates yet — check
+the connection"). Never silently show nothing. Default pair EUR → USD.
+
+## Exchange rates (RateTable; since 0.5.0)
+
+One table for the converter and the notepad (`src/ratetable.*`), so both
+calculate with the same numbers. Two sources, both "units per 1 EUR", plain
+GET requests with the user agent "calc", no cookies, redirects only within
+the same host:
+- ECB reference rates, `https://api.frankfurter.dev/v1/latest?base=EUR`
+  (about 30 currencies); they win wherever both sources know a currency.
+- Market rates, `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json`
+  (the source libqalculate itself uses), limited to the currencies
+  libqalculate knows; Bitcoin comes from here too.
+
+These two are the only addresses calc contacts. Each answer is cached in
+`$XDG_STATE_HOME/calc` (`rates.json`, the file 0.4.0 wrote, and
+`rates-market.json`) with its download time; a source is fetched at start
+and when Currency is opened if its cache is older than 24 h, and checked
+hourly while calc runs. A broken answer changes nothing and is not cached.
+Without any cache the rates that ship with libqalculate
+(`/usr/share/qalculate`) stand in with their own date, and the converter
+says "Offline — showing rates from …".
+
+After every change the table writes libqalculate's rate files into
+`$XDG_STATE_HOME/calc/qalculate` (`QALCULATE_USER_DIR`; calc never reads
+`~/.local/share/qalculate`, so Qalculate!'s own files have no effect),
+libqalculate loads them (it never fetches anything itself), and the notepad
+and the converter recalculate at once.
 
 ## Date calculation (DateCalc)
 

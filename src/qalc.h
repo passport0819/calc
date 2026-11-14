@@ -1,5 +1,8 @@
 #pragma once
 
+#include <QDate>
+#include <QHash>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -12,9 +15,10 @@
 //
 // libqalculate keeps one global calculator; Qalc creates it on first use,
 // loads only the definitions that ship with the library (never the user's
-// own Qalculate! settings) and never fetches anything from the network:
-// exchange rates are not loaded at all in this version, so a currency is an
-// unknown word.
+// own Qalculate! settings) and never fetches anything from the network.
+// Exchange rates come from calc's RateTable, which writes libqalculate's
+// rate files into a directory of calc's own (setRatesDir); libqalculate
+// never reads ~/.local/share/qalculate and never downloads anything.
 //
 // Notepad names ("Miete = 850") become references: numbered variables named
 // referenceName(i) that hold the exact value of a line, so later lines
@@ -35,6 +39,19 @@ public:
         // Why there is no result ("Cannot divide by zero", "not understood").
         QString error;
         bool hasUnit = false;
+        // The currencies a rate was needed for ("USD"), and the date and
+        // source of the oldest of their rates: ratesSource is "ECB",
+        // "market" or "ECB, market". fixedRate: only old euro currencies
+        // with their fixed conversion rates (DEM) took part.
+        QStringList currencies;
+        QDate ratesDate;
+        QString ratesSource;
+        bool fixedRate = false;
+    };
+
+    struct RateInfo {
+        QString source; // "ECB" or "market"
+        QDate date;
     };
 
     static Qalc &instance();
@@ -53,6 +70,20 @@ public:
     // True when the name (lower case English, as FreeText produces it) is
     // a unit, function or constant libqalculate knows.
     bool knows(const QString &name) const;
+
+    // The directory libqalculate reads its rate files from. Takes effect
+    // when the calculator is created and with every loadRates().
+    static void setRatesDir(const QString &dir);
+    // Loads the rate files in dir; info says where each currency's rate
+    // comes from. Currencies without an entry (and not fixed) are switched
+    // off, so a stale built-in rate is never used.
+    // Returns the codes now active (EUR, the fixed ones, and every
+    // currency of info that libqalculate knows).
+    QSet<QString> loadRates(const QString &dir, const QHash<QString, RateInfo> &info);
+    // libqalculate's English name of a currency ("Afghan Afghani").
+    QString currencyTitle(const QString &code) const;
+    // The old euro currencies with fixed conversion rates (DEM, ATS, ...).
+    static const QStringList &fixedEuroCurrencies();
 
     static constexpr int TimeoutMs = 300;
 

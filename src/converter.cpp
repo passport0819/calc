@@ -1,14 +1,15 @@
 #include "converter.h"
 
+#include "qalc.h"
+#include "ratetable.h"
+
+#include <QCollator>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QRegularExpression>
 #include <QSaveFile>
 
@@ -18,21 +19,11 @@
 
 namespace {
 
-// The ECB endpoint needs no key and serves the reference rates of the last
-// working day; base EUR keeps the cross rates one division away.
-const char *const DefaultRatesUrl = "https://api.frankfurter.dev/v1/latest?base=EUR";
-
-// Windows refreshes currency data once a day (CurrencyDataLoader DayDuration).
-constexpr qint64 RatesMaxAgeSeconds = 24 * 60 * 60;
-
-// Big enough for a slow connection, short enough that "Updating…" never
-// hangs around forever when the network silently drops packets.
-constexpr int RatesTimeoutMs = 15000;
 
 QString englishDate(const QDate &date) {
     // The UI is English, so the date is too, in the "Nov 11, 2026" style the
     // Windows calculator uses for "Updated …".
-    return QLocale(QLocale::English, QLocale::UnitedStates).toString(date, QStringLiteral("MMM d, yyyy"));
+    return RateTable::englishDate(date);
 }
 
 Real powerOfTen(int exponent) {
@@ -308,9 +299,22 @@ Real Converter::evaluateFactor(const char *expression) {
 
 int Converter::currencyFractionDigits(const QString &code) {
     // ISO 4217 minor units, which is what Windows's CurrencyFormatter rounds
-    // to: these ECB currencies have none, all others have two.
-    static const QStringList noMinorUnits = {QStringLiteral("JPY"), QStringLiteral("KRW"), QStringLiteral("ISK")};
-    return noMinorUnits.contains(code) ? 0 : 2;
+    // to; all currencies not listed here have two.
+    static const QStringList none = {"BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF",
+                                     "UGX", "VND", "VUV", "XAF", "XOF", "XPF"};
+    static const QStringList three = {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"};
+    // No ISO minor unit: Bitcoin to the satoshi, precious metals (troy
+    // ounces) to a millionth.
+    static const QStringList metals = {"XAU", "XAG", "XPT", "XPD"};
+    if (none.contains(code))
+        return 0;
+    if (three.contains(code))
+        return 3;
+    if (code == QLatin1String("BTC"))
+        return 8;
+    if (metals.contains(code))
+        return 6;
+    return 2;
 }
 
 QString Converter::currencyName(const QString &code) {
@@ -350,48 +354,50 @@ QString Converter::currencyName(const QString &code) {
         {"ZAR", QT_TRANSLATE_NOOP("Converter", "South African Rand")},
     };
     const auto it = names.constFind(code);
-    // A currency the ECB adds later still works; it is just shown by its code.
-    return it == names.constEnd() ? code : tr(it.value());
+    // All others by libqalculate's English name ("Afghan Afghani").
+    return it == names.constEnd() ? Qalc::instance().currencyTitle(code) : tr(it.value());
 }
 
-Converter::Converter(const QString &cacheDir, const QUrl &ratesUrl, QObject *parent)
-    : QObject(parent), m_ratesUrl(ratesUrl.isEmpty() ? QUrl(QString::fromLatin1(DefaultRatesUrl)) : ratesUrl) {
-    if (cacheDir.isEmpty()) {
-        QString state = qEnvironmentVariable("XDG_STATE_HOME");
-        if (state.isEmpty())
-            state = QDir::homePath() + QStringLiteral("/.local/state");
-        m_cacheDir = state + QStringLiteral("/calc");
-    } else {
-        m_cacheDir = cacheDir;
-    }
+Converter::Converter(RateTable *rates, QObject *parent) : QObject(parent), m_rates(rates) {
+    init();
+}
 
+Converter::Converter(const QString &cacheDir, const QUrl &ecbUrl, const QUrl &marketUrl, const QString &bundledDir,
+                     QObject *parent)
+    : QObject(parent), m_rates(new RateTable(cacheDir, ecbUrl, marketUrl, bundledDir, RateTable::StartNow, this)) {
+    init();
+}
+
+void Converter::init() {
     const auto &defs = definitions();
     for (const CategoryDef &def : defs)
         m_unitChoice.append({def.defaultFrom, def.defaultTo});
 
     m_currencies.append({QStringLiteral("EUR"), currencyName(QStringLiteral("EUR")), Real(1)});
-    loadCache();
+    applyRates();
 
     // Windows opens the converter on its first category, Currency.
     m_category = Currency;
     restoreUnits(m_category);
     recalculate();
 
-    if (ratesStale())
-        refreshRates();
+    connect(m_rates, &RateTable::ratesChanged, this, &Converter::applyRates);
+    connect(m_rates, &RateTable::statusChanged, this, &Converter::ratesChanged);
+    m_rates->refreshIfStale();
 }
 
-bool Converter::ratesStale() const {
-    return !m_fetchedAt.isValid() || m_fetchedAt.secsTo(QDateTime::currentDateTimeUtc()) > RatesMaxAgeSeconds
-           || m_currencies.size() < 2;
+Converter::~Converter() = default;
+
+bool Converter::ratesLoading() const {
+    return m_rates->loading();
 }
 
-Converter::~Converter() {
-    // Aborting emits finished(); nothing of this object may run by then.
-    if (m_reply) {
-        m_reply->disconnect(this);
-        m_reply->abort();
-    }
+QString Converter::cacheFile() const {
+    return m_rates->cacheDir() + QStringLiteral("/rates.json");
+}
+
+QUrl Converter::ratesUrl() const {
+    return m_rates->ecbUrl();
 }
 
 QStringList Converter::categories() const {
@@ -425,8 +431,8 @@ void Converter::setCategory(int category) {
     // Windows reloads currency data whenever the Currency category is opened
     // (UnitConverter::SetCurrentCategory → LoadData), so a window left open
     // for days still gets the next day's rates.
-    if (category == Currency && !m_reply && ratesStale())
-        refreshRates();
+    if (category == Currency)
+        m_rates->refreshIfStale();
 }
 
 void Converter::setFromUnit(int index) {
@@ -474,19 +480,39 @@ bool Converter::negateEnabled() const {
     return definitions().at(m_category).supportsNegative;
 }
 
+namespace {
+// The date of the older of the two rates shown (EUR has none of its own).
+QDate pairDate(const RateTable &table, const QString &a, const QString &b) {
+    QDate date;
+    for (const QString &code : {a, b}) {
+        const RateTable::Rate *rate = table.find(code);
+        if (!rate || code == QLatin1String("EUR"))
+            continue;
+        const QDate d = table.date(rate->source);
+        if (!date.isValid() || d < date)
+            date = d;
+    }
+    return date.isValid() ? date : table.date(RateTable::Ecb);
+}
+} // namespace
+
 QString Converter::ratesDate() const {
-    if (!m_ratesDate.isValid())
+    const QDate date = pairDate(*m_rates, m_currencyFrom, m_currencyTo);
+    if (!date.isValid() || m_currencies.size() < 2)
         return {};
-    return tr("Updated %1").arg(englishDate(m_ratesDate));
+    return tr("Updated %1").arg(englishDate(date));
 }
 
 QString Converter::ratesStatus() const {
-    if (m_ratesLoading)
+    if (m_rates->loading())
         return tr("Updating…");
     if (m_currencies.size() < 2)
         return tr("No exchange rates yet — check the connection");
-    if (m_lastFetchFailed)
-        return tr("Offline — showing rates from %1").arg(englishDate(m_ratesDate));
+    // Only the two currencies shown count: fresh ECB rates are not
+    // "offline" because the market source failed.
+    if (m_rates->offline(m_currencyFrom) || m_rates->offline(m_currencyTo)
+        || (m_currencyFrom == QLatin1String("EUR") && m_currencyTo == QLatin1String("EUR") && m_rates->offline()))
+        return tr("Offline — showing rates from %1").arg(englishDate(pairDate(*m_rates, m_currencyFrom, m_currencyTo)));
     return {};
 }
 
@@ -667,16 +693,31 @@ QString Converter::formatFixed(const Real &value, int decimals) {
 }
 
 QString Converter::formatCurrency(const Real &value, int toIndex) const {
+    return currencyAmount(value, m_currencies.at(toIndex).code, false);
+}
+
+QString Converter::formatAmount(const Real &value, const QString &code) {
+    // Commercial rounding (half away from zero, 0.125 € → 0.13 €), and an
+    // amount that is not zero never shows as zero: then it is empty.
+    const QString text = currencyAmount(value, code, true);
+    if (!value.isZero() && text.count(QRegularExpression(QStringLiteral("[1-9]"))) == 0)
+        return {};
+    return group(text);
+}
+
+QString Converter::currencyAmount(const Real &value, const QString &code, bool commercial) {
     // Windows formats currency results with the currency's minor units
     // (2 decimals, 0 for JPY) but shows whole amounts without a point.
-    const int digits = currencyFractionDigits(m_currencies.at(toIndex).code);
+    const int digits = currencyFractionDigits(code);
     if (!formatFixed(value, 15).contains('.'))
         return formatFixed(value, 0);
-    // CurrencyFormatter uses RoundHalfDown: halfway cases go toward negative
-    // infinity, so 162.5 JPY shows 162.
     const Real scale = powerOfTen(digits);
     const Real half = Real::parse(QStringLiteral("0.5"));
-    const Real rounded = ((value * scale).roundedToSignificant(40) - half).ceil() / scale;
+    const Real scaled = (value * scale).roundedToSignificant(40);
+    // CurrencyFormatter uses RoundHalfDown: halfway cases go toward negative
+    // infinity, so 162.5 JPY shows 162. The notepad rounds commercially.
+    const Real rounded = commercial ? (value.isNegative() ? -((scaled.abs() + half).floor()) : (scaled + half).floor()) / scale
+                                    : (scaled - half).ceil() / scale;
     if (digits == 0)
         return formatFixed(rounded, 0);
     QString text = formatFixed(rounded, digits);
@@ -951,6 +992,8 @@ void Converter::refresh() {
     if (ratio != m_currencyRatio) {
         m_currencyRatio = ratio;
         emit currencyRatioChanged();
+        // The rates date belongs to the pair of currencies shown.
+        emit ratesChanged();
     }
 }
 
@@ -1027,59 +1070,21 @@ QVariantList Converter::computeSuggestions() const {
 
 // ---- Currency rates ----
 
-QString Converter::cacheFile() const {
-    return m_cacheDir + QStringLiteral("/rates.json");
-}
-
-void Converter::loadCache() {
-    QFile file(cacheFile());
-    if (!file.open(QIODevice::ReadOnly))
-        return;
-    const QByteArray data = file.readAll();
-    if (!applyRatesJson(data, true))
-        return;
-    // Older cache files without a "fetched" stamp age by their file time.
-    if (!m_fetchedAt.isValid())
-        m_fetchedAt = QFileInfo(file).lastModified().toUTC();
-}
-
-bool Converter::applyRatesJson(const QByteArray &json, bool fromCache) {
-    QJsonParseError error;
-    const QJsonDocument doc = QJsonDocument::fromJson(json, &error);
-    if (error.error != QJsonParseError::NoError || !doc.isObject())
-        return false;
-    const QJsonObject root = doc.object();
-    if (root.value(QStringLiteral("base")).toString() != QLatin1String("EUR"))
-        return false;
-    const QDate date = QDate::fromString(root.value(QStringLiteral("date")).toString(), Qt::ISODate);
-    const QJsonObject rates = root.value(QStringLiteral("rates")).toObject();
-    if (!date.isValid() || rates.isEmpty())
-        return false;
-
+void Converter::applyRates() {
     QVector<CurrencyRate> list;
-    list.append({QStringLiteral("EUR"), currencyName(QStringLiteral("EUR")), Real(1)});
-    for (auto it = rates.constBegin(); it != rates.constEnd(); ++it) {
-        const QString code = it.key();
-        if (code == QLatin1String("EUR") || code.size() != 3)
+    for (const RateTable::Rate &rate : m_rates->rates()) {
+        const QString name = currencyName(rate.code);
+        // Old currencies are for the notepad ("100 BYR"), not for the list.
+        if (name.contains(QLatin1String("(obsolete)")))
             continue;
-        const double rate = it.value().toDouble(-1);
-        if (!(rate > 0) || !std::isfinite(rate))
-            return false;
-        // The shortest text that reads back as the same double is the decimal
-        // the API sent ("1.0812"), so the rate itself enters Real exactly.
-        const Real exact = Real::parse(QString::number(rate, 'g', QLocale::FloatingPointShortest));
-        list.append({code, currencyName(code), exact});
+        list.append({rate.code, name, rate.perEuro});
     }
-    std::sort(list.begin(), list.end(), [](const CurrencyRate &a, const CurrencyRate &b) {
-        return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+    // Like a dictionary: "São Tomé" between "Samoan" and "Saudi".
+    QCollator collator{QLocale(QLocale::English, QLocale::UnitedStates)};
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+    std::sort(list.begin(), list.end(), [&collator](const CurrencyRate &a, const CurrencyRate &b) {
+        return collator.compare(a.name, b.name) < 0;
     });
-
-    m_ratesDate = date;
-    if (fromCache) {
-        m_fetchedAt = QDateTime::fromString(root.value(QStringLiteral("fetched")).toString(), Qt::ISODate);
-    } else {
-        m_fetchedAt = QDateTime::currentDateTimeUtc();
-    }
 
     const int oldFrom = m_fromUnit;
     const int oldTo = m_toUnit;
@@ -1093,43 +1098,9 @@ bool Converter::applyRatesJson(const QByteArray &json, bool fromCache) {
             emit toUnitChanged();
         recalculate();
     }
-    return true;
+    emit ratesChanged();
 }
 
 void Converter::refreshRates() {
-    if (m_reply)
-        return;
-    if (!m_network)
-        m_network = new QNetworkAccessManager(this);
-    QNetworkRequest request(m_ratesUrl);
-    request.setTransferTimeout(RatesTimeoutMs);
-    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("calc"));
-    m_reply = m_network->get(request);
-    connect(m_reply, &QNetworkReply::finished, this, [this, reply = m_reply]() { onRatesReply(reply); });
-    m_ratesLoading = true;
-    emit ratesChanged();
-}
-
-void Converter::onRatesReply(QNetworkReply *reply) {
-    reply->deleteLater();
-    if (reply != m_reply)
-        return;
-    m_reply = nullptr;
-    const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-    const bool ok = !data.isEmpty() && applyRatesJson(data, false);
-    if (ok) {
-        // Store what was received plus the download time, atomically, so a
-        // crash mid-write never leaves a broken cache behind.
-        QJsonObject root = QJsonDocument::fromJson(data).object();
-        root.insert(QStringLiteral("fetched"), m_fetchedAt.toString(Qt::ISODate));
-        QDir().mkpath(m_cacheDir);
-        QSaveFile file(cacheFile());
-        if (file.open(QIODevice::WriteOnly)) {
-            file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-            file.commit();
-        }
-    }
-    m_lastFetchFailed = !ok;
-    m_ratesLoading = false;
-    emit ratesChanged();
+    m_rates->refresh();
 }

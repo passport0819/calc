@@ -1,6 +1,7 @@
 #include <QGuiApplication>
 #include <QtTest>
 
+#include "qalc.h"
 #include "testregistry.h"
 
 // Runs every registered test class and fails if any of them fails. Arguments
@@ -8,6 +9,10 @@
 // function name only makes sense together with CALC_ONLY=<ClassName>.
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
+    // libqalculate's rate files go to a directory of the test run, never
+    // to the real ~/.local/state/calc.
+    QTemporaryDir rates;
+    Qalc::setRatesDir(rates.filePath("qalculate"));
     const QByteArray only = qgetenv("CALC_ONLY");
     int failed = 0;
     for (const TestFactory &factory : testRegistry()) {

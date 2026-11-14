@@ -172,10 +172,19 @@ Item {
                                 return editor.positionToRectangle(Math.min(notepad.lineStart(index), editor.length)).y
                             }
                             height: Math.round(editor.font.pixelSize * 1.4)
-                            text: lineState === "ok" || lineState === "partial" ? modelData.result
-                                  : lineState === "question" ? "?"
-                                  : lineState === "error" ? (current ? "" : "⚠")
-                                  : ""
+                            // A currency result carries the date of its rates, pale.
+                            readonly property string ratesShort: modelData.ratesShort || ""
+                            textFormat: Text.StyledText
+                            text: {
+                                if (lineState === "ok" || lineState === "partial") {
+                                    const value = String(modelData.result).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                    return ratesShort === "" ? value
+                                         : value + "<font color=\"" + theme.muted + "\"> · " + ratesShort + "</font>"
+                                }
+                                return lineState === "question" ? "?"
+                                     : lineState === "error" ? (current ? "" : "⚠")
+                                     : ""
+                            }
                             color: lineState === "error" ? theme.error
                                    : lineState === "question" ? theme.accent : theme.foreground
                             opacity: lineState === "partial" ? 0.45 : 1
@@ -187,7 +196,10 @@ Item {
                             fontSizeMode: Text.HorizontalFit
                             minimumPixelSize: 6
                             elide: Text.ElideNone
-                            Accessible.name: lineState === "ok" ? qsTr("Line %1 is %2").arg(index + 1).arg(modelData.result) : text
+                            Accessible.name: lineState === "ok" || lineState === "partial"
+                                             ? qsTr("Line %1 is %2").arg(index + 1).arg(modelData.result)
+                                               + (modelData.rates ? ", " + modelData.rates : "")
+                                             : text
                             onImplicitWidthChanged: Qt.callLater(results.measure)
                         }
                     }
@@ -230,12 +242,13 @@ Item {
                     if (l.state === "error")
                         return l.message
                     if ((l.state === "ok" || l.state === "partial") && l.readAs)
-                        return qsTr("read as: %1").arg(l.readAs)
+                        return qsTr("read as: %1").arg(l.readAs) + (l.rates ? " · " + l.rates : "")
                     return ""
                 }
                 color: infoBar.line.state === "error" ? theme.error : theme.muted
                 font.pixelSize: Math.round(theme.fontSize * 1.0)
-                elide: Text.ElideRight
+                // In the middle, so the date of the rates at the end stays whole.
+                elide: Text.ElideMiddle
                 Accessible.name: text
             }
 

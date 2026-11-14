@@ -1,5 +1,7 @@
 #include "notepad.h"
 
+#include <QLocale>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -264,7 +266,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     }
     if (t.currency) {
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("Currencies are not supported here yet; use the Currency converter");
+        map["message"] = QStringLiteral("No exchange rate for “%1”").arg(t.unknownWord);
         return map;
     }
     if (!t.unknownWord.isEmpty() || !t.hasValue) {
@@ -298,6 +300,22 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     map["number"] = r.number;
     map["readAs"] = readAs;
     map["hasUnit"] = r.hasUnit;
+    // Every currency result says how old its rates are.
+    if (r.ratesDate.isValid()) {
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        // "ECB rates of Nov 13, 2026", "ECB and market rates of …".
+        QString source = r.ratesSource;
+        source.replace(QStringLiteral(", "), QStringLiteral(" and "));
+        map["rates"] = QStringLiteral("%1 rates of %2")
+                           .arg(source, english.toString(r.ratesDate, QStringLiteral("MMM d, yyyy")));
+        // With the year when it is not this year's, so old rates stand out.
+        map["ratesShort"] = english.toString(r.ratesDate, r.ratesDate.year() == QDate::currentDate().year()
+                                                              ? QStringLiteral("MMM d")
+                                                              : QStringLiteral("MMM d, yyyy"));
+    } else if (r.fixedRate) {
+        map["rates"] = QStringLiteral("fixed euro rate");
+        map["ratesShort"] = QStringLiteral("fixed");
+    }
     return map;
 }
 

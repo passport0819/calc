@@ -69,6 +69,9 @@ public:
     Q_INVOKABLE void forget(const QString &key);
     Q_INVOKABLE QStringList rememberedKeys() const { return m_always.keys(); }
 
+    // Exchange rates changed: every line is calculated again.
+    void ratesChanged() { recalculate(0); }
+
     // The plain number of a line's result, for the memory; empty when the
     // line has no unitless result.
     Q_INVOKABLE QString numberOf(int line) const;
