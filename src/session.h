@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QFileSystemWatcher>
+#include <QJsonObject>
 #include <QLockFile>
 #include <QObject>
 #include <QString>
@@ -9,6 +11,7 @@
 
 class CalcEngine;
 class Converter;
+class Notepad;
 class ProgrammerEngine;
 
 // Keeps what should survive closing calc: the history and memory of the
@@ -22,10 +25,16 @@ class ProgrammerEngine;
 // version cannot read (damaged, or from a newer calc) is moved aside to
 // session.json.broken instead of being overwritten, and calc starts empty.
 //
-// Only one running calc saves: the first one holds session.json.lock. A
-// second window shows what was saved but writes nothing, so two windows never
-// overwrite each other (a history cleared in one would come back otherwise).
+// Only one calc runs: the first one holds session.json.lock. A second start
+// finds the lock taken (otherInstance()), asks the first one to come to the
+// front (requestRaise()) and quits; the first one watches its folder and
+// emits raiseRequested(). Should a second one run anyway, it shows what was
+// saved but writes nothing, so two windows never overwrite each other.
 // A failed save is reported once and retried every RetryDelayMs.
+//
+// The Standard notepad (its text and "this time" answers) is saved too, once
+// attachNotepad() has connected it; a file from 0.3.0 has none and opens an
+// empty notepad.
 class Session : public QObject {
     Q_OBJECT
     // "standard", "scientific", "programmer", "date" or "converter"; QML
@@ -60,18 +69,36 @@ public:
 
     static QStringList modes();
 
+    // Restores the notepad from the file and saves it from now on.
+    void attachNotepad(Notepad *notepad);
+
+    // The process id of the calc that holds the lock, or 0 when this one
+    // holds it (or nobody could be found).
+    qint64 otherInstance() const;
+    // Asks the calc that holds the lock in stateDir to come to the front.
+    static bool requestRaise(const QString &stateDir = {});
+    static QString stateDirectory(const QString &stateDir = {});
+
 signals:
     void modeChanged();
+    // A second calc was started; the window should come to the front.
+    void raiseRequested();
 
 private:
     void load();
     void scheduleSave();
     QByteArray serialize() const;
     bool moveAside();
+    void checkRaiseRequest();
 
     CalcEngine *m_calc;
     ProgrammerEngine *m_programmer;
     Converter *m_converter;
+    Notepad *m_notepad = nullptr;
+    // The notepad as read from the file, then as of its last change (written
+    // back unchanged by a session without a notepad).
+    QJsonObject m_savedNotepad;
+    QFileSystemWatcher m_watcher;
     QString m_dir;
     QString m_mode = QStringLiteral("standard");
     QString m_brokenPath;

@@ -14,6 +14,8 @@ Item {
     signal recalled()
 
     readonly property bool usable: engine && !engine.error
+    // In Standard mode a recalled value goes into the notepad's text.
+    readonly property bool notepadMode: engine === calc && session.mode === "standard"
 
     ListView {
         id: list
@@ -85,14 +87,20 @@ Item {
                             textScale: 1
                             width: Math.round(theme.fontSize * 3.2)
                             height: Math.round(theme.fontSize * 2)
-                            onClicked: root.engine.memoryAction(command, item.index)
+                            enabled: !root.notepadMode || command === "MC" || (notepad.current.state === "ok"
+                                     && !notepad.current.hasUnit && notepad.current.number !== "")
+                            onClicked: root.notepadMode ? notepad.memoryKey(command, item.index)
+                                                        : root.engine.memoryAction(command, item.index)
                         }
                     }
                 }
             }
 
             onClicked: {
-                root.engine.memoryAction("MR", index)
+                if (root.notepadMode)
+                    notepad.memoryKey("MR", index)
+                else
+                    root.engine.memoryAction("MR", index)
                 root.recalled()
             }
         }

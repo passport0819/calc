@@ -2,6 +2,8 @@
 set -eu
 
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# The single-window test starts the app itself.
+"$ROOT/bin/build" >/dev/null
 mkdir -p "$ROOT/build/tests"
 cd "$ROOT/build/tests"
 

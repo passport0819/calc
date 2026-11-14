@@ -595,6 +595,34 @@ void CalcEngine::memoryAction(const QString &command, int index) {
     publish();
 }
 
+bool CalcEngine::memoryWithNumber(const QString &command, int index, const QString &number) {
+    bool ok = false;
+    const Real value = Real::parse(number, &ok);
+    if (!ok || m_bError)
+        return false;
+    const int item = index < 0 ? 0 : index;
+    if (command == QLatin1String("MS") || (m_memory.isEmpty() && (command == "M+" || command == "M-"))) {
+        m_memory.prepend(command == QLatin1String("M-") ? -value : value);
+        if (m_memory.size() > MaxMemoryItems)
+            m_memory.resize(MaxMemoryItems);
+    } else if (command == QLatin1String("M+") && item < m_memory.size()) {
+        m_memory[item] = m_memory.at(item) + value;
+    } else if (command == QLatin1String("M-") && item < m_memory.size()) {
+        m_memory[item] = m_memory.at(item) - value;
+    } else {
+        return false;
+    }
+    ++m_stateRevision;
+    publish();
+    return true;
+}
+
+QString CalcEngine::memoryText(int index) const {
+    if (index < 0 || index >= m_memory.size())
+        return {};
+    return stringForDisplay(m_memory.at(index));
+}
+
 QJsonObject CalcEngine::saveState() const {
     QJsonArray history;
     for (const HistoryEntry &entry : m_history) {

@@ -4,6 +4,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QElapsedTimer>
+#include <QProcess>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QtTest>
@@ -13,6 +16,7 @@
 
 #include "calcengine.h"
 #include "converter.h"
+#include "notepad.h"
 #include "programmer.h"
 #include "real.h"
 #include "session.h"
@@ -457,7 +461,114 @@ private slots:
             QCOMPARE(session.filePath(), m_dir.filePath("home") + "/.local/state/calc/session.json");
         }
     }
+
+    // G54: the notepad (text and "this time" answers) survives a restart.
+    void notepadSurvivesRestart() {
+        const QString settings = m_dir.filePath("settings-none.json");
+        {
+            App app(m_state, rates());
+            Notepad notepad(settings);
+            app.session.attachNotepad(&notepad);
+            notepad.setText("Miete = 850\nMiete × 12\n1,000 + 1");
+            notepad.answer(2, "comma3", "thousands", false);
+            // Saved soon after the change, not only at the end.
+            QTRY_VERIFY_WITH_TIMEOUT(readFile(file()).contains("Miete"), 2000);
+            QVERIFY(readFile(file()).contains("thousands"));
+        }
+        App again(m_state, rates());
+        Notepad notepad(settings);
+        again.session.attachNotepad(&notepad);
+        QCOMPARE(notepad.text(), QString("Miete = 850\nMiete × 12\n1,000 + 1"));
+        QCOMPARE(notepad.lines().at(1).toMap().value("result").toString(), QString("10,200"));
+        QCOMPARE(notepad.lines().at(2).toMap().value("result").toString(), QString("1,001"));
+    }
+
+    // A file from 0.3.0 has no notepad: it opens empty, history intact, and
+    // a session without a notepad keeps a saved one untouched.
+    void oldFileWithoutNotepad() {
+        writeFile(file(), R"({"version": 1, "mode": "standard", "calculator": {"history": [], "memory": []}})");
+        {
+            App app(m_state, rates());
+            Notepad notepad(m_dir.filePath("settings-none.json"));
+            app.session.attachNotepad(&notepad);
+            QCOMPARE(notepad.text(), QString());
+            QCOMPARE(app.session.brokenFilePath(), QString());
+            notepad.setText("2 + 2");
+            QVERIFY(app.session.flush());
+        }
+        {
+            App app(m_state, rates());
+            keys(app.calc, "1 + 1 =");
+            QVERIFY(app.session.flush());
+        }
+        QVERIFY(readFile(file()).contains("2 + 2"));
+    }
+
+    // G55: a second calc finds the first one and asks it to come forward.
+    void secondStartAsksTheFirstToRaise() {
+        App first(m_state, rates());
+        QCOMPARE(first.session.otherInstance(), qint64(0));
+        QSignalSpy raised(&first.session, &Session::raiseRequested);
+        {
+            App second(m_state, rates());
+            QCOMPARE(second.session.otherInstance(), QCoreApplication::applicationPid());
+            QVERIFY(Session::requestRaise(m_state));
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(raised.size(), 1, 2000);
+        QVERIFY(!QFile::exists(m_state + "/raise-request"));
+    }
 };
 
 CALC_TEST(SessionTests)
+
+// G55 with real programs: the second calc quits at once, the first one hears
+// about it. Needs the app built (bin/test builds it).
+class SingleWindowTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void secondCalcQuitsAndRaisesTheFirst() {
+        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
+        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+        env.insert("XDG_STATE_HOME", dir.filePath("state"));
+        env.insert("XDG_CONFIG_HOME", dir.filePath("config"));
+        env.insert("QT_QPA_PLATFORM", "offscreen");
+        env.insert("QT_QPA_PLATFORMTHEME", "");
+        env.insert("QT_FORCE_STDERR_LOGGING", "1");
+        env.remove("HYPRLAND_INSTANCE_SIGNATURE"); // no real window to focus here
+
+        QProcess first;
+        first.setProcessEnvironment(env);
+        first.setProcessChannelMode(QProcess::MergedChannels);
+        first.start(app, {});
+        QVERIFY(first.waitForStarted(5000));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(dir.filePath("state/calc/session.json.lock")), 10000);
+        QTest::qWait(500); // the window is up
+
+        QProcess second;
+        second.setProcessEnvironment(env);
+        second.setProcessChannelMode(QProcess::MergedChannels);
+        QElapsedTimer timer;
+        timer.start();
+        second.start(app, {});
+        QVERIFY(second.waitForFinished(5000));
+        const qint64 ms = timer.elapsed();
+        const QByteArray secondOut = second.readAll();
+        QCOMPARE(second.exitCode(), 0);
+        QVERIFY2(secondOut.contains("already running"), secondOut.constData());
+        QVERIFY2(ms < 2000, qPrintable(QString::number(ms)));
+
+        QByteArray firstOut;
+        QTRY_VERIFY_WITH_TIMEOUT((firstOut += first.readAll()).contains("coming to the front"), 3000);
+        QCOMPARE(first.state(), QProcess::Running);
+        first.terminate();
+        QVERIFY(first.waitForFinished(5000));
+        qInfo("second start quit after %lld ms", ms);
+    }
+};
+
+CALC_TEST(SingleWindowTests)
 #include "test_session.moc"

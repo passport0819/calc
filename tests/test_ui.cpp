@@ -21,6 +21,7 @@
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
+#include "notepad.h"
 #include "programmer.h"
 #include "session.h"
 #include "testregistry.h"
@@ -41,6 +42,7 @@ class UiTests : public QObject {
     Converter *m_converter = nullptr;
     DateCalc *m_datecalc = nullptr;
     Session *m_session = nullptr;
+    Notepad *m_notepad = nullptr;
     QString m_startMode;
     bool m_startScientific = false;
     QQmlApplicationEngine *m_engine = nullptr;
@@ -112,6 +114,26 @@ class UiTests : public QObject {
             if (item->objectName() == name && item->isVisible())
                 return item;
         return nullptr;
+    }
+
+    QString notepadText() const {
+        QQuickItem *item = find("notepad");
+        return item ? item->property("text").toString() : QStringLiteral("<no notepad>");
+    }
+
+    QString resultOf(int line) const {
+        QQuickItem *item = find(QString("result_%1").arg(line));
+        return item ? item->property("text").toString() : QStringLiteral("<no result>");
+    }
+
+    // An empty notepad in Standard mode, the cursor in it.
+    void freshNotepad() {
+        setMode("standard");
+        QVERIFY(find("notepad"));
+        if (!notepadText().isEmpty())
+            clickKey("C");
+        QCOMPARE(notepadText(), QString());
+        QCOMPARE(focusName(), QString("notepad"));
     }
 
     QString display() const {
@@ -254,6 +276,15 @@ class UiTests : public QObject {
                 keys << item;
                 rects << r;
             }
+            if (item->isVisible() && name.startsWith("result_") && !item->property("text").toString().isEmpty()) {
+                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+                QVERIFY2(r.left() >= -0.5 && r.right() <= m_window->width() + 0.5,
+                         qPrintable(QString("%1: %2 outside the window").arg(label, name)));
+                const qreal painted = item->property("paintedWidth").toReal();
+                QVERIFY2(painted <= item->width() + 0.5,
+                         qPrintable(QString("%1: %2 '%3' cut off (%4 > %5)").arg(label, name,
+                                        item->property("text").toString()).arg(painted).arg(item->width())));
+            }
             if (item->isVisible() && (name == "display" || name == "fieldValue" || name == "radixValue")) {
                 const qreal painted = item->property("paintedWidth").toReal();
                 QVERIFY2(painted <= item->width() + 0.5,
@@ -308,7 +339,10 @@ private slots:
         // Calc was last closed in Scientific mode.
         QVERIFY(QDir(m_dir.path()).mkpath("state"));
         writeFile(m_dir.filePath("state/session.json"), R"({"version": 1, "mode": "scientific"})");
+        m_notepad = new Notepad(m_dir.filePath("config/settings.json"));
+        m_notepad->setCalculator(m_calc);
         m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
+        m_session->attachNotepad(m_notepad);
 
         m_engine = new QQmlApplicationEngine;
         QQmlContext *context = m_engine->rootContext();
@@ -319,6 +353,7 @@ private slots:
         context->setContextProperty("converter", m_converter);
         context->setContextProperty("datecalc", m_datecalc);
         context->setContextProperty("session", m_session);
+        context->setContextProperty("notepad", m_notepad);
         m_engine->load(QUrl("qrc:/Main.qml"));
         QVERIFY(!m_engine->rootObjects().isEmpty());
         m_startMode = mode();
@@ -338,6 +373,7 @@ private slots:
         m_engine = nullptr;
         QCoreApplication::processEvents();
         delete m_session;
+        delete m_notepad;
         delete m_datecalc;
         delete m_converter;
         delete m_programmer;
@@ -353,12 +389,14 @@ private slots:
         tzset();
     }
 
-    // Every test starts in a narrow Standard window with a cleared display.
+    // Every test starts in a narrow Scientific window with a cleared
+    // display: the Windows keypad engine is tested there since Standard
+    // became the notepad. Notepad tests switch to Standard themselves.
     void init() {
         s_warnings.clear();
         closePopups();
         resize(400, 640);
-        setMode("standard");
+        setMode("scientific");
         m_calc->press("C");
         settle();
     }
@@ -448,7 +486,16 @@ private slots:
         press(Qt::Key_4);
         QCOMPARE(display(), QString("4"));
 
-        // Switching mode through the drawer by mouse, then typing.
+        // Switching mode through the drawer by mouse, then typing: into the
+        // notepad in Standard, into the display in Scientific.
+        clickKey("nav");
+        click(find("nav_standard"));
+        QCOMPARE(mode(), QString("standard"));
+        QTRY_VERIFY(!find("nav_standard"));
+        clickKey("C");
+        press(Qt::Key_6);
+        QCOMPARE(notepadText(), QString("6"));
+        QCOMPARE(focusName(), QString("notepad"));
         clickKey("nav");
         click(find("nav_scientific"));
         QCOMPARE(mode(), QString("scientific"));
@@ -1116,16 +1163,26 @@ private slots:
         resize(width, height);
         const QString size = QString("%1x%2 ").arg(width).arg(height);
 
+        // The notepad full of lines of every kind, the last one asking.
         setMode("standard");
-        type("1234567890123456");
+        if (!notepadText().isEmpty())
+            clickKey("C");
+        m_notepad->setText(QString());
+        for (const char *line : {"Miete = 850", "Miete * 12", "1234567890123456 * 1000000", "5 kg in lb",
+                                 "Einkauf", "hallo 5", "1/0", "(3 + 4", "1,000 + 1"}) {
+            if (!notepadText().isEmpty())
+                press(Qt::Key_Return);
+            type(line);
+        }
         settle();
-        checkGeometry(size + "standard, 16 digits");
-        m_calc->press("C");
-        type("1/0=");
-        settle();
-        QCOMPARE(display(), QString("Cannot divide by zero"));
-        checkGeometry(size + "standard, error");
-        m_calc->press("C");
+        QCOMPARE(resultOf(1), QString("10,200"));
+        QVERIFY(find("key_answer_decimal"));
+        checkGeometry(size + "standard notepad, question");
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        QVERIFY(find("readAs")->property("text").toString().contains("divide by zero"));
+        checkGeometry(size + "standard notepad, error");
+        clickKey("C");
 
         setMode("scientific");
         type("12345678901234567890123456789012");
@@ -1203,6 +1260,253 @@ private slots:
         closePopups();
     }
 
+    // G44, G47, G48, G45: typing shows results line by line, names work,
+    // half-typed lines are pale, the line with the cursor shows its reading.
+    void notepadTypingShowsResults() {
+        freshNotepad();
+        type("Miete = 850");
+        QCOMPARE(resultOf(0), QString("850"));
+        press(Qt::Key_Return);
+        type("Miete * 12");
+        QCOMPARE(resultOf(1), QString("10,200"));
+        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: Miete × 12"));
+        press(Qt::Key_Return);
+        type("5 kg in");
+        QCOMPARE(resultOf(2), QString("5 kg"));
+        QVERIFY(find("result_2")->opacity() < 0.6); // pale: still being typed
+        type(" lb");
+        QCOMPARE(resultOf(2), QString("11.02311310924388 lb"));
+        QCOMPARE(find("result_2")->opacity(), 1.0);
+        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: 5 kilogram → pound"));
+        // A change in the first line changes the second at once.
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_End);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Backspace);
+        type("900");
+        QCOMPARE(resultOf(1), QString("10,800"));
+        QCOMPARE(m_notepad->cursorLine(), 0);
+        // Not understood: the reason under the notepad, no number.
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        press(Qt::Key_End);
+        press(Qt::Key_Return);
+        type("3 Brot");
+        QCOMPARE(resultOf(3), QString());
+        QCOMPARE(find("readAs")->property("text").toString(), QString("not understood: “Brot”"));
+        QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // G51: the keys write into the line with the cursor.
+    void keysWriteIntoTheNotepad() {
+        freshNotepad();
+        for (const char *key : {"7", "+", "8"})
+            clickKey(key);
+        QCOMPARE(notepadText(), QString("7 + 8"));
+        QCOMPARE(resultOf(0), QString("15"));
+        clickKey("=");
+        for (const char *key : {"9", "*", "4", "back", "back", "back", "3", "/", "4", "%"})
+            clickKey(key);
+        // ⌫ takes " × " away as a whole.
+        QCOMPARE(notepadText(), QString("7 + 8\n3 ÷ 4%"));
+        QCOMPARE(resultOf(1), QString("75"));
+        clickKey("negate");
+        QCOMPARE(notepadText(), QString("7 + 8\n−(3 ÷ 4%)"));
+        QCOMPARE(resultOf(1), QString("−75"));
+        clickKey("CE");
+        clickKey("1");
+        clickKey("6");
+        clickKey("sqrt");
+        QCOMPARE(resultOf(1), QString("4"));
+        clickKey("square");
+        clickKey("inverse");
+        QCOMPARE(notepadText(), QString("7 + 8\n1 ÷ ((√16)²)"));
+        QCOMPARE(resultOf(1), QString("0.0625"));
+        clickKey(".");
+        QCOMPARE(notepadText(), QString("7 + 8\n1 ÷ ((√16)²)."));
+        clickKey("back");
+        // The keyboard keeps working in between, and the cursor stays where
+        // the keys left it.
+        type(" + 1");
+        QCOMPARE(resultOf(1), QString("1.0625"));
+        // C clears everything; Ctrl+Z brings it back.
+        clickKey("C");
+        QCOMPARE(notepadText(), QString());
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("7 + 8\n1 ÷ ((√16)²) + 1"));
+        QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // G52: the keyboard stays in the notepad after clicks, drawer, help.
+    void notepadKeyboardAfterPopups() {
+        freshNotepad();
+        type("2");
+        clickKey("+");
+        type("3");
+        QCOMPARE(notepadText(), QString("2 + 3"));
+        // Drawer: Escape closes it, typing goes on; nothing typed behind it.
+        clickKey("nav");
+        QVERIFY(find("nav_standard"));
+        type("9");
+        QCOMPARE(notepadText(), QString("2 + 3"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("nav_standard"));
+        type("4");
+        QCOMPARE(notepadText(), QString("2 + 34"));
+        // Help: F1, nothing typed behind it, Escape.
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        type("5");
+        QCOMPARE(notepadText(), QString("2 + 34"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("helpContent"));
+        // The history sheet: open, close, type.
+        clickKey("history");
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        type("1");
+        QCOMPARE(notepadText(), QString("2 + 341"));
+        QCOMPARE(focusName(), QString("notepad"));
+        // Copy and paste work on the text.
+        press(Qt::Key_A, Qt::ControlModifier);
+        press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("2 + 341"));
+        press(Qt::Key_End);
+        press(Qt::Key_Return);
+        QGuiApplication::clipboard()->setText("6 × 7");
+        press(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("2 + 341\n6 × 7"));
+        QCOMPARE(resultOf(1), QString("42"));
+        // Alt+2 and Alt+1 switch modes; the notepad keeps its text.
+        press(Qt::Key_2, Qt::AltModifier);
+        QCOMPARE(mode(), QString("scientific"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        QCOMPARE(notepadText(), QString("2 + 341\n6 × 7"));
+        QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // Findings of the review: the cursor stays where it was when help or the
+    // drawer opens and closes; nothing is typed behind the history sheet; the
+    // result column narrows again when a long result goes away.
+    void notepadKeepsCursorBehindPopups() {
+        freshNotepad();
+        type("1 + 1");
+        press(Qt::Key_Return);
+        type("2 + 2");
+        press(Qt::Key_Return);
+        type("3 + 3");
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_End);
+        QCOMPARE(m_notepad->cursorLine(), 0);
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("helpContent"));
+        clickKey("nav");
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        type("0");
+        QCOMPARE(notepadText(), QString("1 + 10\n2 + 2\n3 + 3"));
+        clickKey("history");
+        type("9");
+        QCOMPARE(notepadText(), QString("1 + 10\n2 + 2\n3 + 3"));
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Return);
+        QCOMPARE(notepadText(), QString("1 + 10\n2 + 2\n3 + 3"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+
+        const qreal before = find("notepad")->property("rightPadding").toReal();
+        press(Qt::Key_Return);
+        type("2^200");
+        settle();
+        const qreal wide = find("notepad")->property("rightPadding").toReal();
+        QVERIFY2(wide > before, qPrintable(QString("%1 %2").arg(before).arg(wide)));
+        for (int i = 0; i < 5; ++i)
+            press(Qt::Key_Backspace);
+        settle();
+        QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
+    }
+
+    // G50 by click: a question, "this time", "always", taking it back.
+    void notepadAsksByClick() {
+        const QString settings = m_notepad->settingsPath();
+        QFile::remove(settings);
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        freshNotepad();
+        type("1,000 + 1");
+        QCOMPARE(resultOf(0), QString("?"));
+        QVERIFY(find("key_answer_thousands"));
+        clickKey("answer_thousands");
+        QCOMPARE(resultOf(0), QString("1,001"));
+        QVERIFY(!find("key_answer_thousands"));
+        QVERIFY(!QFile::exists(settings));
+        press(Qt::Key_Return);
+        type("2,500 + 1");
+        QVERIFY(find("key_answer_decimal"));
+        click(find("answerAlways"));
+        clickKey("answer_decimal");
+        QCOMPARE(resultOf(1), QString("3.5"));
+        QVERIFY(QFile::exists(settings));
+        // The remembered answer shows at the line and can be taken back.
+        QVERIFY(find("key_forget_comma3"));
+        clickKey("forget_comma3");
+        QCOMPARE(resultOf(1), QString("?"));
+        QCOMPARE(resultOf(0), QString("1,001")); // its own answer stays
+        QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // G53: memory keys with the line's result, MR and history into the text.
+    void notepadMemoryAndHistory() {
+        m_calc->memoryAction("MC", -1);
+        freshNotepad();
+        type("1/3");
+        clickKey("MS");
+        QCOMPARE(m_calc->memory().size(), 1);
+        press(Qt::Key_Return);
+        clickKey("MR");
+        QCOMPARE(notepadText(), QString("1/3\n0.3333333333333333"));
+        press(Qt::Key_Up);
+        clickKey("M+");
+        QCOMPARE(m_calc->memoryText(0), QString("0.6666666666666667"));
+        // A result with a unit does not go into the memory.
+        press(Qt::Key_Down);
+        press(Qt::Key_End);
+        press(Qt::Key_Return);
+        type("5 kg");
+        QVERIFY(!find("key_MS")->isEnabled());
+        // History: a click puts the entry's result at the cursor.
+        setMode("scientific");
+        m_calc->clearHistory();
+        type("5+3=");
+        setMode("standard");
+        press(Qt::Key_Return);
+        clickKey("history");
+        QQuickItem *entry = find("history_0");
+        QVERIFY(entry);
+        click(entry);
+        QTRY_VERIFY(!find("history_0"));
+        QVERIFY(notepadText().endsWith("\n8"));
+        m_calc->memoryAction("MC", -1);
+    }
+
+    // G54: the notepad goes into the session file.
+    void notepadIsSaved() {
+        freshNotepad();
+        type("Miete = 850");
+        QVERIFY(m_session->flush());
+        QFile file(m_dir.filePath("state/session.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
+        QCOMPARE(saved.value("notepad").toObject().value("text").toString(), QString("Miete = 850"));
+    }
+
     // Writes PNGs of the window for a human to look at, only when asked to:
     // CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the test theme.
     void renderForReview() {
@@ -1224,8 +1528,23 @@ private slots:
         type("1250*12=");
         type("15000-1234.5=");
         m_calc->memoryAction("MS", -1);
-        type("2+3*4");
+        setMode("standard");
+        if (!notepadText().isEmpty())
+            clickKey("C");
+        for (const char *line : {"Miete = 850", "Nebenkosten = 120", "(Miete + Nebenkosten) * 12", "",
+                                 "5 kg in lb", "19 % von 340", "Wurzel aus 2", "3 Stunden in Minuten",
+                                 "Einkauf", "Brot 3", "100 km/h * 2,5 h"}) {
+            if (!notepadText().isEmpty() || QByteArray(line).isEmpty())
+                press(Qt::Key_Return);
+            type(line);
+        }
         save("standard");
+        resize(400, 640);
+        save("standard-narrow");
+        press(Qt::Key_Return);
+        type("1,000 + 1");
+        save("standard-question");
+        clickKey("C");
 
         resize(420, 680);
         setMode("scientific");

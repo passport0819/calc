@@ -1,0 +1,122 @@
+#pragma once
+
+#include <QHash>
+#include <QJsonObject>
+#include <QMap>
+#include <QObject>
+#include <QString>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+// The Standard mode: a notepad of calculations. Every line is calculated on
+// its own while it is typed and shows its result beside it; a line
+// "Miete = 850" names its result, and lines further down may use the name
+// ("Miete × 12"). Lines are read by FreeText (German or English) and
+// calculated by Qalc (libqalculate).
+//
+// A line is one of:
+//   empty     nothing typed
+//   note      text without a number ("Groceries", "# comment"): no result
+//   ok        a result
+//   partial   the line stops half-way ("5 +"); the result of the complete
+//             part is shown pale
+//   question  a word or number means two things; calc asks first
+//   error     not understood, or a calculation error; never a number
+//
+// Answers to questions hold for the line ("this time") or for every line
+// ("always"); the latter are kept in calc's settings file
+// ($XDG_CONFIG_HOME/calc/settings.json) and shown at the lines they decide,
+// where they can be taken back.
+class CalcEngine;
+
+class Notepad : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
+    // One map per line: state, result, number, readAs, message, name,
+    // questions [{key, subject, options, labels}], remembered [{key, label}].
+    Q_PROPERTY(QVariantList lines READ lines NOTIFY linesChanged)
+    Q_PROPERTY(int cursorLine READ cursorLine WRITE setCursorLine NOTIFY cursorLineChanged)
+    // The map of the line with the cursor.
+    Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
+
+public:
+    // An empty settingsPath means $XDG_CONFIG_HOME/calc/settings.json.
+    explicit Notepad(const QString &settingsPath = {}, QObject *parent = nullptr);
+
+    QString text() const { return m_text; }
+    void setText(const QString &text);
+    QVariantList lines() const { return m_lines; }
+    int cursorLine() const { return m_cursorLine; }
+    void setCursorLine(int line);
+    QVariantMap current() const;
+
+    // The line a text position is in, and where a line starts.
+    Q_INVOKABLE int lineAt(int position) const;
+    Q_INVOKABLE int lineStart(int line) const;
+
+    // What a calculator key does to the text: one replacement
+    // {start, end, text, cursor}, or an empty map when the key does nothing.
+    // Keys: digits, ".", "+", "-", "*", "/", "%", "back", "CE" (clear the
+    // line), "C" (clear everything), "=" (new line), "negate", "inverse",
+    // "square", "sqrt".
+    Q_INVOKABLE QVariantMap applyKey(const QString &command, int cursor, int selectionStart = -1,
+                                     int selectionEnd = -1) const;
+
+    // Answers a question of a line, for this line or always.
+    Q_INVOKABLE void answer(int line, const QString &key, const QString &option, bool always);
+    // Takes back an "always" answer; the question comes back.
+    Q_INVOKABLE void forget(const QString &key);
+    Q_INVOKABLE QStringList rememberedKeys() const { return m_always.keys(); }
+
+    // The plain number of a line's result, for the memory; empty when the
+    // line has no unitless result.
+    Q_INVOKABLE QString numberOf(int line) const;
+
+    // The memory keys in the Standard mode work with the calculator's
+    // memory list: MS, M+ and M- take the result of the line with the
+    // cursor (only a number without unit), MR puts a memory item at the
+    // cursor, MC clears. index -1 means the newest item / the whole memory.
+    // Returns false when the key does nothing.
+    void setCalculator(CalcEngine *calc) { m_calc = calc; }
+    Q_INVOKABLE bool memoryKey(const QString &command, int index = -1);
+    // Puts the result of a history entry at the cursor.
+    Q_INVOKABLE bool insertHistory(int index);
+
+    QJsonObject saveState() const;
+    void restoreState(const QJsonObject &state);
+    QString settingsPath() const { return m_settingsPath; }
+
+signals:
+    void textChanged();
+    void linesChanged();
+    void cursorLineChanged();
+    void currentChanged();
+    // The text or a "this time" answer changed: the session saves.
+    void stateChanged();
+    // Text for the cursor position, from the memory or the history.
+    void insertRequested(const QString &text);
+
+private:
+    struct Env {
+        QString name;
+        int slot;
+        bool valid;
+    };
+    QVariantMap evaluateLine(int index, const QString &line, const QList<Env> &env);
+    void recalculate(int from);
+    QMap<QString, QString> choicesFor(const QString &line) const;
+    void loadSettings();
+    bool saveSettings() const;
+
+    CalcEngine *m_calc = nullptr;
+    QString m_text;
+    QStringList m_lineTexts;
+    QVariantList m_lines;
+    int m_cursorLine = 0;
+    int m_slotBase = 0;
+    QString m_settingsPath;
+    QMap<QString, QString> m_always;
+    // "this time" answers, by the text of the line they were given for.
+    QHash<QString, QMap<QString, QString>> m_lineChoices;
+};

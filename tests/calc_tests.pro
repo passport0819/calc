@@ -5,6 +5,10 @@ TEMPLATE = app
 
 INCLUDEPATH += ../src
 LIBS += -lmpfr -lgmp
+# libqalculate (GPL-2.0-or-later) is linked in for the Standard notepad, so a
+# calc package that is passed on comes under the GPL; calc's own code stays MIT.
+CONFIG += link_pkgconfig
+PKGCONFIG += libqalculate
 RESOURCES += ../src/resources.qrc
 
 # Every source except the app's main(), and every test_*.cpp beside this file.

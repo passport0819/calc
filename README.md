@@ -6,8 +6,14 @@ A calculator for [Omarchy](https://omarchy.org), modelled on the Windows 11
 Calculator: the same modes, keys, keyboard shortcuts and results, drawn in the
 current Omarchy theme and following theme changes live.
 
-- **Standard**: step-by-step calculation (`2 + 3 × 4 =` gives 20), memory,
-  history, `%`, `1/x`, `x²`, `√x`.
+- **Standard**: a notepad of calculations above the keypad. Every line shows
+  its result as you type, in German or English: `5 kg in lb`,
+  `19 % von 340`, `Wurzel aus 2`, `3 Stunden in Minuten`. A line
+  `Rent = 850` names its result for the lines below (`Rent × 12`). Calc shows
+  how it read the line, says "not understood" instead of guessing, and asks
+  when something can mean two things (`1,000`, `Pfund`, `kb`), for this line
+  or always. The keys write into the line with the cursor. Calculation by
+  [libqalculate](https://qalculate.github.io/), linked in.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
   inverse and hyperbolic functions, powers, roots, logarithms, `n!`, `mod`,
   F-E notation, 32 digits.
@@ -20,17 +26,21 @@ current Omarchy theme and following theme changes live.
   volume, length, weight and mass, temperature, energy, area, speed, time,
   power, data, pressure and angle.
 
-Numbers are exact decimals (MPFR), so `0.1 + 0.2 = 0.3`.
+Numbers are exact decimals (MPFR in Scientific, libqalculate in Standard), so
+`0.1 + 0.2 = 0.3`. Currencies are in the converter only, for now.
 
-Calc keeps the history, the memory (Standard/Scientific and Programmer), the
-last mode and the converter category when it is closed, in
+Calc keeps the notepad, the history, the memory (Standard/Scientific and
+Programmer), the last mode and the converter category when it is closed, in
 `~/.local/state/calc/session.json` (`$XDG_STATE_HOME/calc/`), readable by your
 user only. Clearing the history or the memory removes it from that file too;
-deleting the file starts Calc empty. When two Calc windows are open, only the
-first one saves; the second shows what was saved but keeps its own changes to
-itself.
+deleting the file starts Calc empty. Answers given with "always" live in
+`~/.config/calc/settings.json`. Calc runs once: starting it again brings the
+open window to the front.
 
 ## Keyboard
+
+In Standard the keyboard types into the notepad (Ctrl+C/Ctrl+V copy and paste
+text, Ctrl+Z undoes, F1 opens help). The table is for the other modes.
 
 | Keys | Action |
 |---|---|

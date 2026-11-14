@@ -29,6 +29,7 @@ ApplicationWindow {
     Component.onCompleted: {
         calc.scientific = session.mode === "scientific"
         mode = session.mode
+        Qt.callLater(restoreKeyFocus)
     }
     readonly property bool wide: width >= 640
     readonly property bool calculatorMode: mode === "standard" || mode === "scientific"
@@ -91,16 +92,26 @@ ApplicationWindow {
         return false
     }
 
+    // Where typing goes: the notepad's text in Standard mode, the key
+    // handler everywhere else.
+    function keyTarget() {
+        if (mode === "standard" && pageLoader.item && pageLoader.item.editor)
+            return pageLoader.item.editor
+        return keyHandler
+    }
+
     // The keyboard always belongs to the calculator: whenever focus ends up
     // nowhere, on the window itself, or somewhere outside an open popup, it
-    // goes back to the key handler. Keys never stop working after a click.
+    // goes back to the key handler (or the notepad). Keys never stop working
+    // after a click.
     function restoreKeyFocus() {
+        const target = keyTarget()
         const item = win.activeFocusItem
-        if (item === keyHandler)
+        if (item === target)
             return
         if (item && insideOverlay(item))
             return
-        keyHandler.forceActiveFocus()
+        target.forceActiveFocus()
     }
 
     onActiveFocusItemChanged: Qt.callLater(restoreKeyFocus)
@@ -142,8 +153,19 @@ ApplicationWindow {
         onActivated: win.showList("history")
     }
     Shortcut { sequences: ["F1"]; context: Qt.ApplicationShortcut; onActivated: help.visible ? help.close() : help.open() }
-    Shortcut { sequences: [StandardKey.Copy]; context: Qt.ApplicationShortcut; onActivated: win.copyNumber() }
-    Shortcut { sequences: [StandardKey.Paste]; context: Qt.ApplicationShortcut; onActivated: win.pasteNumber() }
+    // The notepad copies and pastes its own text.
+    Shortcut {
+        sequences: [StandardKey.Copy]
+        context: Qt.ApplicationShortcut
+        enabled: win.mode !== "standard"
+        onActivated: win.copyNumber()
+    }
+    Shortcut {
+        sequences: [StandardKey.Paste]
+        context: Qt.ApplicationShortcut
+        enabled: win.mode !== "standard"
+        onActivated: win.pasteNumber()
+    }
 
     // The one place keys arrive: everything else in the window is inside it,
     // so even a key that reached a child bubbles up to here.
@@ -171,6 +193,10 @@ ApplicationWindow {
                 event.accepted = true
                 return
             }
+            // The notepad takes its keys itself; what reaches here is not
+            // for a calculator engine.
+            if (win.mode === "standard")
+                return
             if (win.activeEngine.handleKey(event.key, event.text, event.modifiers))
                 event.accepted = true
         }
@@ -275,6 +301,9 @@ ApplicationWindow {
         id: standardPage
         StandardPage {
             showMemoryListKey: !win.paneShown
+            // Help, the navigation pane and the sheet cover the notepad: no
+            // typing behind them.
+            blocked: help.visible || navigation.visible || sheet.visible
             onOpenMemoryList: win.showList("memory")
         }
     }

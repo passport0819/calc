@@ -1,5 +1,6 @@
 #include "session.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -7,14 +8,18 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QThread>
 
 #include "calcengine.h"
 #include "converter.h"
+#include "notepad.h"
 #include "programmer.h"
 
 namespace {
 
 constexpr QFileDevice::Permissions OwnerOnly = QFileDevice::ReadOwner | QFileDevice::WriteOwner;
+
+const QString RaiseFile = QStringLiteral("raise-request");
 
 QString defaultDir(const QString &stateDir) {
     if (!stateDir.isEmpty())
@@ -51,6 +56,62 @@ Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *conv
     connect(m_programmer, &ProgrammerEngine::stateChanged, this, &Session::scheduleSave);
     connect(m_converter, &Converter::categoryChanged, this, &Session::scheduleSave);
     connect(this, &Session::modeChanged, this, &Session::scheduleSave);
+
+    if (m_lock.isLocked()) {
+        // Also when this calc cannot save: it is still the one that runs.
+        // A request left behind by a start while no calc ran is stale.
+        QFile::remove(m_dir + QLatin1Char('/') + RaiseFile);
+        m_watcher.addPath(m_dir);
+        connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &Session::checkRaiseRequest);
+    }
+}
+
+QString Session::stateDirectory(const QString &stateDir) {
+    return defaultDir(stateDir);
+}
+
+qint64 Session::otherInstance() const {
+    if (m_lock.isLocked())
+        return 0;
+    // A calc starting at the same moment may have created the lock file but
+    // not yet written its process id: look again for a moment.
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        qint64 pid = 0;
+        QString host, app;
+        if (m_lock.getLockInfo(&pid, &host, &app) && pid > 0)
+            return pid;
+        if (!QFileInfo::exists(m_dir + QStringLiteral("/session.json.lock")))
+            return 0;
+        QThread::msleep(20);
+    }
+    return 0;
+}
+
+bool Session::requestRaise(const QString &stateDir) {
+    QFile file(defaultDir(stateDir) + QLatin1Char('/') + RaiseFile);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))
+        return false;
+    file.write(QByteArray::number(QCoreApplication::applicationPid()));
+    return true;
+}
+
+void Session::checkRaiseRequest() {
+    if (QFile::remove(m_dir + QLatin1Char('/') + RaiseFile))
+        emit raiseRequested();
+}
+
+void Session::attachNotepad(Notepad *notepad) {
+    m_notepad = notepad;
+    m_notepad->restoreState(m_savedNotepad);
+    m_written = serialize();
+    // The notepad's state is copied at every change, so the session never
+    // needs the notepad itself again: it may be gone before the session
+    // writes for the last time.
+    connect(m_notepad, &Notepad::stateChanged, this, [this, notepad] {
+        m_savedNotepad = notepad->saveState();
+        scheduleSave();
+    });
+    connect(m_notepad, &QObject::destroyed, this, [this] { m_notepad = nullptr; });
 }
 
 Session::~Session() {
@@ -104,6 +165,7 @@ void Session::load() {
     m_converter->setCategory(root.value(QStringLiteral("converterCategory")).toInt(-1));
     m_calc->restoreState(root.value(QStringLiteral("calculator")).toObject());
     m_programmer->restoreState(root.value(QStringLiteral("programmer")).toObject());
+    m_savedNotepad = root.value(QStringLiteral("notepad")).toObject();
     m_written = serialize();
 }
 
@@ -130,13 +192,15 @@ void Session::scheduleSave() {
 }
 
 QByteArray Session::serialize() const {
-    const QJsonObject root {
+    QJsonObject root {
         {QStringLiteral("version"), Version},
         {QStringLiteral("mode"), m_mode},
         {QStringLiteral("converterCategory"), m_converter->category()},
         {QStringLiteral("calculator"), m_calc->saveState()},
         {QStringLiteral("programmer"), m_programmer->saveState()},
     };
+    if (!m_savedNotepad.isEmpty())
+        root.insert(QStringLiteral("notepad"), m_savedNotepad);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 

@@ -1,10 +1,13 @@
 pkgname=calc-omarchy
-pkgver=0.3.0
+pkgver=0.4.0
 pkgrel=1
-pkgdesc='Calculator with standard, scientific, programmer, date and unit conversion modes'
+pkgdesc='Calculator with a notepad, scientific, programmer, date and unit conversion modes'
 arch=('x86_64' 'aarch64')
-license=('MIT')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'mpfr' 'gmp')
+# calc's own code is MIT (LICENSE). libqalculate (GPL-2.0-or-later) is linked
+# in for the Standard notepad, so the package as a whole is under the GPL:
+# whoever passes it on must offer the source code with it.
+license=('GPL-2.0-or-later' 'MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'mpfr' 'gmp' 'libqalculate')
 makedepends=('gcc' 'make')
 # Arch's own repository has a console calculator called "calc"; this
 # package keeps a different name so a system update never swaps it in.

@@ -1,0 +1,61 @@
+#pragma once
+
+#include <QList>
+#include <QMap>
+#include <QString>
+#include <QStringList>
+
+// A word or number in a notepad line that can mean two things. Calc does not
+// guess: it asks, and the answer holds for this line ("this time") or for
+// every line from now on ("always", kept in calc's settings).
+struct FreeTextQuestion {
+    // "comma3" (1,000), "dot3" (1.000), "pfund", or "bits:<word>" (kb, Mb, ...).
+    QString key;
+    // What is asked about, as typed: "“1,000”".
+    QString subject;
+    // Option ids for the answer, and their labels for the buttons.
+    QStringList options;
+    QStringList labels;
+};
+
+// Turns what the user typed in German or English into the English expression
+// libqalculate reads, word by word against fixed lists: numbers with a
+// decimal comma or point, conversion words ("in", "nach", "to"), German
+// operator words ("mal", "geteilt durch", "Wurzel aus", "19 % von 340") and
+// German and English unit names. A word that is in no list is reported, not
+// passed on: libqalculate would split it into units ("hallo" -> ha·L·L·o).
+//
+// References to notepad names arrive already replaced by Qalc's reference
+// variables ("zzcalcref3") and pass through.
+class FreeText {
+public:
+    struct Translation {
+        QString english;
+        // Questions not answered by choices; nothing may be calculated then.
+        QList<FreeTextQuestion> questions;
+        // Keys of the questions this line raised and choices answered.
+        QStringList answered;
+        // The first word or number that is not understood, as typed.
+        QString unknownWord;
+        // A currency was typed; currencies come with the exchange rates in
+        // a later version.
+        bool currency = false;
+        // A number, a reference or a constant appears, so the line is meant
+        // as a calculation rather than as a note.
+        bool hasValue = false;
+        // The line ends half-way ("5 +", "5 kg in", "(3 + 4"); english holds
+        // the complete part.
+        bool partial = false;
+    };
+
+    // choices: question key -> option id.
+    static Translation translate(const QString &input, const QMap<QString, QString> &choices = {});
+
+    // True for a single word FreeText reads itself (a unit, function,
+    // operator or conversion word): such a word cannot name a line.
+    static bool isReserved(const QString &name);
+
+    // The English names FreeText can produce for units, functions and
+    // constants, for the check that libqalculate knows every one of them.
+    static QStringList englishNames();
+};

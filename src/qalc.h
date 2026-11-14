@@ -1,0 +1,63 @@
+#pragma once
+
+#include <QString>
+#include <QStringList>
+
+// The bridge to libqalculate, the calculation engine of Qalculate!, linked
+// into calc. It evaluates the English expressions that FreeText produces
+// from what the user typed into the Standard notepad, and refuses anything
+// that libqalculate would turn into quiet nonsense: an error or warning while
+// reading, a function or name left over in the result, a complex number, or
+// a conversion whose target unit is missing from the result.
+//
+// libqalculate keeps one global calculator; Qalc creates it on first use,
+// loads only the definitions that ship with the library (never the user's
+// own Qalculate! settings) and never fetches anything from the network:
+// exchange rates are not loaded at all in this version, so a currency is an
+// unknown word.
+//
+// Notepad names ("Miete = 850") become references: numbered variables named
+// referenceName(i) that hold the exact value of a line, so later lines
+// calculate with every digit and unit of it.
+class Qalc {
+public:
+    struct Result {
+        bool ok = false;
+        // The result for the screen, digits grouped like calc's display
+        // ("10,200", "11.02311310924388 lb").
+        QString text;
+        // Unitless real results only: the value with up to 32 significant
+        // digits, no grouping ("0.33333333333333333333333333333333").
+        QString number;
+        // How libqalculate read the expression, in English with full unit
+        // names ("5 kilograms → pounds").
+        QString readAs;
+        // Why there is no result ("Cannot divide by zero", "not understood").
+        QString error;
+        bool hasUnit = false;
+    };
+
+    static Qalc &instance();
+
+    // Calculates one English expression. "to <unit>" at the end converts.
+    // Never takes longer than TimeoutMs.
+    Result evaluate(const QString &english);
+
+    // The variable name of reference slot index, e.g. "zzcalcref3".
+    static QString referenceName(int index);
+    // Stores the value of the last successful evaluate() in a reference
+    // slot, or empties the slot when the last one failed.
+    void storeLastAs(int index);
+    // Empties a slot: a later line that uses it is not understood.
+    void clearReference(int index);
+    // True when the name (lower case English, as FreeText produces it) is
+    // a unit, function or constant libqalculate knows.
+    bool knows(const QString &name) const;
+
+    static constexpr int TimeoutMs = 300;
+
+private:
+    Qalc();
+    struct Private;
+    Private *d;
+};

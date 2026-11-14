@@ -9,6 +9,11 @@ Item {
     property bool showListKey: true
     // Programmer shows only MS and M▾, like Windows.
     property bool compact: false
+    // Standard's notepad: MS, M+ and M− take the result of the line with the
+    // cursor, MR writes the value into the text.
+    property bool notepadMode: false
+    readonly property bool lineHasNumber: notepadMode && notepad.current.state === "ok"
+                                          && !notepad.current.hasUnit && notepad.current.number !== ""
 
     signal openList()
 
@@ -43,9 +48,21 @@ Item {
                     return false
                 if (command === "memlist")
                     return row.engine.memory.length > 0 && !row.engine.error
+                if (row.notepadMode) {
+                    if (command === "MC" || command === "MR")
+                        return row.engine.memory.length > 0
+                    return row.lineHasNumber
+                }
                 return row.engine.disabledCommands.indexOf(command) < 0
             }
-            onClicked: command === "memlist" ? row.openList() : row.engine.memoryAction(command, -1)
+            onClicked: {
+                if (command === "memlist")
+                    row.openList()
+                else if (row.notepadMode)
+                    notepad.memoryKey(command, -1)
+                else
+                    row.engine.memoryAction(command, -1)
+            }
         }
     }
 }

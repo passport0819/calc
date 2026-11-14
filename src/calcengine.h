@@ -64,6 +64,12 @@ public:
     // "MC", "MR", "M+", "M-", "MS". index -1 means the whole memory (MC) or
     // the newest item; index >= 0 targets one item of the memory list.
     Q_INVOKABLE void memoryAction(const QString &command, int index = -1);
+    // The memory keys with a number from the Standard notepad instead of the
+    // display: "MS", "M+" or "M-" on item index (-1: the newest). Returns
+    // false, changing nothing, when number is not a plain decimal number.
+    Q_INVOKABLE bool memoryWithNumber(const QString &command, int index, const QString &number);
+    // A memory item as plain text without digit grouping, for the notepad.
+    Q_INVOKABLE QString memoryText(int index) const;
     // Puts a history entry's expression and result back on screen.
     Q_INVOKABLE void recallHistory(int index);
     Q_INVOKABLE void clearHistory();

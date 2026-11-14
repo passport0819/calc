@@ -28,8 +28,14 @@ src/calcengine.{h,cpp}   Standard + Scientific engine, memory, history, its key 
 src/programmer.{h,cpp}   Programmer engine (64-bit integers), memory, its key map.
 src/converter.{h,cpp}    Unit converter (12 categories) + currency (ECB rates).
 src/datecalc.{h,cpp}     Date calculation.
+src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
+                         (lines, names, questions, what the keys do).
+src/freetext.{h,cpp}     Reads German and English input into libqalculate's
+                         English: numbers, conversion words, units, operators.
+src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later).
+src/session.{h,cpp}      What survives closing calc; the single-window lock.
 src/main.cpp             Wiring: context properties theme, translator, calc,
-                         programmer, converter, datecalc.
+                         programmer, converter, datecalc, session, notepad.
 src/*.qml                The window (UI agent).
 tests/test_<module>.cpp  One Qt Test class per module, registered with CALC_TEST.
 tests/test_ui.cpp        Drives the real QML offscreen (UI agent).
@@ -96,33 +102,101 @@ Return and Enter mean `=`.
   empty. Engines signal `stateChanged()`; `saveState()`/`restoreState()`.
   Only the calc holding `session.json.lock` writes; a second one reads only.
   Exact numbers are written and read with the C numeric locale.
+  Since 0.4.0 the file also holds `notepad`: `{text, choices}` (the Standard
+  notepad's text and its "this time" answers by line text). A file without it
+  (0.3.0) opens an empty notepad; the version number stays 1.
+- One calc only (0.4.0): a second start finds `session.json.lock` held, writes
+  `raise-request` into the state folder and exits with code 0. The first calc
+  watches the folder, removes the file and comes to the front: `show()`,
+  `raise()`, `requestActivate()`, and under Hyprland
+  `hyprctl dispatch focuswindow pid:<own pid>` (Hyprland ignores activation
+  requests by default).
 - `copyText()` returns the display value without grouping (QML puts it on the
   clipboard), `paste(text)` accepts a number in the current mode's syntax and
   returns false if it is not one (Windows shows "Invalid input" only in some
   cases; just ignore invalid pastes).
 
-## Standard mode (CalcEngine, `scientific = false`)
+## Standard mode: the notepad (Notepad, FreeText, Qalc; since 0.4.0)
 
-Immediate execution, no precedence: `2 + 3 × 4 =` → 20 (the expression line
-shows `2 + 3 ×` after pressing ×, with the running result 5 in the display).
-Keys and commands:
+Decided by the user on 14 Nov 2026 (`BEFUND-FREITEXTMODUS.md`, section 11).
+Standard is a notepad of calculations above the memory row and the Windows
+6 × 4 keypad. Every line is calculated on its own while it is typed and shows
+its result on the right, beside the line's first row; all lines stay visible
+(the notepad scrolls). Calculation is libqalculate's, linked in.
 
-| Key face | command | notes |
-|---|---|---|
-| 0–9 . | `0`…`9`, `.` | |
-| + − × ÷ | `+ - * /` | pressing another operator right after one replaces it |
-| = | `=` | repeated `=` repeats the last operation with the last operand (`2 + 3 = = =` → 11) |
-| % | `%` | Windows rules: with a pending + or −, x% means accumulator × x / 100 (`200 + 10 %` → 20, then `=` → 220); with × or ÷ it means x / 100; with nothing pending it gives 0 (check source: `0` in Windows 10/11 standard) |
-| CE | `CE` | clears the current entry only |
-| C | `C` | clears everything (not memory, not history) |
-| ⌫ | `back` | deletes the last typed digit; does nothing on a result |
-| ± | `negate` | on a typed entry toggles the sign of the entry; on a result shows `negate(x)` in the expression |
-| 1/x | `inverse` | `1/(x)` |
-| x² | `square` | `sqr(x)` |
-| √x | `sqrt` | `√(x)` |
+A line is read in this order (`Notepad::evaluateLine`):
+1. A comment from `#` or `//` on is ignored.
+2. A label ("Rent: 850", text with a letter and no digit before `:`) is ignored.
+3. "name = expression" names the line's result; the name (letters, digits,
+   `_`, single spaces, each word starting with a letter) can be used in the
+   lines below it, case-insensitively, the latest definition winning. A
+   trailing "=" without a name is ignored ("5 + 3 =").
+4. Names of earlier lines become references to the exact value (with units).
+   A name whose line has no result makes the using line an error.
+5. FreeText turns the rest into libqalculate's English (see below). Words it
+   does not know are never passed on (libqalculate would split "hallo" into
+   ha·L·L·o).
+6. Qalc calculates with a 300 ms limit, 40 significant digits, angles in
+   degrees, and refuses: any libqalculate error or warning, a result with a
+   function or name left in it, an imaginary result ("Invalid input"),
+   infinity ("Result is undefined"), division by zero ("Cannot divide by
+   zero"), a conversion whose target unit is missing from the result
+   ("Cannot convert to m").
 
-Unary functions apply to the current value immediately and show nested
-notation when chained (`sqr(sqr(3))`).
+States: `empty`, `note` (text without a number: no result, no error), `ok`,
+`partial` (the line ends with an operator, "to"/"in", "√" or an open
+parenthesis: the complete part is calculated and shown pale), `question`,
+`error` (the reason shows under the notepad; the result column shows ⚠ on the
+other lines). Results use calc's display format: 16 significant digits, `,`
+groups, `.` decimal point, `e+30`.
+
+Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
+reading with full unit names, references shown by their names), the error
+message, or the question. Remembered answers that decided the line show as a
+small button at the right; clicking it takes the answer back.
+
+FreeText (German and English):
+- Numbers: `,` or `.` as decimal sign; both together means the last one is the
+  decimal sign ("1.234,56", "1,234.56"); several equal separators in groups of
+  three are thousands ("1.000.000"). One separator before exactly three digits
+  with 1–3 digits before it ("1,000", "12.500", not "0,500") is ambiguous:
+  calc asks (keys `comma3`, `dot3`).
+- Asked about as well: "Pfund"/"pfd" (`pfund`: pound 453.59 g or German 500 g,
+  a unit `pfund_de` calc adds to libqalculate) and kb/mb/gb/tb in lower or
+  mixed case (`bits:kb` …: bytes or bits; kB, KB, MB, GB, TB are bytes).
+- Conversion: the last of "in", "nach", "zu", "als", "to", "into", "as", "→",
+  "->" that is followed only by units; "in" right after a number is the inch.
+- Operators: plus/und, minus/weniger, mal/x (only between values), durch,
+  geteilt durch, hoch, pro (division), "im Quadrat"/"zum Quadrat", "²", "³",
+  "Wurzel (aus|von)", "Kubikwurzel", "19 % von 340" (share), "340 + 19 %"
+  (libqalculate's percent increase), ":" and "÷".
+- Units: German and English names and the usual symbols (lists in
+  `freetext.cpp`); every English name is checked against libqalculate in the
+  tests. Watt-hours become watt × hour (libqalculate has no "kWh" symbol).
+- Currencies are refused in this version with a hint to the Currency
+  converter (exchange rates come with section 2 of the plan).
+
+Answers: "this time" holds for that line (by its text, saved in the session);
+"always" holds for every line and is kept in
+`$XDG_CONFIG_HOME/calc/settings.json` (`freetext.always`, 0600).
+
+The keys write into the line with the cursor (`Notepad::applyKey`, one
+undoable edit): digits and "." as typed; + − × ÷ with spaces; % appended;
+⌫ deletes a character or a whole spaced operator; CE empties the line; C
+empties the notepad (Ctrl+Z brings it back); = starts a new line below; ±,
+1/x, x², √x work on what the line calculates (after a name or label):
+"−850", "1 ÷ (…)", "(…)²", "√(…)", a single number or name without parentheses.
+
+Memory and history (preliminary, to be revisited after the user tried it):
+MS, M+, M− take the result of the line with the cursor (only a number
+without unit; the keys are disabled otherwise), MR and a click in the memory
+list put the value at the cursor, MC clears. Notepad lines do not go into the
+history; a click on a history entry (from Scientific) puts its result at the
+cursor. The keyboard belongs to the notepad's text in this mode; Ctrl+C/V
+copy and paste text; F1 opens help ("?" is typed).
+
+The Windows immediate-execution engine (CalcEngine with `scientific = false`)
+is still built and tested but no longer shown.
 
 ## Scientific mode (CalcEngine, `scientific = true`)
 

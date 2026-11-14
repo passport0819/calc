@@ -33,7 +33,15 @@ Popup {
             ["F1, ?", qsTr("This list")],
             ["Esc", qsTr("Close a menu, otherwise clear")]
         ]},
-        {title: qsTr("Standard and Scientific"), rows: [
+        {title: qsTr("Standard (notepad)"), rows: [
+            [qsTr("Type"), qsTr("A calculation per line, German or English: 5 kg in lb, 19 % von 340")],
+            ["Rent = 850", qsTr("Names a result for the lines below: Rent × 12")],
+            ["Enter", qsTr("New line")],
+            ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
+            ["# …", qsTr("A comment; a line without numbers is a note")],
+            ["F1", qsTr("This list (? is typed in the notepad)")]
+        ]},
+        {title: qsTr("Scientific"), rows: [
             ["0–9 . ,", qsTr("Digits and decimal point")],
             ["+ − * /", qsTr("Add, subtract, multiply, divide")],
             ["Enter, =", qsTr("Equals")],
@@ -41,9 +49,7 @@ Popup {
             ["F9", qsTr("Change sign")],
             ["%  R  @  Q", qsTr("Percent (Mod in Scientific), 1/x, square root, square")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
-            ["Ctrl+Shift+D", qsTr("Clear history")]
-        ]},
-        {title: qsTr("Scientific"), rows: [
+            ["Ctrl+Shift+D", qsTr("Clear history")],
             ["( )", qsTr("Parentheses")],
             ["^ Y / Ctrl+Y", qsTr("xʸ / ʸ√x")],
             ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic)")],

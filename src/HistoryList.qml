@@ -65,7 +65,11 @@ Item {
             }
 
             onClicked: {
-                calc.recallHistory(index)
+                // In Standard mode the result goes into the notepad's text.
+                if (session.mode === "standard")
+                    notepad.insertHistory(index)
+                else
+                    calc.recallHistory(index)
                 root.recalled()
             }
         }
