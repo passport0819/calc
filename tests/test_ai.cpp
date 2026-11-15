@@ -123,7 +123,7 @@ private slots:
             QString sent = Ai::mask(sentence).text;
             sent.remove(placeholder);
             QVERIFY2(!sent.contains(QRegularExpression("\\d")), qPrintable(sentence + " -> " + sent));
-            const QByteArray body = Ai::requestBody(Ai::Options{"m", Ai::allowedProviders(), false}, Ai::mask(sentence).text, {});
+            const QByteArray body = Ai::requestBody(Ai::Options{"m", Ai::allowedProviders(), Ai::Options::Default}, Ai::mask(sentence).text, {});
             const QString user = QJsonDocument::fromJson(body).object()["messages"].toArray()[1].toObject()["content"].toString();
             QCOMPARE(user, Ai::mask(sentence).text);
             ++lines;
@@ -182,7 +182,7 @@ private slots:
 
     void requestNamesOnlyAllowedProvidersWithoutFallback() {
         const QJsonObject body =
-            QJsonDocument::fromJson(Ai::requestBody(Ai::Options{"google/gemma-4-26b-a4b-it", Ai::allowedProviders(), false},
+            QJsonDocument::fromJson(Ai::requestBody(Ai::Options{"google/gemma-4-26b-a4b-it", Ai::allowedProviders(), Ai::Options::Default},
                                                     "N1 Prozent von N2", {"Miete"}))
                 .object();
         const QJsonObject provider = body["provider"].toObject();

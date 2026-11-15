@@ -82,7 +82,7 @@ Expression syntax:
 - "How many percent" asks for the number of percent: (part / whole) * 100, or (new - old) / old * 100 for a change.
 - Currencies as ISO codes in capitals: EUR USD GBP CHF JPY CNY BTC PLN SEK NOK DKK CZK AUD CAD INR ... "€" is EUR, "$" is USD.
 - Units: m km cm mm mi ft in yd g kg mg t lb oz s min h d week month year L mL gal m^2 km^2 ha km/h knot W kW (kW*h) J kcal °C °F K B kB MB GB TB bit.
-- Conversion at the end: "<expression> to <unit or currency>", for example "N1 kg to lb", "N1 EUR to USD", "N1 min to h".
+- Conversion at the end: "<expression> to <unit or currency>", for example "N1 kg to lb", "N1 EUR to USD", "N1 min to h", "N1 °F to °C". When the line asks for a unit, always end with "to <unit>" so the result carries it; never convert with your own formula.
 - Functions: sqrt(x) cbrt(x) round(x) abs(x) ln(x) log10(x) sin(x deg) cos(x deg) tan(x deg). Constants: pi, e.
 - Names of earlier lines (listed with the line) stand for their values and may be used as they are.
 - Not available: dates, weekdays, today, clock times, facts you would have to know or look up, statistics functions (write an average as a sum divided by the count), variables.
@@ -121,7 +121,7 @@ QByteArray requestBody(const Options &options, const QString &maskedLine, const 
         {"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", systemPrompt()}},
                                 QJsonObject{{"role", "user"}, {"content", userMessage(maskedLine, names)}}}},
         {"temperature", 0},
-        {"max_tokens", options.reasoning ? 1200 : 200},
+        {"max_tokens", options.reasoning == Options::Low ? 1200 : 200},
         {"response_format",
          QJsonObject{{"type", "json_schema"},
                      {"json_schema", QJsonObject{{"name", "calc_line"}, {"strict", true}, {"schema", schema}}}}},
@@ -132,8 +132,10 @@ QByteArray requestBody(const Options &options, const QString &maskedLine, const 
                                  {"require_parameters", true}}},
         {"usage", QJsonObject{{"include", true}}},
     };
-    if (options.reasoning)
+    if (options.reasoning == Options::Low)
         body["reasoning"] = QJsonObject{{"effort", "low"}, {"exclude", true}};
+    else if (options.reasoning == Options::Off)
+        body["reasoning"] = QJsonObject{{"enabled", false}, {"exclude", true}};
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
@@ -167,7 +169,7 @@ Parsed parseReply(const QByteArray &body) {
     const QJsonDocument inner = QJsonDocument::fromJson(content.toUtf8(), &error);
     const QJsonObject o = inner.object();
     if (!inner.isObject() || !o.value("understood").isBool() || !o.value("expression").isString()) {
-        p.error = QStringLiteral("answer not in the agreed form");
+        p.error = QStringLiteral("answer not in the agreed form: %1").arg(content.left(120).simplified());
         return p;
     }
     p.ok = true;
@@ -273,7 +275,11 @@ void AiClient::finish(QNetworkReply *reply) {
         a.status = Offline;
     } else if (http != 200) {
         a.status = Failed;
+        // OpenRouter says why ("No endpoints found that ...").
+        QString why = QJsonDocument::fromJson(body).object().value("error").toObject().value("message").toString();
         a.detail = QStringLiteral("AI error %1").arg(http);
+        if (!why.isEmpty())
+            a.detail += QStringLiteral(": ") + why.left(160).simplified();
     } else {
         const Ai::Parsed p = Ai::parseReply(body);
         a.provider = p.provider;

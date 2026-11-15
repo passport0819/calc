@@ -50,7 +50,10 @@ QString userMessage(const QString &maskedLine, const QStringList &names);
 struct Options {
     QString model;
     QStringList providers;   // OpenRouter provider slugs; nothing else may answer
-    bool reasoning = false;  // the model thinks before it answers: keep it short
+    // How much the model may think before it answers: Default leaves it to
+    // the model, Low keeps it short, Off asks for none.
+    enum Reasoning { Default, Low, Off };
+    Reasoning reasoning = Default;
 };
 
 // The body of one request to OpenRouter's chat completions.

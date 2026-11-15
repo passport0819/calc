@@ -4,7 +4,7 @@
 //   calc --ai-verify-list FILE
 //       Every expected expression must be calculated by calc itself, and
 //       says which sentences calc already understands without AI.
-//   calc --ai-bench FILE --model ID [--runs N] [--reasoning] [--limit N]
+//   calc --ai-bench FILE --model ID [--runs N] [--reasoning default|low|off] [--limit N]
 //        [--timeout MS] [--out FILE.jsonl]
 //       Sends every sentence (masked: numbers are placeholders) to the model
 //       at OpenRouter, calculates the answer with calc, compares it with the
@@ -68,8 +68,18 @@ QList<Row> readList(const QString &path, QString *error) {
 
 // Calculates one line as the notepad does, alone on its pad.
 class LineCalculator {
+    // Answers to calc's questions as the owner gave them: "1,000" is one,
+    // "1.200" is a thousand two hundred.
+    static QString seed(const QString &dir) {
+        const QString path = dir + QStringLiteral("/settings.json");
+        QFile f(path);
+        if (f.open(QIODevice::WriteOnly))
+            f.write(R"({"version": 1, "freetext": {"always": {"comma3": "decimal", "dot3": "thousands"}}})");
+        return path;
+    }
+
 public:
-    explicit LineCalculator(const QString &dir) : m_pad(dir + QStringLiteral("/settings.json")) {}
+    explicit LineCalculator(const QString &dir) : m_pad(seed(dir)) {}
     QVariantMap evaluate(const QString &line) {
         m_pad.setText(line);
         const QVariantList lines = m_pad.lines();
@@ -103,6 +113,11 @@ bool currencyUnit(const QString &unit) {
 // Same result: the same number (to 9 significant digits, or to the cent
 // when money is involved, which calc rounds commercially) and the same unit,
 // where a currency on only one side counts as the same (it only labels).
+enum class Same { No, Yes, NumberOnly };
+
+// NumberOnly: the right number, but the unit asked for is missing.
+Same compareResults(const QVariantMap &got, const QVariantMap &expected);
+
 bool sameResult(const QVariantMap &a, const QVariantMap &b) {
     if (a.value("state") != QStringLiteral("ok") || b.value("state") != QStringLiteral("ok"))
         return false;
@@ -123,6 +138,18 @@ bool sameResult(const QVariantMap &a, const QVariantMap &b) {
     if (std::fabs(va - vb) <= scale * 1e-9)
         return true;
     return money && std::fabs(va - vb) <= 0.0051;
+}
+
+Same compareResults(const QVariantMap &got, const QVariantMap &expected) {
+    if (sameResult(got, expected))
+        return Same::Yes;
+    double vg = 0, ve = 0;
+    QString ug, ue;
+    if (got.value("state") == QStringLiteral("ok") && splitResult(got.value("result").toString(), &vg, &ug) &&
+        splitResult(expected.value("result").toString(), &ve, &ue) && ug.isEmpty() && !ue.isEmpty() &&
+        std::fabs(vg - ve) <= std::max(std::fabs(ve), 1e-300) * 1e-9)
+        return Same::NumberOnly;
+    return Same::No;
 }
 
 void out(const QString &text) {
@@ -231,7 +258,8 @@ int bench(const QStringList &args) {
     client.setKey(key);
     Ai::Options options = client.options();
     options.model = model;
-    options.reasoning = args.contains("--reasoning");
+    const QString reasoning = option("--reasoning", "default");
+    options.reasoning = reasoning == "low" ? Ai::Options::Low : reasoning == "off" ? Ai::Options::Off : Ai::Options::Default;
     client.setOptions(options);
     client.setTimeout(option("--timeout", "20000").toInt());
 
@@ -263,14 +291,17 @@ int bench(const QStringList &args) {
                 } else {
                     const QVariantMap result = calc.evaluate(line);
                     got = result.value("result").toString();
-                    if (result.value("state") != QStringLiteral("ok")) {
+                    if (result.value("state") == QStringLiteral("question")) {
+                        verdict = "question"; // calc asks back, as with the typed line
+                    } else if (result.value("state") != QStringLiteral("ok")) {
                         verdict = r.expected.isEmpty() ? "correct-decline" : "declined";
                         why = QStringLiteral("calc: %1 %2").arg(result.value("state").toString(),
                                                                    result.value("message").toString());
                     } else if (r.expected.isEmpty()) {
                         verdict = "wrong"; // a result for a line that is no calculation
                     } else {
-                        verdict = sameResult(result, calc.evaluate(r.expected)) ? "hit" : "wrong";
+                        const Same same = compareResults(result, calc.evaluate(r.expected));
+                        verdict = same == Same::Yes ? "hit" : same == Same::NumberOnly ? "number-only" : "wrong";
                     }
                 }
             } else if (answer.status == AiClient::NotUnderstood) {
