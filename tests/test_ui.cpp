@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlProperty>
 #include <QQuickItem>
@@ -1372,6 +1373,60 @@ private slots:
             usd = units.at(i).toMap().value("abbreviation") == "USD" ? i : usd;
         m_converter->setToUnit(usd);
         QCOMPARE(m_converter->ratesDate(), QString("Updated Nov 11, 2026")); // the older of the two
+    }
+
+    // 0.5.1: a touchpad moves a long list of choices at a usable speed
+    // (the owner, 15.11.2026: "scrollen mit dem touchpad in der liste extrem
+    // langsam"), and a mouse wheel notch moves three rows.
+    void longPickerListScrollsQuickly() {
+        QQmlComponent component(m_engine, QUrl("qrc:/UnitPicker.qml"));
+        QScopedPointer<QObject> object(component.create(m_engine->rootContext()));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        auto *picker = qobject_cast<QQuickItem *>(object.data());
+        picker->setParentItem(m_window->contentItem());
+        picker->setWidth(250);
+        QStringList many;
+        for (int i = 0; i < 150; ++i)
+            many << QStringLiteral("Currency %1").arg(i, 3, 10, QLatin1Char('0'));
+        picker->setProperty("model", many);
+        QObject *popup = picker->property("popup").value<QObject *>();
+        QMetaObject::invokeMethod(popup, "open");
+        QTRY_VERIFY(popup->property("opened").toBool());
+        settle();
+        auto *list = popup->property("contentItem").value<QQuickItem *>();
+        QVERIFY(list);
+        QCOMPARE(list->objectName(), QString("choices"));
+        QVERIFY(list->property("contentHeight").toReal() > list->height() * 3);
+        const QPointF inside = list->mapToScene(QPointF(list->width() / 2, list->height() / 2));
+        auto wheel = [&](QPoint pixel, QPoint angle, const QPointingDevice *device) {
+            QWheelEvent event(inside, m_window->mapToGlobal(inside), pixel, angle, Qt::NoButton, Qt::NoModifier,
+                              Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized, device);
+            QCoreApplication::sendEvent(m_window, &event);
+            QCoreApplication::processEvents();
+        };
+        static const QPointingDevice touchpad("touchpad", 4711, QInputDevice::DeviceType::TouchPad,
+                                              QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position
+                                                  | QInputDevice::Capability::PixelScroll | QInputDevice::Capability::Scroll,
+                                              1, 3);
+        // A small touchpad step (10 px) moves the list four times as far.
+        const qreal start = list->property("contentY").toReal();
+        wheel(QPoint(0, -10), QPoint(0, -10 * 8), &touchpad);
+        const qreal moved = list->property("contentY").toReal() - start;
+        QVERIFY2(qAbs(moved - 40) < 0.5, qPrintable(QString::number(moved)));
+        // One mouse wheel notch: three rows.
+        const qreal row = list->property("contentHeight").toReal() / 150;
+        const qreal before = list->property("contentY").toReal();
+        wheel(QPoint(), QPoint(0, -120), QPointingDevice::primaryPointingDevice());
+        QVERIFY2(qAbs(list->property("contentY").toReal() - before - 3 * row) < 0.5,
+                 qPrintable(QString::number(list->property("contentY").toReal() - before)));
+        // Never beyond the end.
+        for (int i = 0; i < 200; ++i)
+            wheel(QPoint(0, -500), QPoint(0, -4000), &touchpad);
+        QVERIFY(list->property("contentY").toReal()
+                <= list->property("originY").toReal() + list->property("contentHeight").toReal() - list->height() + 0.5);
+        QVERIFY(list->property("atYEnd").toBool());
+        QMetaObject::invokeMethod(popup, "close");
+        QTRY_VERIFY(!popup->property("visible").toBool());
     }
 
     // G51: the keys write into the line with the cursor.

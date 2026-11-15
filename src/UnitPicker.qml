@@ -40,6 +40,36 @@ ComboBox {
         verticalAlignment: Text.AlignVCenter
     }
 
+    // The list of choices. Qt's own list moves a touchpad's small Wayland
+    // steps one to one in pixels, which crawls through 150 currencies, so
+    // the list takes the wheel itself: touchpad steps count four times, a
+    // mouse wheel notch moves three rows.
+    readonly property real touchpadFactor: 4
+    popup.contentItem: ListView {
+        id: choices
+        objectName: "choices"
+        clip: true
+        implicitHeight: contentHeight
+        model: picker.delegateModel
+        currentIndex: picker.highlightedIndex
+        highlightMoveDuration: 0
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollIndicator.vertical: ScrollIndicator {}
+
+        WheelHandler {
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            onWheel: event => {
+                const row = choices.count > 0 ? choices.contentHeight / choices.count : 40
+                const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * picker.touchpadFactor
+                                                    : event.angleDelta.y / 120 * row * 3
+                const top = choices.originY
+                const bottom = Math.max(top, choices.originY + choices.contentHeight - choices.height)
+                choices.contentY = Math.max(top, Math.min(bottom, choices.contentY - dy))
+                event.accepted = true
+            }
+        }
+    }
+
     popup.background: Rectangle {
         color: theme.surface
         radius: Math.min(8, theme.radius)

@@ -41,7 +41,7 @@ void raise(QQuickWindow *window) {
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("calc");
-    app.setApplicationVersion("0.5.0");
+    app.setApplicationVersion("0.5.1");
 
     // Matches the window to calc.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
