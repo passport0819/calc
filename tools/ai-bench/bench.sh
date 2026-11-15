@@ -19,8 +19,8 @@ else RUNS=2; LIMIT=""; FILE="$OUT/results.jsonl"; fi
 ONLY="$*"
 : > "$FILE"
 
-# model id and how much it may think (default, low, off)
-while read -r MODEL REASONING; do
+# model id, how much it may think (default, low, off), and "notemp" when it takes no temperature
+while read -r MODEL REASONING TEMPERATURE; do
     [ -z "$MODEL" ] && continue
     if [ -n "$ONLY" ]; then
         MATCH=no
@@ -29,7 +29,7 @@ while read -r MODEL REASONING; do
     fi
     echo "=== $MODEL"
     # shellcheck disable=SC2086
-    "$CALC" --ai-bench "$LIST" --model "$MODEL" --runs "$RUNS" $LIMIT --reasoning "$REASONING" --out "$FILE" || echo "!!! $MODEL failed"
+    "$CALC" --ai-bench "$LIST" --model "$MODEL" --runs "$RUNS" $LIMIT --reasoning "$REASONING" ${TEMPERATURE:+--no-temperature} --out "$FILE" || echo "!!! $MODEL failed"
 done <<MODELS
 google/gemma-4-26b-a4b-it off
 mistralai/ministral-8b-2512 default
@@ -37,8 +37,8 @@ mistralai/mistral-small-3.2-24b-instruct default
 openai/gpt-oss-20b low
 qwen/qwen3.5-9b off
 google/gemini-2.5-flash-lite off
-openai/gpt-6-luna off
-anthropic/claude-haiku-5.5 off
+openai/gpt-6-luna off notemp
+anthropic/claude-haiku-5.5 off notemp
 MODELS
 
 python3 -I "$ROOT/tools/ai-bench/summarize.py" "$FILE"

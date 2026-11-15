@@ -4,7 +4,7 @@
 //   calc --ai-verify-list FILE
 //       Every expected expression must be calculated by calc itself, and
 //       says which sentences calc already understands without AI.
-//   calc --ai-bench FILE --model ID [--runs N] [--reasoning default|low|off] [--limit N]
+//   calc --ai-bench FILE --model ID [--runs N] [--reasoning default|low|off] [--no-temperature] [--limit N]
 //        [--timeout MS] [--out FILE.jsonl]
 //       Sends every sentence (masked: numbers are placeholders) to the model
 //       at OpenRouter, calculates the answer with calc, compares it with the
@@ -260,6 +260,7 @@ int bench(const QStringList &args) {
     options.model = model;
     const QString reasoning = option("--reasoning", "default");
     options.reasoning = reasoning == "low" ? Ai::Options::Low : reasoning == "off" ? Ai::Options::Off : Ai::Options::Default;
+    options.temperature = !args.contains("--no-temperature");
     client.setOptions(options);
     client.setTimeout(option("--timeout", "20000").toInt());
 

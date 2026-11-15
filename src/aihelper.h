@@ -54,6 +54,9 @@ struct Options {
     // the model, Low keeps it short, Off asks for none.
     enum Reasoning { Default, Low, Off };
     Reasoning reasoning = Default;
+    // Some models take no temperature (OpenRouter then finds no provider
+    // that honours every parameter).
+    bool temperature = true;
 };
 
 // The body of one request to OpenRouter's chat completions.

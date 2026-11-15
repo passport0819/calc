@@ -120,7 +120,6 @@ QByteArray requestBody(const Options &options, const QString &maskedLine, const 
         {"model", options.model},
         {"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", systemPrompt()}},
                                 QJsonObject{{"role", "user"}, {"content", userMessage(maskedLine, names)}}}},
-        {"temperature", 0},
         {"max_tokens", options.reasoning == Options::Low ? 1200 : 200},
         {"response_format",
          QJsonObject{{"type", "json_schema"},
@@ -132,6 +131,8 @@ QByteArray requestBody(const Options &options, const QString &maskedLine, const 
                                  {"require_parameters", true}}},
         {"usage", QJsonObject{{"include", true}}},
     };
+    if (options.temperature)
+        body["temperature"] = 0;
     if (options.reasoning == Options::Low)
         body["reasoning"] = QJsonObject{{"effort", "low"}, {"exclude", true}};
     else if (options.reasoning == Options::Off)
