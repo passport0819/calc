@@ -12,7 +12,6 @@
 
 #include <algorithm>
 
-#include "aikey.h"
 #include "calcengine.h"
 #include "freetext.h"
 #include "qalc.h"
@@ -164,8 +163,7 @@ bool isSimpleOperand(const QString &expr) {
 
 Notepad::Notepad(const QString &settingsPath, QObject *parent)
     : QObject(parent), m_slotBase(s_nextSlotBase), m_settingsPath(defaultSettingsPath(settingsPath)),
-      m_aiModel(Ai::defaultModel()), m_aiCachePath(defaultAiCachePath(settingsPath)),
-      m_keyLoad(&AiKey::load), m_keyStore(&AiKey::store) {
+      m_aiModel(Ai::defaultModel()), m_aiCachePath(defaultAiCachePath(settingsPath)) {
     s_nextSlotBase += SlotsPerNotepad;
     loadSettings();
     loadAiCache();
@@ -564,6 +562,8 @@ void Notepad::setAi(AiClient *client) {
     if (m_ai)
         m_ai->disconnect(this);
     m_ai = client;
+    // The new client needs the key too.
+    m_aiKeyChecked = false;
     if (m_ai) {
         m_ai->setOptions(Ai::optionsFor(m_aiModel));
         connect(m_ai, &AiClient::answered, this, &Notepad::aiAnswered);
@@ -628,6 +628,7 @@ void Notepad::setKeyStore(std::function<QString()> load, std::function<bool(cons
     m_keyLoad = std::move(load);
     m_keyStore = std::move(store);
     m_aiKeyChecked = false;
+    emit aiChanged();
 }
 
 void Notepad::aiSendNext() {

@@ -46,6 +46,24 @@ first download Calc uses the rates that ship with libqalculate. Every currency
 result shows the date of its rates. libqalculate itself never goes online and
 never reads Qalculate!'s own rate files.
 
+## AI for sentences
+
+When the notepad does not understand a line, such as „19 Prozent
+Mehrwertsteuer auf 240 Euro“, Calc can ask a small AI model at
+`openrouter.ai` to rewrite it into a calculation. The model never
+calculates: Calc does, and shows „AI read as: 240 EUR × 19%“ above the result.
+A click on „AI ✓“ puts that calculation in place of the sentence.
+
+- Only lines Calc does not understand are sent, and only once you leave them.
+- Every number is replaced by N1, N2 … before sending, so only the wording
+  leaves your computer. Names of earlier lines go along, their values do not.
+- Requests go only to providers that are not based in China and have known
+  server locations (`tools/ai-bench/providers.json`), without cookies.
+- Answers are remembered by wording in `~/.local/state/calc/ai-cache.json`.
+- You need your own OpenRouter key: navigation pane → Settings → AI for
+  sentences. It is stored in the desktop keyring, never in a file. The same
+  dialog switches the feature off.
+
 Calc keeps the notepad, the history, the memory (Standard/Scientific and
 Programmer), the last mode and the converter category when it is closed, in
 `~/.local/state/calc/session.json` (`$XDG_STATE_HOME/calc/`), readable by your

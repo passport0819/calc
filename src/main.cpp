@@ -12,6 +12,7 @@
 
 #include "aibench.h"
 #include "aihelper.h"
+#include "aikey.h"
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
@@ -87,6 +88,7 @@ int main(int argc, char *argv[]) {
     session.attachNotepad(&notepad);
     // Lines calc does not understand go (masked) to a model at OpenRouter.
     AiClient ai;
+    notepad.setKeyStore(&AiKey::load, &AiKey::store);
     notepad.setAi(&ai);
     rates.start();
 

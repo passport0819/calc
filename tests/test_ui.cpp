@@ -26,6 +26,8 @@
 #include "ratetable.h"
 #include "programmer.h"
 #include "session.h"
+#include "aihelper.h"
+#include "fakeserver.h"
 #include "testregistry.h"
 #include "theme.h"
 #include "translator.h"
@@ -1639,6 +1641,42 @@ private slots:
 
     // Writes PNGs of the window for a human to look at, only when asked to:
     // CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the test theme.
+    // A sentence calc does not understand: once the line is left, the AI's
+    // line is calculated, shown as "AI read as", and "AI ✓" puts it in place.
+    void aiLineIsShownAndTaken() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        freshNotepad();
+        type("19 Prozent Mehrwertsteuer auf 240");
+        QCOMPARE(server.requests, 0);
+        QVERIFY(find("readAs")->property("text").toString().contains("leave the line to ask the AI"));
+        press(Qt::Key_Return);
+        QTRY_VERIFY2(resultOf(0) == QString("45.6"), qPrintable(m_notepad->lines().value(0).toMap().value("message").toString()));
+        QCOMPARE(server.requests, 1);
+        press(Qt::Key_Up);
+        QTRY_VERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
+        QQuickItem *use = find("useAiLine");
+        QVERIFY(use);
+        click(use);
+        QTRY_COMPARE(notepadText(), QString("240 * 19%\n"));
+        QCOMPARE(resultOf(0), QString("45.6"));
+        QVERIFY(!find("useAiLine")); // calc understands the line by itself now
+
+        // The settings: a hidden key field.
+        QObject *dialog = root()->findChild<QObject *>("aiSettings");
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY(find("aiKeyField"));
+        QCOMPARE(find("aiKeyField")->property("echoMode").toInt(), 2); // TextInput.Password
+        QCOMPARE(find("aiKeyState")->property("text").toString(), QString("OpenRouter key: saved in the keyring"));
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!find("aiKeyField"));
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+    }
+
     void renderForReview() {
         const QString directory = qEnvironmentVariable("CALC_RENDER_DIR");
         if (directory.isEmpty())

@@ -119,7 +119,8 @@ public:
     // The replacement {start, end, text, cursor} that puts the line the AI
     // found in place of what was typed; empty when the line has none.
     Q_INVOKABLE QVariantMap aiReplacement(int line) const;
-    // For the tests: where the key comes from and goes to.
+    // Where the key comes from and goes to: the keyring in the app
+    // (AiKey), nothing unless set, so tests never touch the real keyring.
     void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store);
     QString aiCachePath() const { return m_aiCachePath; }
 

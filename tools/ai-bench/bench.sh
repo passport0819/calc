@@ -27,9 +27,15 @@ while read -r MODEL REASONING TEMPERATURE; do
         for W in $ONLY; do case "$MODEL" in *"$W"*) MATCH=yes ;; esac; done
         [ "$MATCH" = yes ] || continue
     fi
-    echo "=== $MODEL"
+    # All models at once, each with its own file and log: they run at
+    # different providers, so one does not slow another down.
+    SLUG=$(echo "$MODEL" | tr '/.' '__')
+    : > "$OUT/part-$SLUG.jsonl"
+    echo "=== $MODEL started (log: $OUT/part-$SLUG.log)"
     # shellcheck disable=SC2086
-    "$CALC" --ai-bench "$LIST" --model "$MODEL" --runs "$RUNS" $LIMIT --reasoning "$REASONING" ${TEMPERATURE:+--no-temperature} --out "$FILE" || echo "!!! $MODEL failed"
+    ( "$CALC" --ai-bench "$LIST" --model "$MODEL" --runs "$RUNS" $LIMIT --reasoning "$REASONING" \
+          ${TEMPERATURE:+--no-temperature} --out "$OUT/part-$SLUG.jsonl" > "$OUT/part-$SLUG.log" 2>&1 \
+      && echo "=== $MODEL done" ) || echo "!!! $MODEL failed, see $OUT/part-$SLUG.log" &
 done <<MODELS
 google/gemma-4-26b-a4b-it off
 mistralai/ministral-8b-2512 default
@@ -41,4 +47,12 @@ openai/gpt-6-luna off notemp
 anthropic/claude-haiku-5.5 off notemp
 MODELS
 
+# Progress every 30 s until all are done.
+while [ -n "$(jobs -p)" ]; do
+    sleep 30
+    [ -n "$(jobs -p)" ] && echo "... $(cat "$OUT"/part-*.jsonl | wc -l) answers so far"
+done
+wait
+cat "$OUT"/part-*.jsonl > "$FILE"
+rm -f "$OUT"/part-*.jsonl
 python3 -I "$ROOT/tools/ai-bench/summarize.py" "$FILE"

@@ -28,6 +28,10 @@ src/calcengine.{h,cpp}   Standard + Scientific engine, memory, history, its key 
 src/programmer.{h,cpp}   Programmer engine (64-bit integers), memory, its key map.
 src/converter.{h,cpp}    Unit converter (12 categories) + currency.
 src/ratetable.{h,cpp}    Exchange rates shared by converter and notepad (0.5.0).
+src/aihelper.{h,cpp}     AI fallback (0.6.0): masking, prompt, OpenRouter client, answer checks.
+src/aikey.{h,cpp}        The OpenRouter key in the desktop keyring (libsecret).
+src/aibench.{h,cpp}      calc --ai-verify-list / --ai-bench: test list check and model measurement.
+src/AiSettings.qml       Settings dialog of the AI fallback (navigation pane → Settings).
 src/datecalc.{h,cpp}     Date calculation.
 src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
                          (lines, names, questions, what the keys do).
@@ -297,6 +301,54 @@ After every change the table writes libqalculate's rate files into
 `~/.local/share/qalculate`, so Qalculate!'s own files have no effect),
 libqalculate loads them (it never fetches anything itself), and the notepad
 and the converter recalculate at once.
+
+## AI fallback (aihelper, Notepad; since 0.6.0)
+
+A notepad line calc does not understand ("not understood") can be rewritten
+by a small language model into a line calc understands. The model never
+calculates; calc calculates its line like a typed one.
+
+- **When:** only for lines whose own result is "not understood", and only
+  once the cursor has left the line (Enter or moving away). While the cursor
+  is on it the line shows "not understood … · leave the line to ask the AI"
+  and nothing goes out. Switch: Settings → AI for sentences (settings.json
+  `ai.enabled`, on by default; `ai.model` may name another model).
+- **What goes out:** the line's expression part with every number FreeText
+  reads replaced by N1, N2, … (`Ai::mask`), plus the names of earlier lines
+  the line uses (never their values). Only to
+  `https://openrouter.ai/api/v1/chat/completions`, user agent "calc", no
+  cookies, no redirects, with `provider.only` set to the allowed providers
+  (`Ai::allowedProviders()`: none with seat, parent or servers in China, none
+  with unknown server locations; sources in `tools/ai-bench/providers.json`),
+  `allow_fallbacks: false`, `require_parameters: true` and a strict JSON
+  schema `{understood, expression}`. Time limit 8 s.
+- **Checks before calculating:** the answer must be the agreed JSON; every
+  placeholder must be used and no other (`Ai::unmask`); a percent divided by
+  100 twice is refused; the line with the numbers put back must be read by
+  FreeText and libqalculate like a typed one (unknown words are refused as
+  always). Anything else leaves the line "not understood" with a reason; a
+  wrong number is never shown for a failed check.
+- **On screen:** the result as usual; the info bar says "AI read as: …" in
+  the accent colour, and the button "AI ✓" puts calc's own line in place of
+  the sentence (one undo step per removal and insertion). While asking, the
+  result column shows "…" and the info bar "asking the AI…".
+- **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
+  too slow, a broken answer: the line stays "not understood (reason)"; the
+  same wording is not asked again in this session. The rest of calc is never
+  affected.
+- **Cache:** answers by masked wording (and names) in
+  `$XDG_STATE_HOME/calc/ai-cache.json` (owner only, at most 2000 entries,
+  dropped when the model changes); "19 % MwSt auf 240" and "7 % MwSt auf 300"
+  share one answer. The file holds no typed numbers.
+- **Key:** in the keyring with the attributes app=calc key=openrouter
+  (`secret-tool store --label='Calc OpenRouter key' app calc key openrouter`
+  stores the same), entered in the settings dialog (hidden field), never in
+  a file, never shown.
+- **Measuring models:** `calc --ai-verify-list tests/ai/sentences.tsv`
+  checks that every expected calculation of the test list works;
+  `tools/ai-bench/bench.sh` runs `calc --ai-bench` for each candidate model
+  and `tools/ai-bench/summarize.py` sums up hits, wrong results, declines,
+  latency and cost.
 
 ## Date calculation (DateCalc)
 
