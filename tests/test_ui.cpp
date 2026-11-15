@@ -1791,6 +1791,33 @@ private slots:
         type("98765.4321");
         save("standard-narrow");
         m_calc->press("C");
+
+        // The AI fallback, with a stand-in for OpenRouter (no network).
+        {
+            FakeServer server(200, completion(R"({"understood": true, "expression": "N2 EUR * N1%"})"));
+            AiClient client(server.url());
+            m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+            m_notepad->setAi(&client);
+            resize(760, 640);
+            setMode("standard");
+            clickKey("C");
+            type("Miete = 850");
+            press(Qt::Key_Return);
+            type("19 Prozent Mehrwertsteuer auf 240 Euro");
+            press(Qt::Key_Return);
+            QTRY_VERIFY(m_notepad->lines().value(1).toMap().value("ai").toBool());
+            type("Kaffee mit Hanna");
+            press(Qt::Key_Up);
+            save("standard-ai");
+            QObject *dialog = root()->findChild<QObject *>("aiSettings");
+            QMetaObject::invokeMethod(dialog, "open");
+            QTRY_VERIFY(find("aiKeyField"));
+            save("ai-settings");
+            QMetaObject::invokeMethod(dialog, "close");
+            clickKey("C");
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        }
     }
 };
 
