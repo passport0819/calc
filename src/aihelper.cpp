@@ -65,8 +65,9 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
             return {};
         }
     }
-    // Money per year is still money: "N1 EUR * N2% / 1 year".
-    static const QRegularExpression perTime(QStringLiteral("/\\s*(?:1\\s*)?\\(?\\s*(?:year|month|week)\\b"));
+    // Money per year is still money: "N1 EUR * N2% / 1 year" (but
+    // "N1 EUR/month * N2 year" is right and stays).
+    static const QRegularExpression perTime(QStringLiteral("/\\s*\\(?\\s*1\\s+(?:year|month|week)\\b"));
     if (expression.contains(perTime)) {
         if (error)
             *error = QStringLiteral("divided by a time unit");

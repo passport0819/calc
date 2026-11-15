@@ -118,6 +118,7 @@ private slots:
         QVERIFY(Ai::unmask("N1 EUR * N2% / 1 year", {"12000", "3,5"}, &error).isEmpty());
         QVERIFY(error.contains("time unit"));
         QCOMPARE(Ai::unmask("N1 km / (N2 min) to km/h", {"10", "52"}), QString("10 km / (52 min) to km/h"));
+        QCOMPARE(Ai::unmask("N1 EUR/month * N2 year", {"29,99", "2"}), QString("29,99 EUR/month * 2 year"));
         QCOMPARE(Ai::unmask("(N2 - N1) / N1 * 100", {"7", "8"}), QString("(8 - 7) / 7 * 100"));
     }
 
