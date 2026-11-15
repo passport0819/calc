@@ -95,7 +95,7 @@ private slots:
 
     void unmaskRefusesLostOrInventedNumbers() {
         QString error;
-        QVERIFY(Ai::unmask("N1 * 19%", {"19", "240"}, &error).isEmpty()); // N2 lost
+        QVERIFY(Ai::unmask("N1 * 2", {"19", "240"}, &error).isEmpty()); // N2 lost
         QVERIFY(error.contains("N2"));
         QVERIFY(Ai::unmask("N1 * N3", {"19", "240"}, &error).isEmpty()); // N3 never sent
         QVERIFY(error.contains("N3"));
@@ -106,6 +106,18 @@ private slots:
             QVERIFY(error.contains("twice"));
         }
         QCOMPARE(Ai::unmask("N2 * N1% / 1000", {"7", "5"}), QString("5 * 7% / 1000"));
+        // A number the model brings itself is a made-up fact unless it is a
+        // constant the wording implies.
+        QVERIFY(Ai::unmask("N1 * 3700000", {"2"}, &error).isEmpty());
+        QVERIFY(error.contains("3700000"));
+        QVERIFY(Ai::unmask("N1 * 1.852 to km/h", {"25"}, &error).isEmpty());
+        QCOMPARE(Ai::unmask("N1 / 12", {"4,20"}), QString("4,20 / 12"));
+        QCOMPARE(Ai::unmask("N1 h * 60 to min", {"3"}), QString("3 h * 60 to min"));
+        QCOMPARE(Ai::unmask("N1 m^2 * N2 EUR/m^2", {"85", "11,80"}), QString("85 m^2 * 11,80 EUR/m^2"));
+        // Money is not divided by a year.
+        QVERIFY(Ai::unmask("N1 EUR * N2% / 1 year", {"12000", "3,5"}, &error).isEmpty());
+        QVERIFY(error.contains("time unit"));
+        QCOMPARE(Ai::unmask("N1 km / (N2 min) to km/h", {"10", "52"}), QString("10 km / (52 min) to km/h"));
         QCOMPARE(Ai::unmask("(N2 - N1) / N1 * 100", {"7", "8"}), QString("(8 - 7) / 7 * 100"));
     }
 

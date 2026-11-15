@@ -113,9 +113,11 @@ bool currencyUnit(const QString &unit) {
 // Same result: the same number (to 9 significant digits, or to the cent
 // when money is involved, which calc rounds commercially) and the same unit,
 // where a currency on only one side counts as the same (it only labels).
-enum class Same { No, Yes, NumberOnly };
+enum class Same { No, Yes, NumberOnly, ExtraUnit };
 
 // NumberOnly: the right number, but the unit asked for is missing.
+// ExtraUnit: the right number with a unit the expected result does not have
+// ("2.7 €/kg" for "price per kg", "475 h·€"): right on screen, odd label.
 Same compareResults(const QVariantMap &got, const QVariantMap &expected);
 
 bool sameResult(const QVariantMap &a, const QVariantMap &b) {
@@ -149,6 +151,10 @@ Same compareResults(const QVariantMap &got, const QVariantMap &expected) {
         splitResult(expected.value("result").toString(), &ve, &ue) && ug.isEmpty() && !ue.isEmpty() &&
         std::fabs(vg - ve) <= std::max(std::fabs(ve), 1e-300) * 1e-9)
         return Same::NumberOnly;
+    if (got.value("state") == QStringLiteral("ok") && splitResult(got.value("result").toString(), &vg, &ug) &&
+        splitResult(expected.value("result").toString(), &ve, &ue) && !ug.isEmpty() && ue.isEmpty() &&
+        std::fabs(vg - ve) <= std::max(std::fabs(ve), 1e-300) * 1e-9 + 0.0051 * currencyUnit(ug))
+        return Same::ExtraUnit;
     return Same::No;
 }
 
@@ -302,7 +308,10 @@ int bench(const QStringList &args) {
                         verdict = "wrong"; // a result for a line that is no calculation
                     } else {
                         const Same same = compareResults(result, calc.evaluate(r.expected));
-                        verdict = same == Same::Yes ? "hit" : same == Same::NumberOnly ? "number-only" : "wrong";
+                        verdict = same == Same::Yes          ? "hit"
+                                  : same == Same::NumberOnly ? "number-only"
+                                  : same == Same::ExtraUnit  ? "extra-unit"
+                                                             : "wrong";
                     }
                 }
             } else if (answer.status == AiClient::NotUnderstood) {

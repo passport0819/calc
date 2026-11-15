@@ -46,6 +46,32 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
             *error = QStringLiteral("percent divided by 100 twice");
         return {};
     }
+    // Numbers the model adds itself may only be the constants the wording
+    // implies (a dozen, an hour, percent); any other is a fact it made up
+    // ("Einwohner von Berlin mal 2" -> 2 * 3700000) or a conversion factor
+    // calc knows better.
+    static const QRegularExpression ownNumber(QStringLiteral("(?<![\\p{L}\\p{Nd}_.])(\\d+(?:\\.\\d+)?)(?![\\d.])"),
+                                              QRegularExpression::UseUnicodePropertiesOption);
+    static const QSet<QString> constants{"0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "24",
+                                         "30", "52", "60", "100", "365", "1000", "1024", "3600"};
+    QString withoutPlaceholders = expression;
+    withoutPlaceholders.replace(placeholderPattern(), QStringLiteral(" "));
+    QRegularExpressionMatchIterator own = ownNumber.globalMatch(withoutPlaceholders);
+    while (own.hasNext()) {
+        const QString n = own.next().captured(1);
+        if (!constants.contains(n)) {
+            if (error)
+                *error = QStringLiteral("number %1 not from the line").arg(n);
+            return {};
+        }
+    }
+    // Money per year is still money: "N1 EUR * N2% / 1 year".
+    static const QRegularExpression perTime(QStringLiteral("/\\s*(?:1\\s*)?\\(?\\s*(?:year|month|week)\\b"));
+    if (expression.contains(perTime)) {
+        if (error)
+            *error = QStringLiteral("divided by a time unit");
+        return {};
+    }
     QSet<int> used;
     QString out;
     int last = 0;
@@ -82,12 +108,13 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
 QString systemPrompt() {
     return QString::fromUtf8(R"PROMPT(You turn one line typed into a calculator notepad (German or English) into one expression the calculator computes. You never calculate anything yourself.
 
-The numbers of the line are replaced by placeholders N1, N2, ... Use every placeholder at least once, unchanged. Never write the value of a placeholder. You may add only constants the wording implies, such as 100, 12 for a dozen, 2 for half, 60 minutes per hour, 1000 g per kg.
+The numbers of the line are replaced by placeholders N1, N2, ... Use every placeholder at least once, unchanged. Never write the value of a placeholder. You may add only small constants the wording implies, such as 100, 12 for a dozen, 2 for half, 60 minutes per hour, 1000 g per kg. Never add a number you would have to know (a population, a price, a conversion factor): units and currencies are converted by the calculator with "to"; a line that needs a fact is not understood.
 
 Expression syntax:
 - Numbers with "." as decimal point, no thousands separators.
 - Operators + - * / ^ and parentheses. Percent is postfix: "N1%" already is N1/100, so never divide it by 100 again. N1 percent of N2: "N2 * N1%". Add VAT: "N1 * (1 + N2%)". Remove VAT from a gross price: "N1 / (1 + N2%)". The VAT contained in a gross price: "N1 - N1 / (1 + N2%)". A discount: "N1 * (1 - N2%)".
-- "How many percent" asks for the number of percent: (part / whole) * 100, or (new - old) / old * 100 for a change. Only then multiply by 100.
+- "How many percent" asks for the number of percent: (part / whole) * 100, (new - old) / old * 100 for an increase, (old - new) / old * 100 for a discount or decrease. Write "* 100", never "* 100%".
+- A price per unit is money divided by that unit: "N1 kWh * N2 EUR/kWh", "N1 h * N2 EUR/h", "N1 m^2 * N2 EUR/m^2", so the result is money. When in doubt, leave units out and use plain numbers.
 - A rate per year, per month or per hour is a plain number: never divide money by a time unit. Interest for one year: "N1 EUR * N2%"; for some months: "N1 EUR * N2% * N3 / 12".
 - Currencies as ISO codes in capitals: EUR USD GBP CHF JPY CNY BTC PLN SEK NOK DKK CZK AUD CAD INR ... "€" is EUR, "$" is USD.
 - Write each unit directly after the number it belongs to: "N1 km / (N2 min) to km/h", "N1 mi / (N2 mi/h) to h". Use "to <unit>" only for a quantity that has a unit of the same kind.
