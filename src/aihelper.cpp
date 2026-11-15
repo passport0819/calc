@@ -264,9 +264,16 @@ AiClient::AiClient(const QUrl &endpoint, QObject *parent)
     m_options.providers = Ai::allowedProviders();
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, [this] {
+        m_timedOut = true;
         if (m_reply) {
-            m_timedOut = true;
-            m_reply->abort();
+            m_reply->abort(); // finish() reports the timeout
+        } else {
+            // Waiting to try again after "too many requests".
+            Answer a;
+            a.status = Timeout;
+            a.detail = describe(Timeout);
+            a.milliseconds = m_clock.elapsed();
+            emit answered(m_asked, a);
         }
     });
 }
@@ -309,19 +316,36 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
     request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
     request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    m_request = request;
+    m_body = Ai::requestBody(m_options, maskedLine, names);
+    m_retried = false;
     m_clock.start();
-    m_reply = m_network->post(request, Ai::requestBody(m_options, maskedLine, names));
+    m_timer.start(m_timeoutMs);
+    send();
+}
+
+void AiClient::send() {
+    m_reply = m_network->post(m_request, m_body);
     QNetworkReply *reply = m_reply;
     connect(reply, &QNetworkReply::finished, this, [this, reply] { finish(reply); });
-    m_timer.start(m_timeoutMs);
 }
 
 void AiClient::finish(QNetworkReply *reply) {
     if (reply != m_reply)
         return;
-    m_timer.stop();
     m_reply = nullptr;
     reply->deleteLater();
+    // "Too many requests": once more after a second, within the time limit.
+    if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 429 && !m_retried && !m_timedOut
+        && m_clock.elapsed() + 2000 < m_timeoutMs) {
+        m_retried = true;
+        QTimer::singleShot(1000, this, [this] {
+            if (!m_timedOut && m_timer.isActive())
+                send();
+        });
+        return;
+    }
+    m_timer.stop();
 
     Answer a;
     a.milliseconds = m_clock.elapsed();

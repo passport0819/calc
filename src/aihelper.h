@@ -128,6 +128,7 @@ signals:
     void answered(const QString &maskedLine, const AiClient::Answer &answer);
 
 private:
+    void send();
     void finish(QNetworkReply *reply);
 
     QUrl m_endpoint;
@@ -140,4 +141,7 @@ private:
     QElapsedTimer m_clock;
     QTimer m_timer;
     bool m_timedOut = false;
+    bool m_retried = false;
+    QNetworkRequest m_request;
+    QByteArray m_body;
 };

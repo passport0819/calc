@@ -207,6 +207,23 @@ private slots:
             QCOMPARE(askOnce(client, "N1").status, AiClient::Limit);
         }
         {
+            // Too many requests: tried once more, then reported as an error.
+            FakeServer server(429, R"({"error": {"message": "busy"}})");
+            AiClient client(server.url());
+            client.setKey("k");
+            const AiClient::Answer a = askOnce(client, "N1");
+            QCOMPARE(a.status, AiClient::Failed);
+            QCOMPARE(server.requests, 2);
+        }
+        {
+            FakeServer server(429, "{}");
+            AiClient client(server.url());
+            client.setKey("k");
+            client.setTimeout(1500); // no time for a second try
+            QCOMPARE(askOnce(client, "N1").status, AiClient::Failed);
+            QCOMPARE(server.requests, 1);
+        }
+        {
             FakeServer server(401, "{}");
             AiClient client(server.url());
             client.setKey("k");
