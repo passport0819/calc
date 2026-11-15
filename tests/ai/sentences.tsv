@@ -64,7 +64,7 @@ finance-ratio	de	Brutto 119 € inkl. 19% MwSt, wie viel netto?	119 EUR / (1 + 1
 finance-ratio	de	Rechnung 85,50 € zzgl. 19 % MwSt	85.5 EUR * (1 + 19%)
 finance-ratio	de	Wie viel Prozent sind 36 von 240?	36 / 240 * 100
 finance-ratio	de	Die Bevölkerung von 83000 wächst 1,2% pro Jahr, wie viele sind es in 15 Jahren?	83000 * (1 + 1.2%)^15
-finance-ratio	en	how much is $2,000 after 7 years at 4.5% compound interest	2000 USD * (1 + 4.5%)^7
+finance-ratio	en	how much is $2000 after 7 years at 4.5% compound interest	2000 USD * (1 + 4.5%)^7
 finance-ratio	en	average of 14, 22, 31 and 9	(14 + 22 + 31 + 9) / 4
 finance-ratio	en	half of 67.80 EUR	67.8 EUR / 2
 finance-ratio	en	if 6 apples cost 4.50 how much do 15 cost	4.5 * 15 / 6
@@ -72,7 +72,7 @@ finance-ratio	en	saving 150 a month for 4 years with no interest, total?	150 * 1
 finance-ratio	en	price 249.99 plus 7% sales tax	249.99 * (1 + 7%)
 finance-ratio	en	a dozen donuts at $1.25 each	12 * 1.25 USD
 finance-ratio	en	1/3 of 2400 GBP	2400 GBP / 3
-finance-ratio	en	simple interest on £5,000 at 3% per year for 18 months	5000 GBP * 3% * 18 / 12
+finance-ratio	en	simple interest on £5000 at 3% per year for 18 months	5000 GBP * 3% * 18 / 12
 finance-ratio	en	split 360 in ratio 5:4, what's the bigger share	360 * 5 / (5 + 4)
 finance-ratio	en	triple 18.5 kg	18.5 kg * 3
 finance-ratio	en	what's a 15% tip on 64.80	64.8 * 15%

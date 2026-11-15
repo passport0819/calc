@@ -38,6 +38,14 @@ Masked mask(const QString &line) {
 }
 
 QString unmask(const QString &expression, const QStringList &numbers, QString *error) {
+    // "N1% / 100" divides a percent twice: a known slip of small models
+    // that gives a plausible but wrong number.
+    static const QRegularExpression doublePercent(QStringLiteral("%\\s*\\)?\\s*(?:/\\s*100(?![\\d.])|\\*\\s*0?\\.01(?!\\d))"));
+    if (expression.contains(doublePercent)) {
+        if (error)
+            *error = QStringLiteral("percent divided by 100 twice");
+        return {};
+    }
     QSet<int> used;
     QString out;
     int last = 0;
@@ -78,14 +86,18 @@ The numbers of the line are replaced by placeholders N1, N2, ... Use every place
 
 Expression syntax:
 - Numbers with "." as decimal point, no thousands separators.
-- Operators + - * / ^ and parentheses. Percent is postfix: "N1%" is N1/100. Add VAT: "N1 * (1 + N2%)". Remove VAT from a gross price: "N1 / (1 + N2%)". A discount: "N1 * (1 - N2%)".
-- "How many percent" asks for the number of percent: (part / whole) * 100, or (new - old) / old * 100 for a change.
+- Operators + - * / ^ and parentheses. Percent is postfix: "N1%" already is N1/100, so never divide it by 100 again. N1 percent of N2: "N2 * N1%". Add VAT: "N1 * (1 + N2%)". Remove VAT from a gross price: "N1 / (1 + N2%)". The VAT contained in a gross price: "N1 - N1 / (1 + N2%)". A discount: "N1 * (1 - N2%)".
+- "How many percent" asks for the number of percent: (part / whole) * 100, or (new - old) / old * 100 for a change. Only then multiply by 100.
+- A rate per year, per month or per hour is a plain number: never divide money by a time unit. Interest for one year: "N1 EUR * N2%"; for some months: "N1 EUR * N2% * N3 / 12".
 - Currencies as ISO codes in capitals: EUR USD GBP CHF JPY CNY BTC PLN SEK NOK DKK CZK AUD CAD INR ... "€" is EUR, "$" is USD.
+- Write each unit directly after the number it belongs to: "N1 km / (N2 min) to km/h", "N1 mi / (N2 mi/h) to h". Use "to <unit>" only for a quantity that has a unit of the same kind.
 - Units: m km cm mm mi ft in yd g kg mg t lb oz s min h d week month year L mL gal m^2 km^2 ha km/h knot W kW (kW*h) J kcal °C °F K B kB MB GB TB bit.
 - Conversion at the end: "<expression> to <unit or currency>", for example "N1 kg to lb", "N1 EUR to USD", "N1 min to h", "N1 °F to °C". When the line asks for a unit, always end with "to <unit>" so the result carries it; never convert with your own formula.
 - Functions: sqrt(x) cbrt(x) round(x) abs(x) ln(x) log10(x) sin(x deg) cos(x deg) tan(x deg). Constants: pi, e.
 - Names of earlier lines (listed with the line) stand for their values and may be used as they are.
 - Not available: dates, weekdays, today, clock times, facts you would have to know or look up, statistics functions (write an average as a sum divided by the count), variables.
+
+A line that only mentions an amount and asks nothing is not a calculation.
 
 Answer only with JSON: {"understood": true, "expression": "..."}. When the line is not a calculation, or needs something that is not available, answer {"understood": false, "expression": ""}.
 
@@ -96,8 +108,10 @@ Examples:
 "how many minutes are N1 hours" -> {"understood": true, "expression": "N1 h to min"}
 "Schnitt von N1, N2 und N3" -> {"understood": true, "expression": "(N1 + N2 + N3) / 3"}
 "N1 € angelegt, N2 % Zinseszins, N3 Jahre" -> {"understood": true, "expression": "N1 EUR * (1 + N2%)^N3"}
+"N1 Leute brauchen N2 Stunden, wie lange brauchen N3 Leute" -> {"understood": true, "expression": "N2 h * N1 / N3"}
 "Miete für ein halbes Jahr" (names: Miete) -> {"understood": true, "expression": "Miete * 6"}
 "Einkaufsliste für Samstag" -> {"understood": false, "expression": ""}
+"N1 € für ein Eis finde ich teuer" -> {"understood": false, "expression": ""}
 "wie viele Tage bis Ostern" -> {"understood": false, "expression": ""})PROMPT");
 }
 

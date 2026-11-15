@@ -148,6 +148,13 @@ private slots:
         QVERIFY(Ai::unmask("N1 * N3", {"19", "240"}, &error).isEmpty()); // N3 never sent
         QVERIFY(error.contains("N3"));
         QVERIFY(Ai::unmask("N0 + N1 + N2", {"1", "2"}, &error).isEmpty());
+        // A percent divided by 100 twice gives a plausible wrong number.
+        for (const QString &twice : {QString("N2 EUR * N1% / 100"), QString("(N2 * N1%)/100"), QString("N2 * N1 % * 0.01")}) {
+            QVERIFY2(Ai::unmask(twice, {"7", "12,50"}, &error).isEmpty(), qPrintable(twice));
+            QVERIFY(error.contains("twice"));
+        }
+        QCOMPARE(Ai::unmask("N2 * N1% / 1000", {"7", "5"}), QString("5 * 7% / 1000"));
+        QCOMPARE(Ai::unmask("(N2 - N1) / N1 * 100", {"7", "8"}), QString("(8 - 7) / 7 * 100"));
     }
 
     void parseReplyAcceptsOnlyTheAgreedForm() {
