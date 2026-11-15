@@ -1,0 +1,111 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+// Settings of the AI fallback of the notepad: on or off, and the OpenRouter
+// key, which goes straight into the keyring and is never shown again.
+Popup {
+    id: dialog
+    objectName: "aiSettings"
+    parent: Overlay.overlay
+    modal: true
+    dim: true
+    padding: 16
+    width: Math.min(parent ? parent.width - 32 : 420, Math.round(theme.fontSize * 34))
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: parent ? Math.round((parent.height - height) / 3) : 0
+    closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+    onOpened: keyField.text = ""
+    onClosed: keyField.text = ""
+
+    background: Rectangle {
+        color: theme.surface
+        radius: Math.min(8, theme.radius)
+        border.width: theme.borderWidth
+        border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+    }
+
+    contentItem: ColumnLayout {
+        spacing: 10
+
+        Label {
+            text: qsTr("AI for sentences")
+            color: theme.foreground
+            font.pixelSize: Math.round(theme.fontSize * 1.3)
+            font.weight: Font.DemiBold
+        }
+
+        CheckBox {
+            id: enabledBox
+            objectName: "aiEnabled"
+            Layout.fillWidth: true
+            text: qsTr("Ask an AI when calc does not understand a line")
+            checked: notepad.aiEnabled
+            onToggled: notepad.aiEnabled = checked
+        }
+
+        Label {
+            Layout.fillWidth: true
+            wrapMode: Text.WordWrap
+            color: theme.muted
+            font.pixelSize: Math.round(theme.fontSize * 0.95)
+            text: qsTr("Only when you leave a line calc did not understand, its wording goes to openrouter.ai. "
+                       + "Numbers are replaced by N1, N2 … and stay on this computer; calc calculates the "
+                       + "AI's reading itself. Providers based in China are never used. Model: %1")
+                  .arg(notepad.aiModel)
+        }
+
+        Label {
+            objectName: "aiKeyState"
+            Layout.fillWidth: true
+            color: notepad.aiHasKey ? theme.foreground : theme.error
+            text: notepad.aiHasKey ? qsTr("OpenRouter key: saved in the keyring")
+                                   : qsTr("OpenRouter key: none yet")
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            TextField {
+                id: keyField
+                objectName: "aiKeyField"
+                Layout.fillWidth: true
+                echoMode: TextInput.Password
+                inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
+                placeholderText: notepad.aiHasKey ? qsTr("Paste a new key to replace it") : qsTr("Paste your OpenRouter key")
+                onAccepted: saveButton.clicked()
+            }
+            Button {
+                id: saveButton
+                text: qsTr("Save")
+                enabled: keyField.text.trim().length > 0
+                onClicked: {
+                    keyState.text = notepad.setAiKey(keyField.text) ? "" : qsTr("The keyring did not accept the key.")
+                    keyField.text = ""
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
+                id: keyState
+                Layout.fillWidth: true
+                color: theme.error
+                wrapMode: Text.WordWrap
+            }
+            Button {
+                text: qsTr("Remove key")
+                flat: true
+                visible: notepad.aiHasKey
+                onClicked: notepad.setAiKey("")
+            }
+            Button {
+                text: qsTr("Close")
+                flat: true
+                onClicked: dialog.close()
+            }
+        }
+    }
+}

@@ -9,6 +9,10 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <functional>
+
+#include "aihelper.h"
+
 // The Standard mode: a notepad of calculations. Every line is calculated on
 // its own while it is typed and shows its result beside it; a line
 // "Miete = 850" names its result, and lines further down may use the name
@@ -23,6 +27,16 @@
 //             part is shown pale
 //   question  a word or number means two things; calc asks first
 //   error     not understood, or a calculation error; never a number
+//   asking    not understood by calc; the AI fallback is being asked
+//
+// AI fallback (aihelper.h): a line calc does not understand is sent to a
+// small model at OpenRouter once it is finished (the cursor has left it),
+// with its numbers replaced by placeholders. The model's line is calculated
+// like a typed one; the map then has ai: true and aiLine (the line calc
+// understood, which aiReplacement() puts in place of the typed one). Answers are
+// kept by the masked line in $XDG_STATE_HOME/calc/ai-cache.json, so the same
+// wording is never sent twice. While the cursor is on such a line it stays
+// "not understood" with aiHint: true; nothing goes out while typing.
 //
 // Answers to questions hold for the line ("this time") or for every line
 // ("always"); the latter are kept in calc's settings file
@@ -39,6 +53,9 @@ class Notepad : public QObject {
     Q_PROPERTY(int cursorLine READ cursorLine WRITE setCursorLine NOTIFY cursorLineChanged)
     // The map of the line with the cursor.
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
+    Q_PROPERTY(bool aiEnabled READ aiEnabled WRITE setAiEnabled NOTIFY aiChanged)
+    Q_PROPERTY(bool aiHasKey READ aiHasKey NOTIFY aiChanged)
+    Q_PROPERTY(QString aiModel READ aiModel NOTIFY aiChanged)
 
 public:
     // An empty settingsPath means $XDG_CONFIG_HOME/calc/settings.json.
@@ -90,6 +107,22 @@ public:
     void restoreState(const QJsonObject &state);
     QString settingsPath() const { return m_settingsPath; }
 
+    // The AI fallback; without a client (tests, calc --ai-bench) there is none.
+    void setAi(AiClient *client);
+    bool aiEnabled() const { return m_aiEnabled; }
+    void setAiEnabled(bool enabled);
+    // Looks in the keyring once; true when a key is there.
+    bool aiHasKey();
+    QString aiModel() const { return m_aiModel; }
+    // Stores the OpenRouter key in the keyring (empty: removes it).
+    Q_INVOKABLE bool setAiKey(const QString &key);
+    // The replacement {start, end, text, cursor} that puts the line the AI
+    // found in place of what was typed; empty when the line has none.
+    Q_INVOKABLE QVariantMap aiReplacement(int line) const;
+    // For the tests: where the key comes from and goes to.
+    void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store);
+    QString aiCachePath() const { return m_aiCachePath; }
+
 signals:
     void textChanged();
     void linesChanged();
@@ -99,6 +132,7 @@ signals:
     void stateChanged();
     // Text for the cursor position, from the memory or the history.
     void insertRequested(const QString &text);
+    void aiChanged();
 
 private:
     struct Env {
@@ -107,6 +141,11 @@ private:
         bool valid;
     };
     QVariantMap evaluateLine(int index, const QString &line, const QList<Env> &env);
+    QVariantMap evaluatePlain(int index, const QString &line, const QList<Env> &env);
+    void aiAnswered(const QString &masked, const AiClient::Answer &answer);
+    void aiSendNext();
+    void loadAiCache();
+    void saveAiCache() const;
     void recalculate(int from);
     QMap<QString, QString> choicesFor(const QString &line) const;
     void loadSettings();
@@ -122,4 +161,26 @@ private:
     QMap<QString, QString> m_always;
     // "this time" answers, by the text of the line they were given for.
     QHash<QString, QMap<QString, QString>> m_lineChoices;
+
+    struct AiCached {
+        bool understood = false;
+        QString expression; // with placeholders
+    };
+    struct AiJob {
+        QString key;
+        QString masked;
+        QStringList names;
+    };
+    AiClient *m_ai = nullptr;
+    bool m_aiEnabled = true;
+    QString m_aiModel;
+    bool m_aiKeyChecked = false;
+    bool m_aiHasKey = false;
+    QString m_aiCachePath;
+    QHash<QString, AiCached> m_aiCache;   // masked line (+ names) -> answer
+    QHash<QString, QString> m_aiFailed;   // masked line -> why, this session only
+    QList<AiJob> m_aiQueue;
+    QString m_aiAsking;                   // key of the request under way
+    std::function<QString()> m_keyLoad;
+    std::function<bool(const QString &)> m_keyStore;
 };

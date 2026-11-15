@@ -1,5 +1,6 @@
 <RCC>
     <qresource prefix="/">
+        <file alias="AiSettings.qml">AiSettings.qml</file>
         <file alias="BitPad.qml">BitPad.qml</file>
         <file alias="CalcKey.qml">CalcKey.qml</file>
         <file alias="ConverterPage.qml">ConverterPage.qml</file>

@@ -59,6 +59,13 @@ struct Options {
     bool temperature = true;
 };
 
+// The options a model was measured with (tools/ai-bench/bench.sh): how it
+// thinks and whether it takes a temperature. Unknown models get defaults.
+Options optionsFor(const QString &model);
+
+// The model calc asks unless settings.json names another.
+QString defaultModel();
+
 // The body of one request to OpenRouter's chat completions.
 QByteArray requestBody(const Options &options, const QString &maskedLine, const QStringList &names);
 

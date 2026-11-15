@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include "aikey.h"
 #include "calcengine.h"
 #include "freetext.h"
 #include "qalc.h"
@@ -22,6 +23,25 @@ namespace {
 // two notepads (in the tests) never overwrite each other's names.
 int s_nextSlotBase = 0;
 constexpr int SlotsPerNotepad = 100000;
+
+QString defaultAiCachePath(const QString &settingsPath) {
+    // Beside the settings of a test, else in calc's state directory.
+    if (!settingsPath.isEmpty())
+        return QFileInfo(settingsPath).absolutePath() + QStringLiteral("/ai-cache.json");
+    QString state = qEnvironmentVariable("XDG_STATE_HOME");
+    if (state.isEmpty())
+        state = QDir::homePath() + QStringLiteral("/.local/state");
+    return state + QStringLiteral("/calc/ai-cache.json");
+}
+
+// Lines whose "not understood" the AI may try to mend.
+bool aiCanHelp(const QVariantMap &map) {
+    return map.value("state").toString() == QLatin1String("error")
+           && map.value("message").toString().startsWith(QLatin1String("not understood"));
+}
+
+// The AI cache keeps at most this many answers, the newest.
+constexpr int AiCacheSize = 2000;
 
 QString defaultSettingsPath(const QString &path) {
     if (!path.isEmpty())
@@ -143,9 +163,12 @@ bool isSimpleOperand(const QString &expr) {
 } // namespace
 
 Notepad::Notepad(const QString &settingsPath, QObject *parent)
-    : QObject(parent), m_slotBase(s_nextSlotBase), m_settingsPath(defaultSettingsPath(settingsPath)) {
+    : QObject(parent), m_slotBase(s_nextSlotBase), m_settingsPath(defaultSettingsPath(settingsPath)),
+      m_aiModel(Ai::defaultModel()), m_aiCachePath(defaultAiCachePath(settingsPath)),
+      m_keyLoad(&AiKey::load), m_keyStore(&AiKey::store) {
     s_nextSlotBase += SlotsPerNotepad;
     loadSettings();
+    loadAiCache();
     recalculate(0);
 }
 
@@ -167,8 +190,12 @@ void Notepad::setCursorLine(int line) {
     line = qBound(0, line, qMax(0, int(m_lines.size()) - 1));
     if (line == m_cursorLine)
         return;
+    const int left = m_cursorLine;
     m_cursorLine = line;
     emit cursorLineChanged();
+    // The line just left is finished: now the AI may be asked about it.
+    if (left >= 0 && left < m_lines.size() && m_lines.at(left).toMap().value("aiHint").toBool())
+        recalculate(left);
     emit currentChanged();
 }
 
@@ -197,6 +224,69 @@ QMap<QString, QString> Notepad::choicesFor(const QString &line) const {
 }
 
 QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<Env> &env) {
+    QVariantMap map = evaluatePlain(index, line, env);
+    if (!m_ai || !m_aiEnabled || !aiCanHelp(map))
+        return map;
+
+    const LineParts parts = split(line);
+    const QString prefix = line.left(parts.exprStart);
+    const QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
+    // Only the names of earlier lines that this line uses go out, never
+    // their values.
+    QStringList names;
+    for (const Env &e : env) {
+        const QRegularExpression used(
+            QStringLiteral("(?<![\\p{L}\\p{Nd}_])%1(?![\\p{L}\\p{Nd}_])").arg(QRegularExpression::escape(e.name)),
+            QRegularExpression::UseUnicodePropertiesOption | QRegularExpression::CaseInsensitiveOption);
+        if (e.valid && !names.contains(e.name) && expr.contains(used))
+            names << e.name;
+    }
+    const Ai::Masked masked = Ai::mask(expr.trimmed());
+    const QString key = names.isEmpty() ? masked.text : masked.text + QStringLiteral("\n") + names.join(QLatin1Char(','));
+    const QString plainMessage = map.value("message").toString();
+
+    if (m_aiCache.contains(key)) {
+        const AiCached cached = m_aiCache.value(key);
+        if (!cached.understood) {
+            map["message"] = plainMessage + QStringLiteral(" (AI found no calculation)");
+            return map;
+        }
+        const QString aiLine = Ai::unmask(cached.expression, masked.numbers);
+        if (!aiLine.isEmpty()) {
+            QVariantMap mended = evaluatePlain(index, prefix + aiLine, env);
+            const QString state = mended.value("state").toString();
+            if (state == QLatin1String("ok") || state == QLatin1String("partial")) {
+                mended["ai"] = true;
+                mended["aiLine"] = aiLine;
+                return mended;
+            }
+        }
+        map["message"] = plainMessage + QStringLiteral(" (the AI's reading did not work)");
+        return map;
+    }
+    if (m_aiFailed.contains(key)) {
+        map["message"] = plainMessage + QStringLiteral(" (%1)").arg(m_aiFailed.value(key));
+        return map;
+    }
+    if (index == m_cursorLine) {
+        // Still being typed: nothing goes out yet.
+        map["aiHint"] = true;
+        return map;
+    }
+    if (!aiHasKey()) {
+        map["message"] = plainMessage + QStringLiteral(" (no OpenRouter key for the AI)");
+        return map;
+    }
+    if (m_aiAsking != key && std::none_of(m_aiQueue.cbegin(), m_aiQueue.cend(), [&](const AiJob &j) { return j.key == key; })) {
+        m_aiQueue << AiJob{key, masked.text, names};
+        QMetaObject::invokeMethod(this, &Notepad::aiSendNext, Qt::QueuedConnection);
+    }
+    map["state"] = QStringLiteral("asking");
+    map["message"] = QStringLiteral("asking the AI…");
+    return map;
+}
+
+QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<Env> &env) {
     QVariantMap map{{"state", "empty"}, {"result", QString()}, {"number", QString()}, {"readAs", QString()},
                     {"message", QString()}, {"name", QString()}, {"questions", QVariantList()},
                     {"remembered", QVariantList()}, {"hasUnit", false}};
@@ -426,8 +516,13 @@ void Notepad::loadSettings() {
     QFile file(m_settingsPath);
     if (!file.open(QIODevice::ReadOnly))
         return;
-    const QJsonObject always = QJsonDocument::fromJson(file.readAll())
-                                   .object().value("freetext").toObject().value("always").toObject();
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    const QJsonObject ai = root.value("ai").toObject();
+    if (ai.value("enabled").isBool())
+        m_aiEnabled = ai.value("enabled").toBool();
+    if (!ai.value("model").toString().trimmed().isEmpty())
+        m_aiModel = ai.value("model").toString().trimmed();
+    const QJsonObject always = root.value("freetext").toObject().value("always").toObject();
     for (auto it = always.begin(); it != always.end(); ++it)
         if (!it.value().toString().isEmpty())
             m_always.insert(it.key(), it.value().toString());
@@ -446,6 +541,9 @@ bool Notepad::saveSettings() const {
     freetext.insert("always", always);
     root.insert("version", 1);
     root.insert("freetext", freetext);
+    QJsonObject ai = root.value("ai").toObject();
+    ai.insert("enabled", m_aiEnabled);
+    root.insert("ai", ai);
 
     QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
     QSaveFile file(m_settingsPath);
@@ -460,6 +558,135 @@ bool Notepad::saveSettings() const {
         return false;
     }
     return true;
+}
+
+void Notepad::setAi(AiClient *client) {
+    if (m_ai)
+        m_ai->disconnect(this);
+    m_ai = client;
+    if (m_ai) {
+        m_ai->setOptions(Ai::optionsFor(m_aiModel));
+        connect(m_ai, &AiClient::answered, this, &Notepad::aiAnswered);
+    }
+    recalculate(0);
+}
+
+void Notepad::setAiEnabled(bool enabled) {
+    if (enabled == m_aiEnabled)
+        return;
+    m_aiEnabled = enabled;
+    if (!enabled) {
+        m_aiQueue.clear();
+        if (m_ai)
+            m_ai->cancel();
+        m_aiAsking.clear();
+    }
+    saveSettings();
+    emit aiChanged();
+    recalculate(0);
+}
+
+bool Notepad::aiHasKey() {
+    if (!m_aiKeyChecked) {
+        m_aiKeyChecked = true;
+        const QString key = m_keyLoad ? m_keyLoad() : QString();
+        m_aiHasKey = !key.isEmpty();
+        if (m_ai)
+            m_ai->setKey(key);
+    }
+    return m_aiHasKey;
+}
+
+bool Notepad::setAiKey(const QString &key) {
+    if (!m_keyStore || !m_keyStore(key.trimmed()))
+        return false;
+    m_aiHasKey = !key.trimmed().isEmpty();
+    m_aiKeyChecked = true;
+    if (m_ai)
+        m_ai->setKey(key.trimmed());
+    // A new key may succeed where the old one failed.
+    m_aiFailed.clear();
+    emit aiChanged();
+    recalculate(0);
+    return true;
+}
+
+QVariantMap Notepad::aiReplacement(int line) const {
+    if (line < 0 || line >= m_lines.size() || line >= m_lineTexts.size())
+        return {};
+    const QVariantMap map = m_lines.at(line).toMap();
+    const QString aiLine = map.value("aiLine").toString();
+    if (!map.value("ai").toBool() || aiLine.isEmpty())
+        return {};
+    const LineParts parts = split(m_lineTexts.at(line));
+    const int start = lineStart(line) + parts.exprStart;
+    const int end = lineStart(line) + parts.exprEnd;
+    return QVariantMap{{"start", start}, {"end", end}, {"text", aiLine}, {"cursor", start + int(aiLine.size())}};
+}
+
+void Notepad::setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store) {
+    m_keyLoad = std::move(load);
+    m_keyStore = std::move(store);
+    m_aiKeyChecked = false;
+}
+
+void Notepad::aiSendNext() {
+    if (!m_ai || !m_aiAsking.isEmpty() || m_aiQueue.isEmpty())
+        return;
+    const AiJob job = m_aiQueue.takeFirst();
+    m_aiAsking = job.key;
+    m_ai->ask(job.masked, job.names);
+}
+
+void Notepad::aiAnswered(const QString &, const AiClient::Answer &answer) {
+    const QString key = m_aiAsking;
+    m_aiAsking.clear();
+    if (key.isEmpty())
+        return;
+    if (answer.status == AiClient::Ok || answer.status == AiClient::NotUnderstood) {
+        m_aiCache.insert(key, AiCached{answer.status == AiClient::Ok, answer.expression});
+        saveAiCache();
+    } else {
+        m_aiFailed.insert(key, AiClient::describe(answer.status));
+        if (answer.status == AiClient::NoKey || answer.status == AiClient::BadKey) {
+            m_aiHasKey = answer.status != AiClient::NoKey && m_aiHasKey;
+            emit aiChanged();
+        }
+    }
+    recalculate(0);
+    aiSendNext();
+}
+
+void Notepad::loadAiCache() {
+    QFile file(m_aiCachePath);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    // Answers of another model are not this model's.
+    if (root.value("model").toString() != m_aiModel)
+        return;
+    const QJsonObject entries = root.value("entries").toObject();
+    for (auto it = entries.begin(); it != entries.end(); ++it) {
+        const QJsonObject e = it.value().toObject();
+        if (e.value("understood").isBool())
+            m_aiCache.insert(it.key(), AiCached{e.value("understood").toBool(), e.value("expression").toString()});
+    }
+}
+
+void Notepad::saveAiCache() const {
+    QJsonObject entries;
+    // QHash has no order; the newest are not known, so a full cache is
+    // simply cut. It only costs a second request for the dropped lines.
+    int n = 0;
+    for (auto it = m_aiCache.cbegin(); it != m_aiCache.cend() && n < AiCacheSize; ++it, ++n)
+        entries.insert(it.key(), QJsonObject{{"understood", it.value().understood}, {"expression", it.value().expression}});
+    QDir().mkpath(QFileInfo(m_aiCachePath).absolutePath());
+    QSaveFile file(m_aiCachePath);
+    if (!file.open(QIODevice::WriteOnly))
+        return;
+    file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    file.write(QJsonDocument(QJsonObject{{"version", 1}, {"model", m_aiModel}, {"entries", entries}}).toJson(QJsonDocument::Indented));
+    file.commit();
 }
 
 QJsonObject Notepad::saveState() const {

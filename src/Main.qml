@@ -367,6 +367,8 @@ ApplicationWindow {
                 const names = converter.categories
                 for (let i = 0; i < names.length; ++i)
                     items.push({mode: "converter", category: i, t: names[i]})
+                items.push({header: qsTr("Settings")})
+                items.push({mode: "ai", t: qsTr("AI for sentences")})
                 return items
             }
 
@@ -405,7 +407,14 @@ ApplicationWindow {
                     textAlignment: Text.AlignLeft
                     leftPadding: 16
                     Accessible.name: text
-                    onClicked: win.setMode(navItem.modelData.mode, navItem.modelData.category)
+                    onClicked: {
+                        if (navItem.modelData.mode === "ai") {
+                            navigation.close()
+                            aiSettings.open()
+                        } else {
+                            win.setMode(navItem.modelData.mode, navItem.modelData.category)
+                        }
+                    }
 
                     Rectangle {
                         // The accent bar marks the current mode.
@@ -459,6 +468,11 @@ ApplicationWindow {
                 onRecalled: sheet.close()
             }
         }
+    }
+
+    AiSettings {
+        id: aiSettings
+        onClosed: win.restoreKeyFocus()
     }
 
     HelpOverlay {

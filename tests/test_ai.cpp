@@ -9,6 +9,7 @@
 #include <QTcpSocket>
 
 #include "aihelper.h"
+#include "notepad.h"
 #include "testregistry.h"
 
 namespace {
@@ -272,4 +273,159 @@ private slots:
 };
 
 CALC_TEST(AiTests)
+
+// The AI fallback in the notepad, against a stand-in for OpenRouter.
+class AiNotepadTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    struct Setup {
+        FakeServer server;
+        AiClient client;
+        Notepad pad;
+        Setup(const QString &dir, int status, const QByteArray &body, const QString &key = "k")
+            : server(status, body), client(server.url()), pad(dir + "/settings.json") {
+            pad.setKeyStore([key] { return key; }, [](const QString &) { return true; });
+            pad.setAi(&client);
+        }
+        QVariantMap line(int i) const { return pad.lines().value(i).toMap(); }
+        QString sent() const { return server.body()["messages"].toArray()[1].toObject()["content"].toString(); }
+    };
+
+    static QByteArray says(const QString &expression) {
+        return completion(QStringLiteral(R"({"understood": true, "expression": "%1"})").arg(expression));
+    }
+
+private slots:
+    void init() { QFile::remove(m_dir.filePath("ai-cache.json")); }
+
+    void nothingGoesOutWhileTyping() {
+        Setup s(m_dir.path(), 200, says("N2 * N1%"));
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240");
+        s.pad.setCursorLine(0);
+        QTest::qWait(300);
+        QCOMPARE(s.server.requests, 0);
+        QCOMPARE(s.line(0)["state"].toString(), QString("error"));
+        QVERIFY(s.line(0)["aiHint"].toBool());
+    }
+
+    void leavingTheLineAsksAndCalcCalculates() {
+        Setup s(m_dir.path(), 200, says("N2 * N1%"));
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        s.pad.setCursorLine(1);
+        QCOMPARE(s.line(0)["state"].toString(), QString("asking"));
+        QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+        QCOMPARE(s.line(0)["result"].toString(), QString("45.6"));
+        QVERIFY(s.line(0)["ai"].toBool());
+        QCOMPARE(s.line(0)["aiLine"].toString(), QString("240 * 19%"));
+        QCOMPARE(s.server.requests, 1);
+        // Only the wording went out, no digit of the line.
+        QCOMPARE(s.sent(), QString("N1 Prozent Mehrwertsteuer auf N2"));
+        QVERIFY(!s.server.body().toVariantMap().isEmpty());
+        // The replacement puts calc's own line in place of the sentence.
+        const QVariantMap r = s.pad.aiReplacement(0);
+        QCOMPARE(r["start"].toInt(), 0);
+        QCOMPARE(r["end"].toInt(), 33);
+        QCOMPARE(r["text"].toString(), QString("240 * 19%"));
+    }
+
+    void theSameWordingIsAskedOnlyOnce() {
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n7 Prozent Mehrwertsteuer auf 300\n");
+            s.pad.setCursorLine(2);
+            QCOMPARE(s.line(1)["state"].toString(), QString("ok")); // from the cache at once
+            QCOMPARE(s.line(1)["result"].toString(), QString("21"));
+            QCOMPARE(s.server.requests, 1);
+        }
+        // After a restart the answer is still known.
+        Setup again(m_dir.path(), 200, says("N1"));
+        again.pad.setText("5 Prozent Mehrwertsteuer auf 100\n");
+        again.pad.setCursorLine(1);
+        QCOMPARE(again.line(0)["result"].toString(), QString("5"));
+        QTest::qWait(200);
+        QCOMPARE(again.server.requests, 0);
+    }
+
+    void namesGoOutButNotTheirValues() {
+        Setup s(m_dir.path(), 200, says("Miete * 6"));
+        s.pad.setText("Miete = 850\nMiete für ein halbes Jahr\n");
+        s.pad.setCursorLine(2);
+        QTRY_COMPARE(s.line(1)["state"].toString(), QString("ok"));
+        QCOMPARE(s.line(1)["result"].toString(), QString("5,100"));
+        QCOMPARE(s.sent(), QString("Miete für ein halbes Jahr\n(names: Miete)"));
+        QVERIFY(!QJsonDocument(s.server.body()).toJson().contains("850"));
+    }
+
+    void badAnswersNeverGiveANumber_data() {
+        QTest::addColumn<QByteArray>("body");
+        QTest::addColumn<QString>("message");
+        QTest::newRow("lost number") << says("N1 * 19%") << "did not work";
+        QTest::newRow("invented placeholder") << says("N1 * N3") << "did not work";
+        QTest::newRow("unknown word") << says("N2 hallo N1") << "did not work";
+        QTest::newRow("not json") << completion("45.6") << "AI error";
+        QTest::newRow("no calculation") << completion(R"({"understood": false, "expression": ""})") << "no calculation";
+    }
+
+    void badAnswersNeverGiveANumber() {
+        QFETCH(QByteArray, body);
+        QFETCH(QString, message);
+        Setup s(m_dir.path(), 200, body);
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        s.pad.setCursorLine(1);
+        QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+        QVERIFY(s.line(0)["result"].toString().isEmpty());
+        QVERIFY2(s.line(0)["message"].toString().contains(message), qPrintable(s.line(0)["message"].toString()));
+    }
+
+    void failuresSayWhy() {
+        {
+            Setup s(m_dir.path(), 200, says("N1"), QString());
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QVERIFY(s.line(0)["message"].toString().contains("no OpenRouter key"));
+            QTest::qWait(200);
+            QCOMPARE(s.server.requests, 0);
+        }
+        {
+            Setup s(m_dir.path(), 402, R"({"error": {"message": "limit"}})");
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_VERIFY(s.line(0)["message"].toString().contains("limit reached"));
+            QCOMPARE(s.line(0)["state"].toString(), QString("error"));
+        }
+        {
+            QTcpServer closed;
+            closed.listen(QHostAddress::LocalHost);
+            const quint16 port = closed.serverPort();
+            closed.close();
+            AiClient client(QUrl(QStringLiteral("http://127.0.0.1:%1/x").arg(port)));
+            Notepad pad(m_dir.filePath("settings.json"));
+            pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+            pad.setAi(&client);
+            pad.setText("19 Prozent Mehrwertsteuer auf 240\n5 + 3\n");
+            pad.setCursorLine(1);
+            QTRY_VERIFY(pad.lines().value(0).toMap()["message"].toString().contains("offline"));
+            // The rest of the pad calculates as always.
+            QCOMPARE(pad.lines().value(1).toMap()["result"].toString(), QString("8"));
+        }
+    }
+
+    void switchedOffNothingGoesOut() {
+        Setup s(m_dir.path(), 200, says("N2 * N1%"));
+        s.pad.setAiEnabled(false);
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        s.pad.setCursorLine(1);
+        QTest::qWait(300);
+        QCOMPARE(s.server.requests, 0);
+        QCOMPARE(s.line(0)["state"].toString(), QString("error"));
+        s.pad.setAiEnabled(true); // settings.json is shared by the tests
+    }
+};
+
+CALC_TEST(AiNotepadTests)
 #include "test_ai.moc"

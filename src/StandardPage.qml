@@ -182,11 +182,13 @@ Item {
                                          : value + "<font color=\"" + theme.muted + "\"> · " + ratesShort + "</font>"
                                 }
                                 return lineState === "question" ? "?"
+                                     : lineState === "asking" ? "…"
                                      : lineState === "error" ? (current ? "" : "⚠")
                                      : ""
                             }
                             color: lineState === "error" ? theme.error
-                                   : lineState === "question" ? theme.accent : theme.foreground
+                                   : lineState === "question" || lineState === "asking" ? theme.accent
+                                   : theme.foreground
                             opacity: lineState === "partial" ? 0.45 : 1
                             font.family: theme.fontFamily
                             font.pixelSize: editor.font.pixelSize
@@ -236,20 +238,48 @@ Item {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.leftMargin: 8
-                anchors.rightMargin: 8
+                anchors.rightMargin: infoBar.line.ai === true ? Math.round(theme.fontSize * 5) : 8
                 text: {
                     const l = infoBar.line
                     if (l.state === "error")
-                        return l.message
+                        return l.aiHint ? qsTr("%1 · leave the line to ask the AI").arg(l.message) : l.message
+                    if (l.state === "asking")
+                        return qsTr("asking the AI…")
                     if ((l.state === "ok" || l.state === "partial") && l.readAs)
-                        return qsTr("read as: %1").arg(l.readAs) + (l.rates ? " · " + l.rates : "")
+                        return (l.ai ? qsTr("AI read as: %1") : qsTr("read as: %1")).arg(l.readAs)
+                               + (l.rates ? " · " + l.rates : "")
                     return ""
                 }
-                color: infoBar.line.state === "error" ? theme.error : theme.muted
+                color: infoBar.line.state === "error" ? theme.error
+                       : infoBar.line.ai || infoBar.line.state === "asking" ? theme.accent : theme.muted
+                font.weight: infoBar.line.ai ? Font.DemiBold : Font.Normal
                 font.pixelSize: Math.round(theme.fontSize * 1.0)
                 // In the middle, so the date of the rates at the end stays whole.
                 elide: Text.ElideMiddle
                 Accessible.name: text
+            }
+
+            // A line the AI read: one click puts calc's own line in its place.
+            CalcKey {
+                objectName: "useAiLine"
+                visible: !infoBar.question && infoBar.line.ai === true
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.rightMargin: 4
+                command: "useAiLine"
+                kind: "flat"
+                text: "AI ✓"
+                textScale: 0.85
+                width: implicitContentWidth + 16
+                height: Math.round(theme.fontSize * 1.8)
+                Accessible.name: qsTr("Replace the line with the AI's reading")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                onClicked: {
+                    const r = notepad.aiReplacement(notepad.cursorLine)
+                    if (r.start !== undefined)
+                        page.replaceText(r.start, r.end, r.text, r.cursor)
+                }
             }
 
             // A remembered answer that decided this line, and a way to take it back.

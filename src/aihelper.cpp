@@ -187,6 +187,26 @@ Parsed parseReply(const QByteArray &body) {
     return p;
 }
 
+Options optionsFor(const QString &model) {
+    Options o;
+    o.model = model;
+    o.providers = allowedProviders();
+    static const QStringList off{"google/gemma-4-26b-a4b-it", "qwen/qwen3.5-9b", "google/gemini-2.5-flash-lite",
+                                 "openai/gpt-6-luna", "anthropic/claude-haiku-5.5"};
+    static const QStringList noTemperature{"openai/gpt-6-luna", "anthropic/claude-haiku-5.5"};
+    if (off.contains(model))
+        o.reasoning = Options::Off;
+    else if (model == QLatin1String("openai/gpt-oss-20b"))
+        o.reasoning = Options::Low;
+    o.temperature = !noTemperature.contains(model);
+    return o;
+}
+
+QString defaultModel() {
+    // Set from the measurement of 15.11.2026 (BEFUND-KI-MESSUNG.md).
+    return QStringLiteral("google/gemini-2.5-flash-lite");
+}
+
 QStringList allowedProviders() {
     return {QStringLiteral("mistral"),   QStringLiteral("google-vertex"),  QStringLiteral("google-ai-studio"),
             QStringLiteral("openai"),    QStringLiteral("azure"),          QStringLiteral("amazon-bedrock"),

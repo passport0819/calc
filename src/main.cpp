@@ -11,6 +11,7 @@
 #include <QUrl>
 
 #include "aibench.h"
+#include "aihelper.h"
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
@@ -46,7 +47,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("calc");
-    app.setApplicationVersion("0.5.1");
+    app.setApplicationVersion("0.6.0");
 
     // Matches the window to calc.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
@@ -84,6 +85,9 @@ int main(int argc, char *argv[]) {
     }
 
     session.attachNotepad(&notepad);
+    // Lines calc does not understand go (masked) to a model at OpenRouter.
+    AiClient ai;
+    notepad.setAi(&ai);
     rates.start();
 
     QQmlApplicationEngine engine;
