@@ -17,6 +17,7 @@ CALC="$ROOT/build/calc"
 if [ "${1:-}" = "--smoke" ]; then RUNS=1; LIMIT="--limit 4"; FILE="$OUT/smoke.jsonl"; shift
 else RUNS=2; LIMIT=""; FILE="$OUT/results.jsonl"; fi
 ONLY="$*"
+PIDS=""
 : > "$FILE"
 
 # model id, how much it may think (default, low, off), and "notemp" when it takes no temperature
@@ -36,6 +37,7 @@ while read -r MODEL REASONING TEMPERATURE; do
     ( "$CALC" --ai-bench "$LIST" --model "$MODEL" --runs "$RUNS" $LIMIT --reasoning "$REASONING" \
           ${TEMPERATURE:+--no-temperature} --out "$OUT/part-$SLUG.jsonl" > "$OUT/part-$SLUG.log" 2>&1 \
       && echo "=== $MODEL done" ) || echo "!!! $MODEL failed, see $OUT/part-$SLUG.log" &
+    PIDS="$PIDS $!"
 done <<MODELS
 google/gemma-4-26b-a4b-it off
 mistralai/ministral-8b-2512 default
@@ -48,9 +50,10 @@ anthropic/claude-haiku-5.5 off notemp
 MODELS
 
 # Progress every 30 s until all are done.
-while [ -n "$(jobs -p)" ]; do
+running() { for P in $PIDS; do kill -0 "$P" 2>/dev/null && return 0; done; return 1; }
+while running; do
     sleep 30
-    [ -n "$(jobs -p)" ] && echo "... $(cat "$OUT"/part-*.jsonl | wc -l) answers so far"
+    running && echo "... $(cat "$OUT"/part-*.jsonl | wc -l) answers so far"
 done
 wait
 cat "$OUT"/part-*.jsonl > "$FILE"
