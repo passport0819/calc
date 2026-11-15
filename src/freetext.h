@@ -63,4 +63,10 @@ public:
     // The English names FreeText can produce for units, functions and
     // constants, for the check that libqalculate knows every one of them.
     static QStringList englishNames();
+
+    // Where the numbers are in a line, as FreeText reads them: each is
+    // {start, length} of a number as typed ("12,50", "1e5"). The AI
+    // fallback replaces exactly these with placeholders before anything
+    // leaves the computer.
+    static QList<QPair<int, int>> numberSpans(const QString &input);
 };

@@ -1,0 +1,308 @@
+#include "aihelper.h"
+
+#include "freetext.h"
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QSet>
+
+namespace Ai {
+
+namespace {
+
+// A placeholder as the model writes it back: "N12", not inside a word
+// ("N1kg" still counts, "AN1" does not).
+const QRegularExpression &placeholderPattern() {
+    static const QRegularExpression re(QStringLiteral("(?<![\\p{L}\\p{Nd}_])N(\\d+)(?!\\d)"),
+                                       QRegularExpression::UseUnicodePropertiesOption);
+    return re;
+}
+
+} // namespace
+
+Masked mask(const QString &line) {
+    Masked m;
+    m.text = line;
+    const QList<QPair<int, int>> spans = FreeText::numberSpans(line);
+    // From the back, so earlier positions stay valid; numbered from the front.
+    for (int i = int(spans.size()) - 1; i >= 0; --i)
+        m.text.replace(spans.at(i).first, spans.at(i).second, QStringLiteral("N%1").arg(i + 1));
+    for (const auto &span : spans)
+        m.numbers << line.mid(span.first, span.second);
+    return m;
+}
+
+QString unmask(const QString &expression, const QStringList &numbers, QString *error) {
+    QSet<int> used;
+    QString out;
+    int last = 0;
+    QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(expression);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        bool ok = false;
+        const int n = m.captured(1).toInt(&ok);
+        if (!ok || n < 1 || n > numbers.size()) {
+            if (error)
+                *error = QStringLiteral("unknown placeholder %1").arg(m.captured());
+            return {};
+        }
+        used.insert(n);
+        out += expression.mid(last, m.capturedStart() - last);
+        // In parentheses only when needed later is not knowable here; a
+        // typed number is one token, so it stands as it was typed.
+        out += numbers.at(n - 1);
+        last = m.capturedEnd();
+    }
+    out += expression.mid(last);
+    for (int n = 1; n <= numbers.size(); ++n) {
+        if (!used.contains(n)) {
+            if (error)
+                *error = QStringLiteral("placeholder N%1 not used").arg(n);
+            return {};
+        }
+    }
+    if (error)
+        error->clear();
+    return out.trimmed();
+}
+
+QString systemPrompt() {
+    return QString::fromUtf8(R"PROMPT(You turn one line typed into a calculator notepad (German or English) into one expression the calculator computes. You never calculate anything yourself.
+
+The numbers of the line are replaced by placeholders N1, N2, ... Use every placeholder at least once, unchanged. Never write the value of a placeholder. You may add only constants the wording implies, such as 100, 12 for a dozen, 2 for half, 60 minutes per hour, 1000 g per kg.
+
+Expression syntax:
+- Numbers with "." as decimal point, no thousands separators.
+- Operators + - * / ^ and parentheses. Percent is postfix: "N1%" is N1/100. Add VAT: "N1 * (1 + N2%)". Remove VAT from a gross price: "N1 / (1 + N2%)". A discount: "N1 * (1 - N2%)".
+- "How many percent" asks for the number of percent: (part / whole) * 100, or (new - old) / old * 100 for a change.
+- Currencies as ISO codes in capitals: EUR USD GBP CHF JPY CNY BTC PLN SEK NOK DKK CZK AUD CAD INR ... "€" is EUR, "$" is USD.
+- Units: m km cm mm mi ft in yd g kg mg t lb oz s min h d week month year L mL gal m^2 km^2 ha km/h knot W kW (kW*h) J kcal °C °F K B kB MB GB TB bit.
+- Conversion at the end: "<expression> to <unit or currency>", for example "N1 kg to lb", "N1 EUR to USD", "N1 min to h".
+- Functions: sqrt(x) cbrt(x) round(x) abs(x) ln(x) log10(x) sin(x deg) cos(x deg) tan(x deg). Constants: pi, e.
+- Names of earlier lines (listed with the line) stand for their values and may be used as they are.
+- Not available: dates, weekdays, today, clock times, facts you would have to know or look up, statistics functions (write an average as a sum divided by the count), variables.
+
+Answer only with JSON: {"understood": true, "expression": "..."}. When the line is not a calculation, or needs something that is not available, answer {"understood": false, "expression": ""}.
+
+Examples:
+"N1 Prozent Mehrwertsteuer auf N2 Euro" -> {"understood": true, "expression": "N2 EUR * N1%"}
+"Fernseher N1 € brutto, was ist der Preis ohne N2% Steuer" -> {"understood": true, "expression": "N1 EUR / (1 + N2%)"}
+"wie viel sind N1 Euro in Dollar" -> {"understood": true, "expression": "N1 EUR to USD"}
+"how many minutes are N1 hours" -> {"understood": true, "expression": "N1 h to min"}
+"Schnitt von N1, N2 und N3" -> {"understood": true, "expression": "(N1 + N2 + N3) / 3"}
+"N1 € angelegt, N2 % Zinseszins, N3 Jahre" -> {"understood": true, "expression": "N1 EUR * (1 + N2%)^N3"}
+"Miete für ein halbes Jahr" (names: Miete) -> {"understood": true, "expression": "Miete * 6"}
+"Einkaufsliste für Samstag" -> {"understood": false, "expression": ""}
+"wie viele Tage bis Ostern" -> {"understood": false, "expression": ""})PROMPT");
+}
+
+QString userMessage(const QString &maskedLine, const QStringList &names) {
+    QString message = maskedLine;
+    if (!names.isEmpty())
+        message += QStringLiteral("\n(names: %1)").arg(names.join(QStringLiteral(", ")));
+    return message;
+}
+
+QByteArray requestBody(const Options &options, const QString &maskedLine, const QStringList &names) {
+    const QJsonObject schema{
+        {"type", "object"},
+        {"properties", QJsonObject{{"understood", QJsonObject{{"type", "boolean"}}},
+                                   {"expression", QJsonObject{{"type", "string"}}}}},
+        {"required", QJsonArray{"understood", "expression"}},
+        {"additionalProperties", false},
+    };
+    QJsonObject body{
+        {"model", options.model},
+        {"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", systemPrompt()}},
+                                QJsonObject{{"role", "user"}, {"content", userMessage(maskedLine, names)}}}},
+        {"temperature", 0},
+        {"max_tokens", options.reasoning ? 1200 : 200},
+        {"response_format",
+         QJsonObject{{"type", "json_schema"},
+                     {"json_schema", QJsonObject{{"name", "calc_line"}, {"strict", true}, {"schema", schema}}}}},
+        // Only the allowed providers, no fallback to others, and only those
+        // that honour every parameter (the JSON form above).
+        {"provider", QJsonObject{{"only", QJsonArray::fromStringList(options.providers)},
+                                 {"allow_fallbacks", false},
+                                 {"require_parameters", true}}},
+        {"usage", QJsonObject{{"include", true}}},
+    };
+    if (options.reasoning)
+        body["reasoning"] = QJsonObject{{"effort", "low"}, {"exclude", true}};
+    return QJsonDocument(body).toJson(QJsonDocument::Compact);
+}
+
+Parsed parseReply(const QByteArray &body) {
+    Parsed p;
+    QJsonParseError error;
+    const QJsonDocument doc = QJsonDocument::fromJson(body, &error);
+    if (!doc.isObject()) {
+        p.error = QStringLiteral("answer is not JSON");
+        return p;
+    }
+    const QJsonObject root = doc.object();
+    p.provider = root.value("provider").toString();
+    const QJsonValue cost = root.value("usage").toObject().value("cost");
+    if (cost.isDouble())
+        p.cost = cost.toDouble();
+    const QJsonArray choices = root.value("choices").toArray();
+    if (choices.isEmpty()) {
+        p.error = root.contains("error") ? root.value("error").toObject().value("message").toString()
+                                         : QStringLiteral("no choices in answer");
+        if (p.error.isEmpty())
+            p.error = QStringLiteral("error without message");
+        return p;
+    }
+    QString content = choices.first().toObject().value("message").toObject().value("content").toString().trimmed();
+    // Some models wrap the JSON in a code fence despite the schema.
+    static const QRegularExpression fence(QStringLiteral("^```(?:json)?\\s*([\\s\\S]*?)\\s*```$"));
+    const QRegularExpressionMatch f = fence.match(content);
+    if (f.hasMatch())
+        content = f.captured(1);
+    const QJsonDocument inner = QJsonDocument::fromJson(content.toUtf8(), &error);
+    const QJsonObject o = inner.object();
+    if (!inner.isObject() || !o.value("understood").isBool() || !o.value("expression").isString()) {
+        p.error = QStringLiteral("answer not in the agreed form");
+        return p;
+    }
+    p.ok = true;
+    p.understood = o.value("understood").toBool();
+    p.expression = o.value("expression").toString().trimmed();
+    if (p.understood && p.expression.isEmpty())
+        p.understood = false;
+    // A calculator line is short; anything long is not one.
+    if (p.expression.size() > 200 || p.expression.contains(QLatin1Char('\n'))) {
+        p.ok = false;
+        p.understood = false;
+        p.error = QStringLiteral("answer too long");
+    }
+    return p;
+}
+
+QStringList allowedProviders() {
+    return {QStringLiteral("mistral"),   QStringLiteral("google-vertex"),  QStringLiteral("google-ai-studio"),
+            QStringLiteral("openai"),    QStringLiteral("azure"),          QStringLiteral("amazon-bedrock"),
+            QStringLiteral("anthropic"), QStringLiteral("deepinfra"),      QStringLiteral("groq"),
+            QStringLiteral("together"),  QStringLiteral("coreweave")};
+}
+
+} // namespace Ai
+
+AiClient::AiClient(const QUrl &endpoint, QObject *parent)
+    : QObject(parent),
+      m_endpoint(endpoint.isEmpty() ? QUrl(QStringLiteral("https://openrouter.ai/api/v1/chat/completions"))
+                                    : endpoint) {
+    m_options.providers = Ai::allowedProviders();
+    m_timer.setSingleShot(true);
+    connect(&m_timer, &QTimer::timeout, this, [this] {
+        if (m_reply) {
+            m_timedOut = true;
+            m_reply->abort();
+        }
+    });
+}
+
+void AiClient::cancel() {
+    m_timer.stop();
+    if (m_reply) {
+        QNetworkReply *reply = m_reply;
+        m_reply = nullptr;
+        reply->disconnect(this);
+        reply->abort();
+        reply->deleteLater();
+    }
+}
+
+void AiClient::ask(const QString &maskedLine, const QStringList &names) {
+    cancel();
+    m_asked = maskedLine;
+    m_timedOut = false;
+    if (m_key.isEmpty()) {
+        Answer a;
+        a.status = NoKey;
+        a.detail = describe(NoKey);
+        // Queued, so the caller sees the same order as with a real request.
+        QMetaObject::invokeMethod(this, [this, maskedLine, a] { emit answered(maskedLine, a); },
+                                  Qt::QueuedConnection);
+        return;
+    }
+    if (!m_network) {
+        m_network = new QNetworkAccessManager(this);
+        // No cookies, ever.
+        m_network->setCookieJar(nullptr);
+    }
+    QNetworkRequest request(m_endpoint);
+    request.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    request.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("calc"));
+    request.setRawHeader("Accept-Language", "en");
+    request.setRawHeader("Authorization", "Bearer " + m_key.toUtf8());
+    request.setRawHeader("X-Title", "calc");
+    request.setAttribute(QNetworkRequest::CookieSaveControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::CookieLoadControlAttribute, QNetworkRequest::Manual);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    m_clock.start();
+    m_reply = m_network->post(request, Ai::requestBody(m_options, maskedLine, names));
+    QNetworkReply *reply = m_reply;
+    connect(reply, &QNetworkReply::finished, this, [this, reply] { finish(reply); });
+    m_timer.start(m_timeoutMs);
+}
+
+void AiClient::finish(QNetworkReply *reply) {
+    if (reply != m_reply)
+        return;
+    m_timer.stop();
+    m_reply = nullptr;
+    reply->deleteLater();
+
+    Answer a;
+    a.milliseconds = m_clock.elapsed();
+    const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    const QByteArray body = reply->readAll();
+    if (m_timedOut) {
+        a.status = Timeout;
+    } else if (http == 401 || http == 403) {
+        a.status = BadKey;
+    } else if (http == 402) {
+        a.status = Limit;
+    } else if (http == 0) {
+        a.status = Offline;
+    } else if (http != 200) {
+        a.status = Failed;
+        a.detail = QStringLiteral("AI error %1").arg(http);
+    } else {
+        const Ai::Parsed p = Ai::parseReply(body);
+        a.provider = p.provider;
+        a.cost = p.cost;
+        if (!p.ok) {
+            a.status = Failed;
+            a.detail = p.error;
+        } else if (!p.understood) {
+            a.status = NotUnderstood;
+        } else {
+            a.status = Ok;
+            a.expression = p.expression;
+        }
+    }
+    if (a.detail.isEmpty())
+        a.detail = describe(a.status);
+    emit answered(m_asked, a);
+}
+
+QString AiClient::describe(Status status) {
+    switch (status) {
+    case Ok: return {};
+    case NotUnderstood: return QStringLiteral("AI found no calculation");
+    case NoKey: return QStringLiteral("no OpenRouter key");
+    case Offline: return QStringLiteral("offline");
+    case Limit: return QStringLiteral("OpenRouter limit reached");
+    case BadKey: return QStringLiteral("OpenRouter key not accepted");
+    case Timeout: return QStringLiteral("AI took too long");
+    case Failed: return QStringLiteral("AI error");
+    }
+    return {};
+}

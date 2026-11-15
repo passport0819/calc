@@ -493,6 +493,17 @@ QStringList FreeText::englishNames() {
     return list;
 }
 
+QList<QPair<int, int>> FreeText::numberSpans(const QString &input) {
+    QList<QPair<int, int>> spans;
+    int position = 0;
+    for (const Token &t : tokenize(input)) {
+        if (t.kind == Kind::Number)
+            spans << qMakePair(position, int(t.text.size()));
+        position += t.text.size();
+    }
+    return spans;
+}
+
 FreeText::Translation FreeText::translate(const QString &input, const QMap<QString, QString> &choices) {
     Translation out;
     QList<Token> tokens = tokenize(input);

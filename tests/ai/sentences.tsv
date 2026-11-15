@@ -1,0 +1,174 @@
+# category	lang	sentence	expected (Calc input syntax; empty = must be "not understood")
+percent-money	de	Ein Artikel kostet netto 49,90 €, dazu kommen 19% MwSt, was kostet er brutto?	49.9 * (1 + 19%)
+percent-money	de	Laptop kostet 1199 € inkl. MwSt, wie viel ist das netto bei 19%?	1199 / (1 + 19%)
+percent-money	de	Wie viel MwSt stecken in 238 € brutto (19%)?	238 - 238 / (1 + 19%)
+percent-money	de	Rabatt 20% auf 89,99 €, was zahle ich?	89.99 * (1 - 20%)
+percent-money	de	Jacke von 129 € auf 99 € reduziert, wie viel Prozent Rabatt ist das?	(129 - 99) / 129 * 100
+percent-money	de	Rechnung 47,50 €, 10% Trinkgeld, was zahle ich insgesamt?	47.5 * (1 + 10%)
+percent-money	de	Wir sind zu viert, Rechnung 138,40 €, wie viel zahlt jeder?	138.4 / 4
+percent-money	de	Zu dritt essen gewesen, 86,70 € plus 15% Trinkgeld, was zahlt jeder?	86.7 * (1 + 15%) / 3
+percent-money	de	Miete ist von 780 € auf 825 € gestiegen, um wie viel Prozent?	(825 - 780) / 780 * 100
+percent-money	de	Sprit war letzte Woche 1,79 € pro Liter, jetzt 1,89 €, wie viel Prozent teurer?	(1.89 - 1.79) / 1.79 * 100
+percent-money	de	500 g Käse kosten 4,25 €, was kostet das Kilo?	4.25 / 500 * 1000
+percent-money	de	6 Eier für 2,10 €, was kostet ein Ei?	2.1 / 6
+percent-money	de	Ein Dutzend Brötchen kostet 4,20 €, wie viel macht das pro Stück?	4.2 / 12
+percent-money	de	Preis wird um 7% erhöht, vorher 36 €	36 * (1 + 7%)
+percent-money	de	Aufschlag von 35% auf den Einkaufspreis 18,40 €, was ist der Verkaufspreis?	18.4 * (1 + 35%)
+percent-money	de	Strom ging von 0,32 auf 0,29 € pro kWh runter, wie viel Prozent günstiger?	(0.32 - 0.29) / 0.32 * 100
+percent-money	de	Wie viel sind 7% MwSt von 12,50 €?	12.5 * 7%
+percent-money	de	Brutto 59,99 €, ermäßigter Satz 7%, wie hoch ist der Nettopreis?	59.99 / (1 + 7%)
+percent-money	de	Skonto 2% auf eine Rechnung über 3400 €, was überweise ich?	3400 * (1 - 2%)
+percent-money	de	Erst 10% Rabatt und dann nochmal 5% extra auf 240 €	240 * (1 - 10%) * (1 - 5%)
+percent-money	de	Zinsen 3,5% auf 12000 € für ein Jahr, wie viel sind das?	12000 * 3.5%
+percent-money	de	Netto 850 € plus 19 Prozent Umsatzsteuer, ca. wie viel brutto?	850 * (1 + 19%)
+percent-money	de	Wie viel Prozent von 80 € sind 12 €?	12 / 80 * 100
+percent-money	de	245,80 € durch 5 Leute teilen, plus 12% Trinkgeld obendrauf	245.8 * (1 + 12%) / 5
+percent-money	de	Handyvertrag 29,99 € im Monat, was macht das in 2 Jahren?	29.99 * 2 * 12
+percent-money	en	what's a 15% tip on $64.20	64.2 * 15%
+percent-money	en	bill is $120 split 5 ways with 18% tip, what does each person pay	120 * (1 + 18%) / 5
+percent-money	en	price before 20% VAT if the total is 96 EUR	96 / (1 + 20%)
+percent-money	en	30% off an $85 jacket, what do I pay	85 * (1 - 30%)
+percent-money	en	how much is 21% sales tax on 49.99 USD	49.99 * 21%
+percent-money	en	price went up from 12.50 to 15, how many percent is that	(15 - 12.5) / 12.5 * 100
+percent-money	en	rent dropped from 1400 to 1290, what's the percent decrease	(1400 - 1290) / 1400 * 100
+percent-money	en	2.5 kg of apples cost 6.75 EUR, price per kg?	6.75 / 2.5
+percent-money	en	markup of 40% on a 55 USD cost, selling price?	55 * (1 + 40%)
+percent-money	en	gross price incl. 7% VAT is 321 EUR, what's the net?	321 / (1 + 7%)
+percent-money	en	how much VAT is included in 119 EUR at 19%	119 - 119 / (1 + 19%)
+percent-money	en	my share is half of an 89.90 EUR bill, plus 10% tip on my share	89.9 / 2 * (1 + 10%)
+percent-money	en	dinner for 4 came to 212.40 EUR, what does each person owe	212.4 / 4
+percent-money	en	what percent is 45 of 360 EUR	45 / 360 * 100
+percent-money	en	12 bottles at 1.15 EUR net each, total with 19% VAT	12 * 1.15 * (1 + 19%)
+percent-money	en	two price hikes in a row, 5% then 8%, on a 200 USD plan	200 * (1 + 5%) * (1 + 8%)
+percent-money	en	salary 3200 EUR raised by 4.5%, new salary?	3200 * (1 + 4.5%)
+finance-ratio	de	Was bekomme ich nach 10 Jahren bei 3,5% Zinseszins auf 5000 €?	5000 EUR * (1 + 3.5%)^10
+finance-ratio	de	1.200 Euro zu 2,75 % Zinseszins über 8 Jahre	1200 EUR * (1 + 2.75%)^8
+finance-ratio	de	Ich spare 250 € im Monat ohne Zinsen, wie viel habe ich nach 3 Jahren?	250 EUR * 12 * 3
+finance-ratio	de	80 Euro monatlich über 5 Jahre zurücklegen, was kommt zusammen?	80 EUR * 12 * 5
+finance-ratio	de	Kredit über 15000 € mit 6,2% Zinsen pro Jahr, wie viel Zinsen im ersten Jahr?	15000 EUR * 6.2%
+finance-ratio	de	Zinsen für 8000 € bei 1,5% p.a. für 9 Monate	8000 EUR * 1.5% * 9 / 12
+finance-ratio	de	Mein Umsatz wächst jedes Jahr um 8%, heute 40000 €, wie viel in 5 Jahren?	40000 EUR * (1 + 8%)^5
+finance-ratio	de	Durchschnitt aus 12, 15, 9 und 20	(12 + 15 + 9 + 20) / 4
+finance-ratio	de	Mittelwert von 7,5, 8 und 9,25	(7.5 + 8 + 9.25) / 3
+finance-ratio	de	ein Drittel von 450	450 / 3
+finance-ratio	de	3/4 von 840 € bitte	840 EUR * 3 / 4
+finance-ratio	de	Wenn 5 Hefte 12,50 € kosten, was kosten 8 Hefte?	12.5 EUR * 8 / 5
+finance-ratio	de	3 Arbeiter brauchen 12 Tage, wie lange brauchen 4 Arbeiter?	12 d * 3 / 4
+finance-ratio	de	Verhältnis 2:3, 250 € aufteilen, was bekommt der erste?	250 EUR * 2 / (2 + 3)
+finance-ratio	de	die Hälfte von 79,90 €	79.9 EUR / 2
+finance-ratio	de	doppelt so viel wie 36,40 €	36.4 EUR * 2
+finance-ratio	de	das Dreifache von 14,99 Euro	14.99 EUR * 3
+finance-ratio	de	ein Dutzend Eier à 0,35 €	12 * 0.35 EUR
+finance-ratio	de	2,5 Dutzend Brötchen zu je 0,45 €	2.5 * 12 * 0.45 EUR
+finance-ratio	de	Brutto 119 € inkl. 19% MwSt, wie viel netto?	119 EUR / (1 + 19%)
+finance-ratio	de	Rechnung 85,50 € zzgl. 19 % MwSt	85.5 EUR * (1 + 19%)
+finance-ratio	de	Wie viel Prozent sind 36 von 240?	36 / 240 * 100
+finance-ratio	de	Die Bevölkerung von 83000 wächst 1,2% pro Jahr, wie viele sind es in 15 Jahren?	83000 * (1 + 1.2%)^15
+finance-ratio	en	how much is $2,000 after 7 years at 4.5% compound interest	2000 USD * (1 + 4.5%)^7
+finance-ratio	en	average of 14, 22, 31 and 9	(14 + 22 + 31 + 9) / 4
+finance-ratio	en	half of 67.80 EUR	67.8 EUR / 2
+finance-ratio	en	if 6 apples cost 4.50 how much do 15 cost	4.5 * 15 / 6
+finance-ratio	en	saving 150 a month for 4 years with no interest, total?	150 * 12 * 4
+finance-ratio	en	price 249.99 plus 7% sales tax	249.99 * (1 + 7%)
+finance-ratio	en	a dozen donuts at $1.25 each	12 * 1.25 USD
+finance-ratio	en	1/3 of 2400 GBP	2400 GBP / 3
+finance-ratio	en	simple interest on £5,000 at 3% per year for 18 months	5000 GBP * 3% * 18 / 12
+finance-ratio	en	split 360 in ratio 5:4, what's the bigger share	360 * 5 / (5 + 4)
+finance-ratio	en	triple 18.5 kg	18.5 kg * 3
+finance-ratio	en	what's a 15% tip on 64.80	64.8 * 15%
+finance-ratio	en	revenue grows 12% yearly from 90000, what after 3 years	90000 * (1 + 12%)^3
+finance-ratio	en	loan of 20000 at 5.5% simple interest per year, how much interest after 2 years	20000 * 5.5% * 2
+finance-ratio	en	net price if gross is 59.90 incl. 20% VAT	59.9 / (1 + 20%)
+units-currency	de	wie viel sind 3 Euro in Dollar	3 EUR to USD
+units-currency	de	was sind 12,50 € in Schweizer Franken	12.50 EUR to CHF
+units-currency	de	ca. 250 g Mehl in Unzen	250 g to oz
+units-currency	de	Auto hat 38,5 Liter auf 612 km verbraucht, wie viel auf 100 km?	(38.5 / 612) * 100
+units-currency	de	Strom: 3,2 kWh mal 0,34 € pro kWh, was kostet das?	3.2 * 0.34
+units-currency	de	wie lange brauch ich für 435 km bei 120 km/h	435 km / (120 km/h) to h
+units-currency	de	wie viel Celsius sind 72 °F?	72 °F to °C
+units-currency	de	Zimmer ist 4,2 m lang und 3,6 m breit, wie viele m² sind das	4.2 m * 3.6 m to m^2
+units-currency	de	49,90 € plus 19% MwSt, was kostet es dann	49.90 * (1 + 19%)
+units-currency	de	brutto 119 € inkl. 19% MwSt, wie viel ist das netto	119 / (1 + 19%)
+units-currency	de	wie viele GB sind 2048 MB	2048 MB to GB
+units-currency	de	6 Eier à 0,35 € und dazu Milch für 1,20 €, zusammen?	6 * 0.35 + 1.20
+units-currency	de	25 Knoten sind wie viele km/h?	25 knot to km/h
+units-currency	de	Rezept will 1,5 lb Butter, wie viel Gramm sind das	1.5 lb to g
+units-currency	de	Backofen auf 180 Grad Celsius, was ist das in Fahrenheit?	180 °C to °F
+units-currency	de	bin 10 km in 52 Minuten gelaufen, wie schnell in km/h	10 km / 52 min to km/h
+units-currency	de	Wohnung 85 m² mal 11,80 € Kaltmiete pro m²	85 * 11.80
+units-currency	de	wie viele Stunden sind 4500 Sekunden	4500 s to h
+units-currency	de	Heizlüfter 2,5 kW läuft 6 Stunden, bei 0,31 € pro kWh?	2.5 * 6 * 0.31
+units-currency	de	100 Dollar in Yen bitte	100 USD to JPY
+units-currency	de	ca. 15% Trinkgeld auf 68,40 € wären wie viel?	68.40 * 15%
+units-currency	de	Laminat für Raum 5 mal 4 m plus Flur 2,5 mal 1,2 m, wie viel Quadratmeter?	5 * 4 + 2.5 * 1.2
+units-currency	de	was sind 0,5 Bitcoin in Euro wert	0.5 BTC to EUR
+units-currency	de	Durchschnitt der Temperaturen 21 Grad, 23,5 Grad und 19 Grad	(21 + 23.5 + 19) / 3
+units-currency	en	how many pounds is 5 kg	5 kg to lb
+units-currency	en	what's 20 USD in euros	20 USD to EUR
+units-currency	en	if I drive 340 miles at 65 mph how long does it take	340 mi / (65 mi/h) to h
+units-currency	en	my car uses 7.4 L per 100 km, how much for 250 km	7.4 / 100 * 250
+units-currency	en	convert 98.6 F to celsius	98.6 °F to °C
+units-currency	en	room is 12 ft by 15 ft, how many square meters is that	12 ft * 15 ft to m^2
+units-currency	en	how many MB in 3.5 GB	3.5 GB to MB
+units-currency	en	8 oz of flour is how many grams	8 oz to g
+units-currency	en	electricity bill: 450 kWh at 0.28 per kWh	450 * 0.28
+units-currency	en	split an 86.40 dinner bill 4 ways incl. 18% tip	86.40 * (1 + 18%) / 4
+units-currency	en	how many liters are 5 gallons	5 gal to L
+units-currency	en	how much is 250 pounds sterling in Japanese yen	250 GBP to JPY
+units-currency	en	a 10 km run is how many miles	10 km to mi
+units-currency	en	price incl. 20% VAT is 150, what's the net	150 / (1 + 20%)
+units-currency	en	how many hours are 3 days and 5 hours	(3 d + 5 h) to h
+units-currency	en	phone has 128 GB, 45 GB used, what percent is free	(128 - 45) / 128 * 100
+math-everyday	de	was ist 7 zum Quadrat	7^2
+math-everyday	de	Hälfte von 250	250 / 2
+math-everyday	de	ich verdiene 12,50 € die Stunde und hab 38 Stunden gearbeitet, was kommt raus?	12.5 EUR * 38
+math-everyday	de	wie viele Sekunden sind 45 Minuten	45 min to s
+math-everyday	de	Kreisfläche bei Radius 6,5	pi * 6.5^2
+math-everyday	de	Kehrwert von 8	1 / 8
+math-everyday	de	die Jacke kostet 249 € inkl. MwSt, was ist der Nettopreis?	249 EUR / (1 + 19%)
+math-everyday	de	3 Dutzend Eier, also wie viele Stück?	3 * 12
+math-everyday	de	zähl mal 17 plus 25 plus 8 zusammen	17 + 25 + 8
+math-everyday	de	Durchschnitt von 12, 18 und 30	(12 + 18 + 30) / 3
+math-everyday	de	was kostet das nach 20% Rabatt auf 59,90 €?	59.9 EUR * (1 - 20%)
+math-everyday	de	dritte Wurzel aus 27	cbrt(27)
+math-everyday	de	wie lang sind 2,5 Stunden in Minuten	2.5 h to min
+math-everyday	de	Umfang von nem Kreis mit Radius 4	2 * pi * 4
+math-everyday	de	Zimmer ist 12 mal 7,5 Meter, wie groß ist die Fläche?	12 m * 7.5 m
+math-everyday	de	Rechnung 48,60 € plus 10 % Trinkgeld, wie viel insgesamt?	48.6 EUR * (1 + 10%)
+math-everyday	de	ein Drittel von 90	90 / 3
+math-everyday	de	was ist 2 hoch 10	2^10
+math-everyday	de	Miete 780 € geteilt durch 3 Mitbewohner	780 EUR / 3
+math-everyday	de	3 Äpfel kosten 2,40 €, was kosten dann 7?	2.4 EUR / 3 * 7
+math-everyday	en	the cube of 3	3^3
+math-everyday	en	what's 18% of 240	240 * 18%
+math-everyday	en	square root of 144	sqrt(144)
+math-everyday	en	I make $22.50 an hour and worked 37.5 hours this week	22.5 USD * 37.5
+math-everyday	en	how many seconds are in 3 hours	3 h to s
+math-everyday	en	area of a circle with radius 10	pi * 10^2
+math-everyday	en	half of 99	99 / 2
+math-everyday	en	reciprocal of 4	1 / 4
+math-everyday	en	add 14 and 29 and 57	14 + 29 + 57
+math-everyday	en	split an $86 dinner bill 4 ways with a 15% tip	86 USD * (1 + 15%) / 4
+math-everyday	en	a dozen eggs cost $3.60, so how much is one egg	3.6 USD / 12
+math-everyday	en	hypotenuse of a right triangle with legs 3 and 4	sqrt(3^2 + 4^2)
+math-everyday	en	$75 jacket with 20% off	75 USD * (1 - 20%)
+not-math	de	Einkaufsliste für Samstag: 6 Eier, 2 Liter Milch, Brot	
+not-math	de	Hallo Calc, wie geht's dir heute?	
+not-math	de	wie spät ist es eigentlich in Tokio	
+not-math	de	Einwohner von Berlin mal 2	
+not-math	de	wie viele Tage bis Weihnachten	
+not-math	de	Termin am 12. um 15 Uhr beim Zahnarzt	
+not-math	de	Besprechung in Raum 214 im 3. Stock	
+not-math	de	ich finde 12,50 € für ein Mittagessen ganz schön teuer	
+not-math	de	Miete 750 € ist am 3. fällig, nicht vergessen	
+not-math	de	Wie alt ist Angela Merkel mal 3?	
+not-math	de	Geburtstag von Lena am 24.08., Geschenk ca. 30 € überlegen	
+not-math	de	Was ist die Hauptstadt von Frankreich? Ich hab 2 Tickets gebucht	
+not-math	en	Meeting moved to 3pm on Tuesday, room 204	
+not-math	en	good morning, hope you have a great day	
+not-math	en	how many days until my birthday on 14 March	
+not-math	en	population of Germany divided by 4	
+not-math	en	I think $45 for a haircut is way too expensive	
+not-math	en	meet at gate 12 after 5	
+not-math	en	what is the weather like today	
+not-math	en	flight LH 123 departs gate 45 at 18:30	

@@ -10,6 +10,7 @@
 #include <QQuickStyle>
 #include <QUrl>
 
+#include "aibench.h"
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
@@ -39,6 +40,10 @@ void raise(QQuickWindow *window) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+    // Command line tools for the AI fallback; no window.
+    if (const int code = runAiCommand(argc, argv); code >= 0)
+        return code;
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("calc");
     app.setApplicationVersion("0.5.1");

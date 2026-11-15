@@ -1,0 +1,33 @@
+{
+  "checked": "2026-11-15",
+  "rule": "No provider with headquarters, parent company or servers in mainland China (the owner, 2026-11-15). Unclear server location = not allowed.",
+  "source": "https://openrouter.ai/api/v1/providers (headquarters/datacenters fields, fetched 2026-11-15) plus the notes per provider",
+  "allow": [
+    {"slug": "mistral",          "name": "Mistral",          "hq": "FR", "servers": "not published; EU company", "note": "no China link found"},
+    {"slug": "google-vertex",    "name": "Google",           "hq": "US", "servers": "Google Cloud regions", "note": "no China link"},
+    {"slug": "google-ai-studio", "name": "Google AI Studio", "hq": "US", "servers": "Google Cloud regions", "note": "no China link"},
+    {"slug": "openai",           "name": "OpenAI",           "hq": "US", "servers": "US/EU", "note": "no China link"},
+    {"slug": "azure",            "name": "Azure",            "hq": "US", "servers": "global regions; Azure China is a separate operator not reachable this way (UNVERIFIED)", "note": "no China link"},
+    {"slug": "amazon-bedrock",   "name": "Amazon Bedrock",   "hq": "US", "servers": "global regions; AWS China is a separate operator (UNVERIFIED)", "note": "no China link"},
+    {"slug": "anthropic",        "name": "Anthropic",        "hq": "US", "servers": "US/EU via AWS and Google", "note": "no China link"},
+    {"slug": "deepinfra",        "name": "DeepInfra",        "hq": "US", "servers": "own US data centres, Toronto (storagenewsletter.com/?p=303790)", "note": "no China link"},
+    {"slug": "groq",             "name": "Groq",             "hq": "US", "servers": "US, Canada, Helsinki, Sydney, Dammam (groq.com news)", "note": "no China link"},
+    {"slug": "together",         "name": "Together",         "hq": "US", "servers": "not published", "note": "no China link found"},
+    {"slug": "coreweave",        "name": "CoreWeave",        "hq": "US", "servers": "US (OpenRouter datacenters field)", "note": "no China link"}
+  ],
+  "excluded_china": [
+    {"name": "SiliconFlow", "why": "operated by Beijing Siliconflow Technology Co., Ltd. (api-docs.siliconflow.cn privacy summary)"},
+    {"name": "Novita", "why": "China link unresolved (Chinese-language partner posts name the co-founder); excluded to be safe"},
+    {"name": "Alibaba, DeepSeek, Moonshot, Z.ai, MiniMax, Xiaomi, Baidu, Tencent, ByteDance, Inclusion AI", "why": "Chinese companies running their own endpoints"}
+  ],
+  "excluded_unclear": [
+    {"name": "Parasail", "why": "orchestrates GPU capacity worldwide, no server locations published"},
+    {"name": "PrimeIntellect", "why": "routes to other providers, location unknown"},
+    {"name": "Darkbloom", "why": "Macs of operators worldwide"},
+    {"name": "AkashML", "why": "decentralised GPU providers worldwide"},
+    {"name": "Io Net", "why": "decentralised, many countries"},
+    {"name": "Makora", "why": "server location unknown"},
+    {"name": "Venice", "why": "mix of partners unclear"},
+    {"name": "DekaLLM (Indonesia), NextBit (Spain)", "why": "not China, but small and not needed for the tested models; not allowed for now"}
+  ]
+}
