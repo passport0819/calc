@@ -98,6 +98,9 @@ Return and Enter mean `=`.
   `{expression: "5 + 3 =", result: "8"}`, newest first; `recallHistory(index)`
   puts that entry's expression and result back on screen (Windows behaviour);
   `clearHistory()`, `deleteHistory(index)`. Programmer has no history.
+  Since 0.6.2 finished notepad lines come in too (`addNotepadEntry`); an
+  entry whose result has a unit ("18.5 L") has `recallable: false`: it goes
+  back into the notepad only, Scientific shows it greyed out.
 - Saved between runs (Session, src/session.*): history and memory of
   CalcEngine, the Programmer memory, the last mode and the converter category,
   in `$XDG_STATE_HOME/calc/session.json` (`~/.local/state/calc/`), version 1,
@@ -154,6 +157,10 @@ parenthesis: the complete part is calculated and shown pale), `question`,
 `error` (the reason shows under the notepad; the result column shows ⚠ on the
 other lines). Results use calc's display format: 16 significant digits, `,`
 groups, `.` decimal point, `e+30`.
+Since 0.6.2 a result whose units libqalculate cancelled into others (7.4 L /
+100 km × 250 km = 0.0185 m³), or a sum left in two units of one kind (500 mL
++ 1 L), comes back in the first unit typed of the result's kind: "18.5 L",
+"1.5 L". Without such a unit the earlier rule holds (the optimal unit).
 
 Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
 reading with full unit names, references shown by their names), the error
@@ -207,9 +214,11 @@ empties the notepad (Ctrl+Z brings it back); = starts a new line below; ±,
 Memory and history (preliminary, to be revisited after the user tried it):
 MS, M+, M− take the result of the line with the cursor (only a number
 without unit; the keys are disabled otherwise), MR and a click in the memory
-list put the value at the cursor, MC clears. Notepad lines do not go into the
-history; a click on a history entry (from Scientific) puts its result at the
-cursor. The keyboard belongs to the notepad's text in this mode; Ctrl+C/V
+list put the value at the cursor, MC clears. Since 0.6.2 a line that was
+typed in goes into the history when the cursor leaves it with a result (also
+by Enter or "="); only moving through lines adds nothing, the same entry as
+the newest is not added twice, an AI line comes in once the answer is there.
+A click on a history entry puts its result at the cursor. The keyboard belongs to the notepad's text in this mode; Ctrl+C/V
 copy and paste text; F1 opens help ("?" is typed).
 
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
@@ -349,6 +358,9 @@ calculates; calc calculates its line like a typed one.
   19% =" for a line it read, otherwise a short note ("asking the AI",
   "AI: no calculation", "not sent to the AI", "AI reading failed", "AI error",
   "AI took too long", "no AI key"). A narrow column shortens it in the middle.
+  Since 0.6.2 these notes widen the result column to a third of the notepad
+  at most (a plain result may still take 45 %), so the sentences keep their
+  room; a shortened note shows in full on hover. Numbers are never elided.
 - **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
   too slow, a broken answer, no provider list: the line stays "not understood (reason)"; the
   same wording is not asked again in this session. The rest of calc is never
@@ -426,6 +438,8 @@ navigation pane with the "Calculator" and "Converter" sections; the mode
 title next to it; history/memory pane on the right when the window is wide
 (≥ 640 px), behind a history button when narrow. The display number shrinks
 its font to fit instead of eliding. Minimum window 320 × 500.
+Wheel (FastWheel.qml, since 0.6.2 also history, memory and notepad): a
+touchpad step counts four times, a mouse wheel notch moves three rows.
 
 ## Corrections (13 Nov 2026)
 

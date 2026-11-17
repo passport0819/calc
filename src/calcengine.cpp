@@ -422,6 +422,7 @@ QVariantList CalcEngine::history() const {
         QVariantMap item;
         item.insert("expression", entry.expression);
         item.insert("result", entry.result);
+        item.insert("recallable", !entry.textOnly);
         list << item;
     }
     return list;
@@ -630,7 +631,8 @@ QJsonObject CalcEngine::saveState() const {
                                     {"result", entry.result},
                                     {"value", entry.value.toExact()},
                                     {"opCode", entry.opCode},
-                                    {"operand", entry.operand.toExact()}});
+                                    {"operand", entry.operand.toExact()},
+                                    {"textOnly", entry.textOnly}});
     }
     QJsonArray memory;
     for (const Real &value : m_memory)
@@ -653,6 +655,7 @@ void CalcEngine::restoreState(const QJsonObject &state) {
         entry.value = Real::fromExact(object.value("value").toString(), &valueOk);
         entry.operand = Real::fromExact(object.value("operand").toString(), &operandOk);
         entry.opCode = object.value("opCode").toInt(-1);
+        entry.textOnly = object.value("textOnly").toBool();
         // An entry recalls by replaying its last operation, so only a known
         // binary operation (or none) and finite numbers are taken back.
         if (entry.expression.isEmpty() || entry.result.isEmpty() || !valueOk || !operandOk
@@ -681,6 +684,8 @@ void CalcEngine::recallHistory(int index) {
     if (index < 0 || index >= m_history.size())
         return;
     const HistoryEntry entry = m_history.at(index);
+    if (entry.textOnly)
+        return;
     // Windows recalls an entry by resetting the engine and replaying the
     // entry's keys (StandardCalculatorViewModel.Recalculate). The state that
     // replay leaves behind is restored directly: the result is the current
@@ -699,6 +704,26 @@ void CalcEngine::recallHistory(int index) {
     displayNum();
     m_expressionText = entry.expression;
     m_bNoPrevEqu = false;
+    publish();
+}
+
+void CalcEngine::addNotepadEntry(const QString &expression, const QString &result, const QString &number) {
+    const QString shown = expression.trimmed();
+    if (shown.isEmpty() || result.isEmpty())
+        return;
+    if (!m_history.isEmpty() && m_history.constFirst().expression == shown && m_history.constFirst().result == result)
+        return;
+    HistoryEntry entry;
+    entry.expression = shown;
+    entry.result = result;
+    bool ok = false;
+    const Real value = number.isEmpty() ? Real() : Real::parse(number, &ok);
+    entry.textOnly = !ok || !value.isFinite();
+    entry.value = entry.textOnly ? Real() : value;
+    m_history.prepend(entry);
+    if (m_history.size() > MaxHistoryItems)
+        m_history.resize(MaxHistoryItems);
+    ++m_stateRevision;
     publish();
 }
 

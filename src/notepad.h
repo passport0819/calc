@@ -163,6 +163,12 @@ private:
     void loadAiCache();
     void saveAiCache() const;
     void recalculate(int from);
+    // The history: a line that was typed in goes there once it is left
+    // with a result. lineLeft() is called after the lines are calculated
+    // again; index is where the left line was.
+    void lineLeft(int index);
+    void lineFinished(int at, const QString &text);
+    void historyFromAi();
     QMap<QString, QString> choicesFor(const QString &line) const;
     void loadSettings();
     bool saveSettings() const;
@@ -177,6 +183,13 @@ private:
     QMap<QString, QString> m_always;
     // "this time" answers, by the text of the line they were given for.
     QHash<QString, QMap<QString, QString>> m_lineChoices;
+    // The line with the cursor was typed in since the cursor came to it;
+    // m_editedText is its text after the last change.
+    bool m_edited = false;
+    QString m_editedText;
+    // Lines left while the AI was still being asked: into the history once
+    // the answer gives them a result.
+    QStringList m_historyWaiting;
 
     struct AiCached {
         bool understood = false;

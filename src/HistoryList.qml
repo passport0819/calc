@@ -3,7 +3,8 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 // The calculation history of Standard and Scientific, newest first. Clicking
-// an entry puts its expression and result back on screen.
+// an entry puts its expression and result back on screen. Notepad lines
+// come in when they are finished (the cursor leaves them with a result).
 Item {
     id: root
 
@@ -18,6 +19,7 @@ Item {
         model: calc.history
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        FastWheel { view: list; row: list.count > 0 ? list.contentHeight / list.count : 40 }
 
         delegate: AbstractButton {
             id: entry
@@ -28,7 +30,9 @@ Item {
             width: ListView.view.width
             focusPolicy: Qt.NoFocus
             hoverEnabled: true
-            enabled: !calc.error
+            // A notepad result with a unit ("18.5 L") goes back into the
+            // notepad only; Scientific's display holds plain numbers.
+            enabled: !calc.error && (session.mode === "standard" || entry.modelData.recallable !== false)
             padding: 8
             Accessible.role: Accessible.Button
             Accessible.name: modelData.expression + " " + modelData.result

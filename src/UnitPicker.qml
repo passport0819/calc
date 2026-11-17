@@ -56,17 +56,10 @@ ComboBox {
         boundsBehavior: Flickable.StopAtBounds
         ScrollIndicator.vertical: ScrollIndicator {}
 
-        WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-            onWheel: event => {
-                const row = choices.count > 0 ? choices.contentHeight / choices.count : 40
-                const dy = event.pixelDelta.y !== 0 ? event.pixelDelta.y * picker.touchpadFactor
-                                                    : event.angleDelta.y / 120 * row * 3
-                const top = choices.originY
-                const bottom = Math.max(top, choices.originY + choices.contentHeight - choices.height)
-                choices.contentY = Math.max(top, Math.min(bottom, choices.contentY - dy))
-                event.accepted = true
-            }
+        FastWheel {
+            view: choices
+            row: choices.count > 0 ? choices.contentHeight / choices.count : 40
+            touchpadFactor: picker.touchpadFactor
         }
     }
 

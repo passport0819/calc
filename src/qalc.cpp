@@ -4,6 +4,9 @@
 #include "freetext.h"
 #include "real.h"
 
+#include <algorithm>
+#include <vector>
+
 #include <QDir>
 
 #include <QRegularExpression>
@@ -56,6 +59,33 @@ void collectUnits(const MathStructure &m, std::set<Unit *> &units) {
         collectUnits(static_cast<KnownVariable *>(m.variable())->get(), units);
     for (size_t i = 0; i < m.size(); ++i)
         collectUnits(m[i], units);
+}
+
+// The units of a structure in the order they appear, each once.
+void unitsInOrder(const MathStructure &m, std::vector<Unit *> &units) {
+    if (m.isUnit() && std::find(units.begin(), units.end(), m.unit()) == units.end())
+        units.push_back(m.unit());
+    if (m.isVariable() && m.variable()->isKnown())
+        unitsInOrder(static_cast<KnownVariable *>(m.variable())->get(), units);
+    for (size_t i = 0; i < m.size(); ++i)
+        unitsInOrder(m[i], units);
+}
+
+// The units of a structure raised to a power (m in m³).
+void poweredUnits(const MathStructure &m, std::set<Unit *> &units) {
+    if (m.isPower() && m.size() == 2 && m[0].isUnit())
+        units.insert(m[0].unit());
+    if (m.isVariable() && m.variable()->isKnown())
+        poweredUnits(static_cast<KnownVariable *>(m.variable())->get(), units);
+    for (size_t i = 0; i < m.size(); ++i)
+        poweredUnits(m[i], units);
+}
+
+// True when m is one amount of exactly this unit: "18.5 L", "L".
+bool isAmountOf(const MathStructure &m, Unit *unit) {
+    if (m.isUnit())
+        return m.unit() == unit;
+    return m.isMultiplication() && m.size() == 2 && m[0].isNumber() && m[1].isUnit() && m[1].unit() == unit;
 }
 
 // A result calc may show: numbers and units joined by arithmetic, nothing
@@ -449,11 +479,46 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         bool foreign = false;
         for (Unit *unit : resultUnits)
             foreign = foreign || !inputUnits.count(unit);
-        if (foreign) {
+        // A sum left over in two units of one kind (500 mL + 1 L) has
+        // not been added up yet.
+        const bool unadded = value.isAddition() && !resultUnits.empty();
+        // A power nobody typed (m³ out of L / km × km).
+        std::set<Unit *> poweredIn, poweredOut;
+        poweredUnits(parsed, poweredIn);
+        poweredUnits(value, poweredOut);
+        bool newPower = false;
+        for (Unit *unit : poweredOut)
+            newPower = newPower || !poweredIn.count(unit);
+        bool retyped = false;
+        if (foreign || unadded || newPower) {
+            // A unit that was typed, of the same kind as the result, reads
+            // best: 7.4 L / 100 km × 250 km is 18.5 L, not 0.0185 m³
+            // (libqalculate cancels L / km into m²). The first one typed wins.
+            std::vector<Unit *> typed;
+            unitsInOrder(parsed, typed);
+            for (Unit *unit : typed) {
+                if (unit->isCurrency())
+                    continue;
+                MathStructure converted = CALCULATOR->convert(value, unit, eo);
+                if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
+                    qInfo("qalc: %s: as %s: %s (from %s)", qPrintable(english), unit->referenceName().c_str(),
+                          qPrintable(d->print(converted, ShownPrecision, true, false, false)),
+                          qPrintable(d->print(value, ShownPrecision, true, false, false)));
+                if (isAmountOf(converted, unit) && !d->takeMessages(message)) {
+                    value = converted;
+                    retyped = true;
+                    break;
+                }
+                d->takeMessages(message);
+            }
+        }
+        if (foreign && !retyped) {
             eo.auto_post_conversion = POST_CONVERSION_OPTIMAL;
             MathStructure again;
             if (CALCULATOR->calculate(&again, expression, TimeoutMs, eo) && !d->takeMessages(message))
                 value = again;
+        }
+        if (foreign || retyped) {
             resultUnits.clear();
             collectUnits(value, resultUnits);
         }

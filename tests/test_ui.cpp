@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include <QtTest>
 
 #include <QClipboard>
@@ -1431,6 +1432,112 @@ private slots:
         QTRY_VERIFY(!popup->property("visible").toBool());
     }
 
+    // 0.6.2: history, memory and notepad take the wheel like the currency
+    // list (FastWheel): a 10 px touchpad step moves 40 px, a mouse wheel
+    // notch three rows, at once, never beyond either end. Measured before,
+    // 17.11.2026, with Qt's own handling: a notch moved the history 29 to
+    // 62 px (an entry is 62 px), the memory 28 to 55 px (70 px), varying.
+    void listsScrollQuicklyWithTheTouchpad() {
+        static const QPointingDevice touchpad("touchpad", 4712, QInputDevice::DeviceType::TouchPad,
+                                              QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position
+                                                  | QInputDevice::Capability::PixelScroll | QInputDevice::Capability::Scroll,
+                                              1, 3);
+        auto wheelOn = [&](QQuickItem *view, QPoint pixel, QPoint angle, const QPointingDevice *device) {
+            const QPointF inside = view->mapToScene(QPointF(view->width() / 2, view->height() / 2));
+            QWheelEvent event(inside, m_window->mapToGlobal(inside), pixel, angle, Qt::NoButton, Qt::NoModifier,
+                              Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized, device);
+            // Qt's views take the time between wheel events into account.
+            static QElapsedTimer clock;
+            if (!clock.isValid())
+                clock.start();
+            event.setTimestamp(ulong(clock.elapsed()) + 1000);
+            QCoreApplication::sendEvent(m_window, &event);
+            QCoreApplication::processEvents();
+        };
+        auto measure = [&](QQuickItem *view, qreal row, const char *what) {
+            QVERIFY2(view->property("contentHeight").toReal() > view->height() * 1.5,
+                     qPrintable(QString("%1: too little to scroll").arg(what)));
+            view->setProperty("contentY", view->property("originY"));
+            settle();
+            const qreal start = view->property("contentY").toReal();
+            wheelOn(view, QPoint(0, -10), QPoint(0, -10 * 8), &touchpad);
+            QTest::qWait(300); // no animation may add to it
+            const qreal moved = view->property("contentY").toReal() - start;
+            if (qEnvironmentVariableIsSet("CALC_SHOW_SCROLL"))
+                qInfo("%s: touchpad 10 px moves %f", what, moved);
+            QVERIFY2(qAbs(moved - 40) < 0.5, qPrintable(QString("%1: touchpad 10 px moved %2").arg(what).arg(moved)));
+            const qreal before = view->property("contentY").toReal();
+            wheelOn(view, QPoint(), QPoint(0, -120), QPointingDevice::primaryPointingDevice());
+            QTest::qWait(300);
+            const qreal notch = view->property("contentY").toReal() - before;
+            if (qEnvironmentVariableIsSet("CALC_SHOW_SCROLL"))
+                qInfo("%s: wheel notch moves %f, row %f", what, notch, row);
+            QVERIFY2(qAbs(notch - 3 * row) < 1, qPrintable(QString("%1: notch moved %2, row %3").arg(what).arg(notch).arg(row)));
+            for (int i = 0; i < 100; ++i)
+                wheelOn(view, QPoint(0, -500), QPoint(0, -4000), &touchpad);
+            QVERIFY2(view->property("contentY").toReal()
+                         <= view->property("originY").toReal() + view->property("contentHeight").toReal() - view->height() + 0.5,
+                     what);
+            for (int i = 0; i < 100; ++i)
+                wheelOn(view, QPoint(0, 500), QPoint(0, 4000), &touchpad);
+            QVERIFY2(view->property("contentY").toReal() >= view->property("originY").toReal() - 0.5, what);
+        };
+
+        resize(400, 640);
+        // History: 20 entries.
+        m_calc->clearHistory();
+        for (int i = 1; i <= 20; ++i) {
+            press(Qt::Key_Escape);
+            type(QByteArray::number(i).append("+1=").constData());
+        }
+        clickKey("history");
+        QTRY_VERIFY(find("history_0"));
+        settle();
+        QQuickItem *history = find("historyList");
+        QVERIFY(history);
+        measure(history, find("history_0")->height(), "history");
+        if (QTest::currentTestFailed())
+            return;
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("history_0"));
+
+        // Memory: 20 values.
+        m_calc->memoryAction("MC", -1);
+        for (int i = 1; i <= 20; ++i) {
+            press(Qt::Key_Escape);
+            press(Qt::Key(Qt::Key_0 + i % 10));
+            m_calc->memoryAction("MS", -1);
+        }
+        clickKey("memlist");
+        QTRY_VERIFY(find("memory_0"));
+        settle();
+        QQuickItem *memory = find("memoryList");
+        QVERIFY(memory);
+        measure(memory, find("memory_0")->height(), "memory");
+        if (QTest::currentTestFailed())
+            return;
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("memory_0"));
+        m_calc->memoryAction("MC", -1);
+
+        // Notepad: 40 lines.
+        freshNotepad();
+        for (int i = 1; i <= 40; ++i) {
+            if (i > 1)
+                press(Qt::Key_Return);
+            type(QByteArray::number(i).append(" * 2").constData());
+        }
+        settle();
+        QQuickItem *flick = find("notepadFlick");
+        QVERIFY(flick);
+        QRectF first, second;
+        QMetaObject::invokeMethod(find("notepad"), "positionToRectangle", Q_RETURN_ARG(QRectF, first), Q_ARG(int, 0));
+        QMetaObject::invokeMethod(find("notepad"), "positionToRectangle", Q_RETURN_ARG(QRectF, second),
+                                  Q_ARG(int, notepadText().indexOf('\n') + 1));
+        measure(flick, second.y() - first.y(), "notepad");
+        m_calc->clearHistory();
+    }
+
     // G51: the keys write into the line with the cursor.
     void keysWriteIntoTheNotepad() {
         freshNotepad();
@@ -1619,13 +1726,133 @@ private slots:
         type("5+3=");
         setMode("standard");
         press(Qt::Key_Return);
+        // The "5 kg" line was left: it is the newest entry now (0.6.2).
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("5 kg"));
         clickKey("history");
-        QQuickItem *entry = find("history_0");
+        QQuickItem *entry = find("history_1");
         QVERIFY(entry);
         click(entry);
-        QTRY_VERIFY(!find("history_0"));
+        QTRY_VERIFY(!find("history_1"));
         QVERIFY(notepadText().endsWith("\n8"));
         m_calc->memoryAction("MC", -1);
+    }
+
+    // 0.6.2: a notepad line that was typed goes into the history when the
+    // cursor leaves it with a result; moving through lines adds nothing,
+    // the same entry is not added twice, a result with a unit goes in too
+    // but cannot be recalled onto Scientific's display.
+    void notepadLinesGoIntoTheHistory() {
+        m_calc->clearHistory();
+        freshNotepad();
+        type("Miete = 850");
+        QCOMPARE(m_calc->history().size(), 0); // still being typed
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 1);
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("Miete = 850"));
+        QCOMPARE(m_calc->history().value(0).toMap().value("result").toString(), QString("850"));
+        type("Miete * 12");
+        clickKey("=");
+        QCOMPARE(m_calc->history().size(), 2);
+        QCOMPARE(m_calc->history().value(0).toMap().value("result").toString(), QString("10,200"));
+        type("7,4 L / 100 km * 250 km");
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 3);
+        QCOMPARE(m_calc->history().value(0).toMap().value("result").toString(), QString("18.5 L"));
+        QCOMPARE(m_calc->history().value(0).toMap().value("recallable").toBool(), false);
+        // Switching modes while a line is typed does not finish it (the
+        // page coming back puts the cursor at the start for a moment).
+        type("2 * 21");
+        setMode("scientific");
+        setMode("standard");
+        QCOMPARE(m_calc->history().size(), 3);
+        type("0");
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 4);
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("2 * 210"));
+        m_calc->deleteHistory(0);
+        // Not understood, half typed or empty: nothing.
+        type("3 Brot");
+        press(Qt::Key_Return);
+        type("5 +");
+        press(Qt::Key_Return);
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 3);
+        // Moving through the lines adds nothing.
+        for (int i = 0; i < 6; ++i)
+            press(Qt::Key_Up);
+        for (int i = 0; i < 6; ++i)
+            press(Qt::Key_Down);
+        QCOMPARE(m_calc->history().size(), 3);
+        // A changed line comes in with its new result when it is left.
+        press(Qt::Key_Up, Qt::ControlModifier);
+        press(Qt::Key_Home, Qt::ControlModifier);
+        press(Qt::Key_End);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_Backspace);
+        type("900");
+        QCOMPARE(m_calc->history().size(), 3);
+        press(Qt::Key_Down);
+        QCOMPARE(m_calc->history().size(), 4);
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("Miete = 900"));
+        // Typed again the same, left again: not twice.
+        press(Qt::Key_Up);
+        press(Qt::Key_End);
+        press(Qt::Key_Backspace);
+        type("0");
+        press(Qt::Key_Down);
+        QCOMPARE(m_calc->history().size(), 4);
+        // The history list: in Standard the "18.5 L" entry puts its result
+        // into the notepad; in Scientific it is greyed out.
+        press(Qt::Key_End, Qt::ControlModifier);
+        clickKey("history");
+        QTRY_VERIFY(find("history_1"));
+        QVERIFY(find("history_1")->isEnabled());
+        click(find("history_1"));
+        QTRY_VERIFY(!find("history_1"));
+        QVERIFY2(notepadText().endsWith("18.5 L"), qPrintable(notepadText()));
+        setMode("scientific");
+        clickKey("history");
+        QTRY_VERIFY(find("history_1"));
+        QVERIFY(!find("history_1")->isEnabled());
+        QVERIFY(find("history_0")->isEnabled());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("history_1"));
+        // Saved and taken back: the entry keeps its kind.
+        const QJsonObject saved = m_calc->saveState();
+        CalcEngine other;
+        other.restoreState(saved);
+        QCOMPARE(other.history().size(), m_calc->history().size());
+        QCOMPARE(other.history().value(1).toMap().value("recallable").toBool(), false);
+        QCOMPARE(other.history().value(0).toMap().value("recallable").toBool(), true);
+        other.press("7");
+        other.recallHistory(1); // a result with a unit: nothing happens
+        QCOMPARE(other.display(), QString("7"));
+        other.recallHistory(0);
+        QCOMPARE(other.display(), QString("900"));
+        m_calc->clearHistory();
+        setMode("standard");
+        clickKey("C");
+    }
+
+    // A line the AI reads goes into the history once the answer is there.
+    void aiLineGoesIntoTheHistory() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        m_calc->clearHistory();
+        freshNotepad();
+        type("Trinkgeld von 15 Prozent auf 80 bitte");
+        press(Qt::Key_Return);
+        QTRY_COMPARE(resultOf(0), QString("12"));
+        QTRY_COMPARE(m_calc->history().size(), 1);
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(),
+                 QString("Trinkgeld von 15 Prozent auf 80 bitte"));
+        QCOMPARE(m_calc->history().value(0).toMap().value("result").toString(), QString("12"));
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+        m_calc->clearHistory();
     }
 
     // G54: the notepad goes into the session file.
@@ -1697,6 +1924,130 @@ private slots:
         QCOMPARE(stored, QStringList{"sk-test"});
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+    }
+
+    // 0.6.2: what the AI made of a line widens the result column to a
+    // third at most; the text keeps the rest. A shortened note shows in
+    // full on hover. A plain number may still take up to 45 %.
+    void aiNoteKeepsTheColumnNarrow() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1% + N2 * N1% + N2 * N1% + N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        resize(400, 640);
+        freshNotepad();
+        type("vier Mal 19 Prozent Steuer auf 240");
+        press(Qt::Key_Return);
+        QTRY_VERIFY2(!resultOf(0).isEmpty() && m_notepad->lines().value(0).toMap().value("ai").toBool(),
+                     qPrintable(m_notepad->lines().value(0).toMap().value("message").toString()));
+        settle();
+        QQuickItem *flick = find("notepadFlick");
+        QQuickItem *note = find("aiNote_0");
+        QVERIFY(flick && note && note->isVisible());
+        const qreal column = flick->property("resultWidth").toReal();
+        QVERIFY2(column <= flick->width() / 3 + 1, qPrintable(QString("%1 of %2").arg(column).arg(flick->width())));
+        QVERIFY(note->property("truncated").toBool());
+        QVERIFY(note->property("paintedWidth").toReal() > 0);
+        // The editor's text stops before the column.
+        QVERIFY(find("notepad")->property("rightPadding").toReal() <= flick->width() / 3 + 13);
+        // A long number alone may still take more than a third.
+        press(Qt::Key_Return);
+        type("123456789012345678 * 3");
+        settle();
+        QVERIFY2(flick->property("resultWidth").toReal() > flick->width() / 3,
+                 qPrintable(QString::number(flick->property("resultWidth").toReal())));
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+    }
+
+    // 0.6.2: after the window narrows and the lines wrap anew, the cursor
+    // is drawn where it is: at the end of the text, in view.
+    void cursorStaysAtTheEndWhenNarrowed() {
+        resize(760, 640);
+        freshNotepad();
+        for (const char *line : {"Miete = 850", "Miete * 12", "Termin am 12. um 15 Uhr beim Zahnarzt",
+                                 "100 km/h * 2,5 h", "Einkauf fuer Samstag mit Brot und Milch und Kaese"}) {
+            if (!notepadText().isEmpty())
+                press(Qt::Key_Return);
+            type(line);
+        }
+        QQuickItem *editor = find("notepad");
+        QQuickItem *flick = find("notepadFlick");
+        const int end = notepadText().length();
+        QCOMPARE(editor->property("cursorPosition").toInt(), end);
+        auto check = [&](const char *when) {
+            settle();
+            QTest::qWait(50);
+            const QRectF cursor = editor->property("cursorRectangle").toRectF();
+            QRectF atEnd;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, atEnd), Q_ARG(int, end));
+            QVERIFY2(qAbs(cursor.x() - atEnd.x()) < 0.5 && qAbs(cursor.y() - atEnd.y()) < 0.5,
+                     qPrintable(QString("%1: cursor %2,%3, end %4,%5").arg(when).arg(cursor.x()).arg(cursor.y())
+                                    .arg(atEnd.x()).arg(atEnd.y())));
+            // The drawn cursor, not only the number behind it.
+            QQuickItem *drawn = nullptr;
+            for (QQuickItem *child : editor->childItems())
+                if (QByteArray(child->metaObject()->className()).startsWith("CursorDelegate"))
+                    drawn = child;
+            QVERIFY2(drawn, "no drawn cursor found");
+            QVERIFY2(qAbs(drawn->x() - atEnd.x()) < 2 && qAbs(drawn->y() - atEnd.y()) < 2,
+                         qPrintable(QString("%1: drawn %2,%3, end %4,%5").arg(when).arg(drawn->x()).arg(drawn->y())
+                                        .arg(atEnd.x()).arg(atEnd.y())));
+            // In view.
+            const qreal top = flick->property("contentY").toReal();
+            QVERIFY2(atEnd.y() >= top - 0.5 && atEnd.bottom() <= top + flick->height() + 0.5,
+                     qPrintable(QString("%1: end at %2..%3, view %4..%5").arg(when).arg(atEnd.y()).arg(atEnd.bottom())
+                                    .arg(top).arg(top + flick->height())));
+            QCOMPARE(m_notepad->cursorLine(), 4);
+        };
+        check("wide");
+        resize(400, 640);
+        check("narrow");
+        resize(330, 520);
+        check("narrower");
+        resize(760, 640);
+        check("wide again");
+        clickKey("C"); // finished lines calc does not understand would go to the AI of the next test
+    }
+
+    // 0.6.2: switching to another mode and back while a sentence is being
+    // typed sends nothing, and the cursor never seems to leave it (before
+    // 0.6.2 it stood at the first line for a moment when the page came
+    // back; the check before sending caught that, the history would not).
+    void modeSwitchSendsNothing() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        freshNotepad();
+        type("Miete = 850");
+        press(Qt::Key_Return);
+        type("Skonto 3 Prozent auf 820 Euro"); // being typed
+        QList<int> cursorLines;
+        const QMetaObject::Connection watch = connect(m_notepad, &Notepad::cursorLineChanged, this,
+                                                      [&] { cursorLines << m_notepad->cursorLine(); });
+        setMode("scientific");
+        setMode("standard");
+        disconnect(watch);
+        QVERIFY2(cursorLines.isEmpty(), qPrintable(QString("cursor went to %1").arg(cursorLines.size() ? cursorLines.first() : -1)));
+        QTest::qWait(300);
+        QCOMPARE(server.requests, 0);
+        QCOMPARE(m_notepad->cursorLine(), 1);
+        press(Qt::Key_Up); // now it is left
+        QTRY_COMPARE(server.requests, 1);
+        // Clearing the notepad ("C") while a sentence is typed sends nothing:
+        // the sentence is thrown away, not finished.
+        press(Qt::Key_End, Qt::ControlModifier);
+        press(Qt::Key_Return);
+        type("Miete = 850");
+        press(Qt::Key_Return);
+        type("Kaution drei Monate auf 850 Euro");
+        clickKey("C");
+        QTest::qWait(300);
+        QCOMPARE(notepadText(), QString());
+        QCOMPARE(server.requests, 1);
         m_notepad->setAi(nullptr);
         QFile::remove(m_notepad->aiCachePath());
     }

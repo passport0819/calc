@@ -144,6 +144,13 @@ private slots:
             {"5kg→lb", "11.02311310924388 lb"},
             {"(−5)²", "25"},
             {"12 : 4 : 3", "1"},
+            // 0.6.2: a result whose units cancelled comes back in a typed unit of its kind.
+            {"7,4 L / 100 km * 250 km", "18.5 L"},
+            {"7.4 l/100km * 250 km", "18.5 L"},
+            {"2 L * 3", "6 L"},
+            {"500 mL + 1 L", "1.5 L"},
+            {"3 m * 2 m * 1 m", "6 m³"},
+            {"10 m³ / 2", "5 m³"},
         };
         for (const auto &c : cases) {
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);

@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QTimer>
 
 #include <algorithm>
 
@@ -191,6 +192,7 @@ void Notepad::setCursorLine(int line) {
     const int left = m_cursorLine;
     m_cursorLine = line;
     emit cursorLineChanged();
+    lineLeft(left);
     int from = int(m_lines.size());
     // The line just left is finished: now the AI may be asked about it.
     if (left >= 0 && left < m_lines.size() && m_lines.at(left).toMap().value("aiHint").toBool())
@@ -224,12 +226,19 @@ void Notepad::edit(const QString &text, int cursorPosition) {
     if (line != left && leftHint)
         from = qMin(from, left);
     m_lineTexts = lines;
-    if (line != m_cursorLine) {
+    const bool moved = line != m_cursorLine;
+    if (moved) {
         m_cursorLine = line;
         emit cursorLineChanged();
     }
     emit textChanged();
     recalculate(from);
+    // Enter, "=" or a key that moves on finishes the line typed before.
+    // A line pushed down by Enter at its start is still the one typed.
+    if (moved && m_lineTexts.value(line) != m_editedText)
+        lineLeft(left);
+    m_edited = true;
+    m_editedText = m_lineTexts.value(line);
     emit stateChanged();
 }
 
@@ -737,7 +746,67 @@ void Notepad::aiAnswered(const QString &, const AiClient::Answer &answer) {
         }
     }
     recalculate(0);
+    historyFromAi();
     aiSendNext();
+}
+
+void Notepad::lineLeft(int index) {
+    if (!m_edited)
+        return;
+    m_edited = false;
+    const QString text = m_editedText;
+    m_editedText.clear();
+    if (!m_calc || text.trimmed().isEmpty())
+        return;
+    // Decided once the event is over: a typed key moves the editor's
+    // cursor before its text changes, so for a moment the cursor seems to
+    // be in the next line, and the page coming back from another mode puts
+    // the cursor at the start before it goes to the end again.
+    QTimer::singleShot(0, this, [this, index, text] {
+        if (m_lineTexts.value(m_cursorLine) == text) {
+            // Back in the line: it is still being typed.
+            if (!m_edited) {
+                m_edited = true;
+                m_editedText = text;
+            }
+            return;
+        }
+        // Where the line is now: where it was, or moved by a change elsewhere.
+        const int at = m_lineTexts.value(index) == text ? index : int(m_lineTexts.indexOf(text));
+        if (at >= 0)
+            lineFinished(at, text);
+    });
+}
+
+void Notepad::lineFinished(int at, const QString &text) {
+    const QVariantMap map = m_lines.value(at).toMap();
+    const QString state = map.value("state").toString();
+    if (state == QLatin1String("ok")) {
+        m_calc->addNotepadEntry(text, map.value("result").toString(), map.value("number").toString());
+    } else if (state == QLatin1String("asking") && !m_historyWaiting.contains(text)) {
+        m_historyWaiting << text;
+        while (m_historyWaiting.size() > 20)
+            m_historyWaiting.removeFirst();
+    }
+}
+
+void Notepad::historyFromAi() {
+    if (!m_calc)
+        return;
+    for (int i = 0; i < m_historyWaiting.size();) {
+        const QString text = m_historyWaiting.at(i);
+        const int at = int(m_lineTexts.indexOf(text));
+        const QString state = at < 0 ? QString() : m_lines.value(at).toMap().value("state").toString();
+        if (state == QLatin1String("asking")) {
+            ++i;
+            continue;
+        }
+        if (state == QLatin1String("ok") && at != m_cursorLine) {
+            const QVariantMap map = m_lines.value(at).toMap();
+            m_calc->addNotepadEntry(text, map.value("result").toString(), map.value("number").toString());
+        }
+        m_historyWaiting.removeAt(i);
+    }
 }
 
 void Notepad::loadAiCache() {

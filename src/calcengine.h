@@ -72,6 +72,11 @@ public:
     Q_INVOKABLE QString memoryText(int index) const;
     // Puts a history entry's expression and result back on screen.
     Q_INVOKABLE void recallHistory(int index);
+    // A finished notepad line ("Miete * 12", "10,200"). number is the exact
+    // plain value, or empty for a result with a unit ("18.5 L"): such an
+    // entry goes back into the notepad only, never onto the Scientific
+    // display. The same entry as the newest one is not added twice.
+    void addNotepadEntry(const QString &expression, const QString &result, const QString &number);
     Q_INVOKABLE void clearHistory();
     Q_INVOKABLE void deleteHistory(int index);
     // The display value without digit grouping, for the clipboard.
@@ -137,6 +142,8 @@ private:
         // repeats that operation ("5 + 3 =", recall, '=' gives 11).
         int opCode = 0;
         Real operand;
+        // From the notepad with a unit: not a number for the display.
+        bool textOnly = false;
     };
 
     enum class Error { DivideByZero, Domain, Indefinite, Overflow };

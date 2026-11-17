@@ -80,10 +80,16 @@ Item {
                 contentWidth: width
                 contentHeight: editor.implicitHeight
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                // Three lines of text per mouse wheel notch.
+                FastWheel { view: flick; row: editor.cursorRectangle.height > 0 ? editor.cursorRectangle.height : 22 }
 
                 // The results take the right part; the text wraps before it.
+                // A number may take up to 45 %, so it never loses digits or
+                // shrinks more than it has to; what the AI made of a line
+                // widens the column to a third at most and is shortened in
+                // the middle beyond that (the full one shows on hover).
                 readonly property real resultWidth: Math.round(Math.min(width * 0.45,
-                                                                Math.max(theme.fontSize * 5, results.widest + 16)))
+                    Math.max(theme.fontSize * 5, results.widestResult + 16, Math.min(width / 3, results.widest + 16))))
 
                 TextArea.flickable: TextArea {
                     id: editor
@@ -113,14 +119,22 @@ Item {
                             event.accepted = true
                     }
 
+                    // Coming back from another mode the text is set again and
+                    // the cursor stands at its start for a moment. That is
+                    // not leaving the line being typed: it would go to the
+                    // AI and into the history (fixed in 0.6.2).
+                    property bool restoring: false
                     Component.onCompleted: {
+                        restoring = true
                         text = notepad.text
                         cursorPosition = text.length
+                        restoring = false
+                        notepad.edit(text, cursorPosition)
                     }
                     // Text and cursor together: the line being typed is
                     // known while the lines are calculated.
-                    onTextChanged: notepad.edit(text, cursorPosition)
-                    onCursorPositionChanged: notepad.cursorLine = notepad.lineAt(cursorPosition)
+                    onTextChanged: if (!restoring) notepad.edit(text, cursorPosition)
+                    onCursorPositionChanged: if (!restoring) notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
                     onCursorRectangleChanged: {
                         const r = cursorRectangle
@@ -137,14 +151,20 @@ Item {
                     // The widest result now shown; the column narrows again when
                     // a long result goes away.
                     property real widest: 0
+                    // The same without the AI's notes.
+                    property real widestResult: 0
                     function measure() {
                         let w = 0
+                        let r = 0
                         for (let i = 0; i < resultRepeater.count; ++i) {
                             const item = resultRepeater.itemAt(i)
                             if (item && (item.text !== "" || item.aiText !== ""))
                                 w = Math.max(w, item.implicitWidth + item.aiWidth)
+                            if (item && item.text !== "")
+                                r = Math.max(r, item.implicitWidth)
                         }
                         widest = w
+                        widestResult = r
                     }
                     x: flick.width - flick.resultWidth - 8
                     width: flick.resultWidth
@@ -230,6 +250,10 @@ Item {
                                 font.pixelSize: Math.round(editor.font.pixelSize * 0.72)
                                 horizontalAlignment: Text.AlignRight
                                 elide: Text.ElideMiddle
+                                // Shortened: the whole note on hover.
+                                HoverHandler { id: aiHover }
+                                ToolTip.visible: aiHover.hovered && aiLabel.truncated
+                                ToolTip.text: resultLabel.modelData.ai === true ? "AI " + resultLabel.aiText : resultLabel.aiText
                                 Accessible.name: resultLabel.modelData.ai === true
                                                  ? qsTr("AI read line %1 as %2").arg(resultLabel.index + 1).arg(resultLabel.modelData.aiLine)
                                                  : resultLabel.aiText

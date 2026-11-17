@@ -27,6 +27,7 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         opacity: root.usable ? 1 : 0.35
         ScrollBar.vertical: ScrollBar { objectName: "memoryScrollBar"; policy: ScrollBar.AsNeeded }
+        FastWheel { view: list; row: list.count > 0 ? list.contentHeight / list.count : 40 }
 
         delegate: AbstractButton {
             id: item
