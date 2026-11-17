@@ -37,6 +37,9 @@
 // kept by the masked line in $XDG_STATE_HOME/calc/ai-cache.json, so the same
 // wording is never sent twice. While the cursor is on such a line it stays
 // "not understood" with aiHint: true; nothing goes out while typing.
+// Every other AI outcome without a number (asking, no calculation, not
+// sent, reading failed, an error, no key) carries a short aiNote, which the
+// result column shows beside the line wherever the cursor is.
 //
 // Answers to questions hold for the line ("this time") or for every line
 // ("always"); the latter are kept in calc's settings file

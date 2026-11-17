@@ -688,6 +688,53 @@ private slots:
         QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
         QVERIFY(s.line(0)["result"].toString().isEmpty());
         QVERIFY2(s.line(0)["message"].toString().contains(message), qPrintable(s.line(0)["message"].toString()));
+        // The short form for the result column says the same.
+        const QString note = s.line(0)["aiNote"].toString();
+        const QString expected = message == "did not work" ? "AI reading failed"
+                               : message == "no calculation" ? "AI: no calculation" : "AI error";
+        QVERIFY2(note.startsWith(expected), qPrintable(note));
+    }
+
+    // Every AI outcome without a number has a short note for the result
+    // column, so it is seen without the cursor in the line (G92).
+    void everyOutcomeHasANote() {
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QCOMPARE(s.line(0)["state"].toString(), QString("asking"));
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("asking the AI"));
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            QVERIFY(s.line(0)["aiNote"].toString().isEmpty()); // the line shows aiLine instead
+            QCOMPARE(s.line(0)["aiLine"].toString(), QString("240 * 19%"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("N1"), QString());
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("no AI key"));
+        }
+        {
+            Setup s(m_dir.path(), 200, says("N1 * 2"));
+            s.pad.setText("Rechnung A4711 über 50 Euro\n");
+            s.pad.setCursorLine(1);
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("not sent to the AI"));
+        }
+        {
+            Setup s(m_dir.path(), 500, QByteArray("{}"));
+            s.pad.setText("Trinkgeld 10 Prozent auf 47 Euro\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(0)["aiNote"].toString().startsWith("AI error"), qPrintable(s.line(0)["aiNote"].toString()));
+        }
+        {
+            // While typing there is no note: nothing has gone out.
+            Setup s(m_dir.path(), 200, says("N1"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240");
+            s.pad.setCursorLine(0);
+            QVERIFY(s.line(0)["aiNote"].toString().isEmpty());
+        }
     }
 
     void failuresSayWhy() {

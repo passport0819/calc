@@ -37,7 +37,7 @@ Popup {
             [qsTr("Type"), qsTr("A calculation per line, German or English: 5 kg in lb, 19 % von 340")],
             ["Rent = 850", qsTr("Names a result for the lines below: Rent × 12")],
             ["100 € in $", qsTr("Currencies with the converter's rates; the date of the rates shows beside the result")],
-            [qsTr("Sentence"), qsTr("Not understood? Leave the line and an AI rewrites it (Settings → AI for sentences)")],
+            [qsTr("Sentence"), qsTr("Not understood? Leave the line and an AI rewrites it; its reading shows beside the result (Settings → AI for sentences)")],
             ["Enter", qsTr("New line")],
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],

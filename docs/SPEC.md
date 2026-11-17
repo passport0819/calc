@@ -344,6 +344,11 @@ calculates; calc calculates its line like a typed one.
   the accent colour, and the button "AI ✓" puts calc's own line in place of
   the sentence (one undo step per removal and insertion). While asking, the
   result column shows "…" and the info bar "asking the AI…".
+  Since 0.6.1 the result column also shows, wherever the cursor is, what the
+  AI made of each line, smaller and pale, left of the result: "AI 240 EUR *
+  19% =" for a line it read, otherwise a short note ("asking the AI",
+  "AI: no calculation", "not sent to the AI", "AI reading failed", "AI error",
+  "AI took too long", "no AI key"). A narrow column shortens it in the middle.
 - **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
   too slow, a broken answer, no provider list: the line stays "not understood (reason)"; the
   same wording is not asked again in this session. The rest of calc is never

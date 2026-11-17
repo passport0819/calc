@@ -280,6 +280,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     // like "Konto2") would leave the computer: such a line is not sent.
     if (!Ai::clean(masked, names)) {
         map["message"] = map.value("message").toString() + QStringLiteral(" (not sent to the AI: digits calc cannot hide)");
+        map["aiNote"] = QStringLiteral("not sent to the AI");
         return map;
     }
     const QString key = names.isEmpty() ? masked.text : masked.text + QStringLiteral("\n") + names.join(QLatin1Char(','));
@@ -289,6 +290,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
         const AiCached cached = m_aiCache.value(key);
         if (!cached.understood) {
             map["message"] = plainMessage + QStringLiteral(" (AI found no calculation)");
+            map["aiNote"] = QStringLiteral("AI: no calculation");
             return map;
         }
         const QString aiLine = Ai::unmask(cached.expression, masked.numbers);
@@ -304,10 +306,13 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
             }
         }
         map["message"] = plainMessage + QStringLiteral(" (the AI's reading did not work)");
+        map["aiNote"] = QStringLiteral("AI reading failed");
         return map;
     }
     if (m_aiFailed.contains(key)) {
         map["message"] = plainMessage + QStringLiteral(" (%1)").arg(m_aiFailed.value(key));
+        const QString why = m_aiFailed.value(key);
+        map["aiNote"] = why.startsWith(QLatin1String("AI")) ? why : QStringLiteral("AI: ") + why;
         return map;
     }
     if (index == m_cursorLine) {
@@ -317,6 +322,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     }
     if (!aiHasKey()) {
         map["message"] = plainMessage + QStringLiteral(" (no OpenRouter key for the AI)");
+        map["aiNote"] = QStringLiteral("no AI key");
         return map;
     }
     if (m_aiAsking != key && std::none_of(m_aiQueue.cbegin(), m_aiQueue.cend(), [&](const AiJob &j) { return j.key == key; })) {
@@ -326,6 +332,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     map["state"] = QStringLiteral("asking");
     map["aiKey"] = key;
     map["message"] = QStringLiteral("asking the AI…");
+    map["aiNote"] = QStringLiteral("asking the AI");
     return map;
 }
 

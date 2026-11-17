@@ -1655,6 +1655,18 @@ private slots:
         press(Qt::Key_Return);
         QTRY_VERIFY2(resultOf(0) == QString("45.6"), qPrintable(m_notepad->lines().value(0).toMap().value("message").toString()));
         QCOMPARE(server.requests, 1);
+        // Seen without going back into the line: "AI 240 * 19% =" left of the result (G91).
+        QQuickItem *note = find("aiNote_0");
+        QVERIFY(note && note->isVisible());
+        QVERIFY2(note->property("text").toString().contains(">AI<") && note->property("text").toString().endsWith("240 * 19% ="),
+                 qPrintable(note->property("text").toString()));
+        QVERIFY(note->property("paintedWidth").toReal() > 0);
+        const QRectF noteBox = note->mapRectToScene(QRectF(0, 0, note->width(), note->height()));
+        QQuickItem *result = find("result_0");
+        const QRectF resultBox = result->mapRectToScene(QRectF(result->width() - result->property("paintedWidth").toReal(), 0,
+                                                               result->property("paintedWidth").toReal(), result->height()));
+        QVERIFY2(noteBox.right() <= resultBox.left() + 0.5, "the note must not cover the result");
+        QVERIFY(note->property("font").value<QFont>().pixelSize() < result->property("font").value<QFont>().pixelSize());
         press(Qt::Key_Up);
         QTRY_VERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
         QQuickItem *use = find("useAiLine");
@@ -1852,6 +1864,24 @@ private slots:
             type("Kaffee mit Hanna");
             press(Qt::Key_Up);
             save("standard-ai");
+            // The cursor on an empty line: every AI line still says what happened (G91, G92).
+            server.setReplies({{200, completion(R"({"understood": false, "expression": ""})")}});
+            press(Qt::Key_Down);
+            press(Qt::Key_End);
+            press(Qt::Key_Return);
+            type("morgen Zahnarzt um 14 Uhr");
+            press(Qt::Key_Return);
+            type("Rechnung A4711 über 50 Euro");
+            press(Qt::Key_Return);
+            QTRY_VERIFY(m_notepad->lines().value(3).toMap().value("aiNote").toString() == QString("AI: no calculation"));
+            QVERIFY(find("aiNote_1")->isVisible());
+            QVERIFY(find("aiNote_3")->isVisible());
+            QVERIFY(find("aiNote_4")->isVisible());
+            QCOMPARE(find("aiNote_4")->property("text").toString(), QString("not sent to the AI"));
+            save("standard-ai-notes");
+            resize(420, 640);
+            save("standard-ai-notes-narrow");
+            resize(760, 640);
             QObject *dialog = root()->findChild<QObject *>("aiSettings");
             QMetaObject::invokeMethod(dialog, "open");
             QTRY_VERIFY(find("aiKeyField"));

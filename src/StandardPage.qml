@@ -141,8 +141,8 @@ Item {
                         let w = 0
                         for (let i = 0; i < resultRepeater.count; ++i) {
                             const item = resultRepeater.itemAt(i)
-                            if (item && item.text !== "")
-                                w = Math.max(w, item.implicitWidth)
+                            if (item && (item.text !== "" || item.aiText !== ""))
+                                w = Math.max(w, item.implicitWidth + item.aiWidth)
                         }
                         widest = w
                     }
@@ -202,6 +202,39 @@ Item {
                                                + (modelData.rates ? ", " + modelData.rates : "")
                                              : text
                             onImplicitWidthChanged: Qt.callLater(results.measure)
+
+                            // What the AI made of the line, left of the result and
+                            // smaller: the line calc understood ("AI 240 * 19% =") or,
+                            // without a number, why ("AI: no calculation"). Seen without
+                            // putting the cursor in the line.
+                            readonly property string aiText: modelData.ai === true && modelData.aiLine
+                                                             ? String(modelData.aiLine) + " ="
+                                                             : (modelData.aiNote || "")
+                            readonly property real aiWidth: aiText === "" ? 0 : aiLabel.implicitWidth + 8
+                            Label {
+                                id: aiLabel
+                                objectName: "aiNote_" + resultLabel.index
+                                visible: resultLabel.aiText !== ""
+                                anchors.right: parent.right
+                                anchors.rightMargin: resultLabel.text === "" ? 0 : resultLabel.paintedWidth + 8
+                                anchors.baseline: parent.baseline
+                                width: Math.min(implicitWidth, Math.max(0, resultLabel.width - anchors.rightMargin))
+                                textFormat: Text.StyledText
+                                text: {
+                                    const t = resultLabel.aiText.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                    return resultLabel.modelData.ai === true
+                                           ? "<font color=\"" + theme.accent + "\"><b>AI</b></font> " + t : t
+                                }
+                                color: resultLabel.lineState === "asking" ? theme.accent : theme.muted
+                                font.family: theme.fontFamily
+                                font.pixelSize: Math.round(editor.font.pixelSize * 0.72)
+                                horizontalAlignment: Text.AlignRight
+                                elide: Text.ElideMiddle
+                                Accessible.name: resultLabel.modelData.ai === true
+                                                 ? qsTr("AI read line %1 as %2").arg(resultLabel.index + 1).arg(resultLabel.modelData.aiLine)
+                                                 : resultLabel.aiText
+                                onImplicitWidthChanged: Qt.callLater(results.measure)
+                            }
                         }
                     }
                 }
