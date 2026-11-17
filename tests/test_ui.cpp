@@ -1664,17 +1664,17 @@ private slots:
         press(Qt::Key_Return);
         type("2^200");
         settle();
-        const qreal wide = find("notepad")->property("rightPadding").toReal();
-        QVERIFY2(wide > before, qPrintable(QString("%1 %2").arg(before).arg(wide)));
+        // Since 0.6.3 the column is a fixed third (columnStaysWhileTyping):
+        // a long result is written smaller, the text does not rewrap.
+        QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
+        QQuickItem *big = find("result_3");
+        QVERIFY(big);
+        QVERIFY2(big->property("paintedWidth").toReal() <= big->width() + 0.5,
+                 qPrintable(QString("%1 > %2").arg(big->property("paintedWidth").toReal()).arg(big->width())));
         for (int i = 0; i < 5; ++i)
             press(Qt::Key_Backspace);
         settle();
-        // Since 0.6.2 the column holds while the line is typed (no rewrap
-        // with every key, columnHoldsWhileTyping) and narrows once the
-        // cursor leaves it.
-        QCOMPARE(find("notepad")->property("rightPadding").toReal(), wide);
-        press(Qt::Key_Up);
-        QTRY_COMPARE(find("notepad")->property("rightPadding").toReal(), before);
+        QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
     }
 
     // G50 by click: a question, "this time", "always", taking it back.
@@ -1957,61 +1957,63 @@ private slots:
         QVERIFY(note->property("paintedWidth").toReal() > 0);
         // The editor's text stops before the column.
         QVERIFY(find("notepad")->property("rightPadding").toReal() <= flick->width() / 3 + 13);
-        // A long number alone may still take more than a third.
+        // A long number is written smaller instead (0.6.3: the column is fixed).
         press(Qt::Key_Return);
         type("123456789012345678 * 3");
         settle();
-        QVERIFY2(flick->property("resultWidth").toReal() > flick->width() / 3,
-                 qPrintable(QString::number(flick->property("resultWidth").toReal())));
+        QCOMPARE(flick->property("resultWidth").toReal(), column);
+        QQuickItem *number = find("result_1");
+        QVERIFY(number);
+        QVERIFY2(number->property("paintedWidth").toReal() <= number->width() + 0.5,
+                 qPrintable(QString("%1 > %2").arg(number->property("paintedWidth").toReal()).arg(number->width())));
         m_notepad->setAi(nullptr);
         QFile::remove(m_notepad->aiCachePath());
     }
 
 
-    // 0.6.2: while a line is typed its result comes and goes ("100 km/h *"
-    // has none, "100 km/h * 2" has one). The column must not follow it back
-    // and forth: the text would rewrap with every key and the cursor jump
-    // between the text and the results (seen in a 390 px floating window).
-    // Leaving the line lets the column narrow again.
-    void columnHoldsWhileTyping() {
+    // 0.6.3: while a line is typed its result comes, goes and widens
+    // ("100 km/h *" has none, "100 km/h * 2" has one). When the column
+    // followed it, the text rewrapped and the cursor jumped between the text
+    // and the results (seen in a 390 px floating window, first with every
+    // key, then once per line). The column is a fixed third now.
+    void columnStaysWhileTyping() {
         resize(390, 640);
         freshNotepad();
-        type("2");
-        press(Qt::Key_Return);
         QQuickItem *editor = find("notepad");
-        QVERIFY(editor);
+        QQuickItem *flick = find("notepadFlick");
+        QVERIFY(editor && flick);
         auto pad = [&] { return editor->property("rightPadding").toReal(); };
-        const qreal narrow = pad();
-        qreal previous = narrow;
+        const qreal fixed = pad();
+        QCOMPARE(flick->property("resultWidth").toReal(), qreal(qRound(flick->width() / 3)));
         auto key = [&](const QString &step) {
-            QTRY_VERIFY2(pad() >= previous, qPrintable(QString("%1: column %2 after %3").arg(step).arg(pad()).arg(previous)));
             QTest::qWait(30);
-            QVERIFY2(pad() >= previous, qPrintable(QString("%1: column %2 after %3").arg(step).arg(pad()).arg(previous)));
-            previous = pad();
+            QVERIFY2(pad() == fixed, qPrintable(QString("%1: column %2, was %3").arg(step).arg(pad()).arg(fixed)));
+            // The bar is drawn where the cursor is.
+            QQuickItem *caret = find("caret");
+            QVERIFY2(caret, qPrintable(step + ": no drawn cursor"));
+            const QPointF drawn = caret->mapToItem(editor, QPointF(0, 0));
+            QRectF at;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, at), Q_ARG(int, editor->property("cursorPosition").toInt()));
+            QVERIFY2(qAbs(drawn.x() - at.x()) < 0.5 && qAbs(drawn.y() - at.y()) < 0.5,
+                     qPrintable(QString("%1: drawn %2,%3, cursor %4,%5").arg(step).arg(drawn.x()).arg(drawn.y())
+                                    .arg(at.x()).arg(at.y())));
         };
-        for (const char c : QByteArray("100 km/h * 2,5 h + 12 km + 7 km + 31 km")) {
+        for (const char c : QByteArray("Fahrt 100 km/h * 2,5 h + 12 km + 7 km + 31 km")) {
             QTest::keyClick(m_window, c);
             settle();
             key(QString("typed '%1'").arg(c));
         }
-        QVERIFY(!resultOf(1).isEmpty());
-        QVERIFY2(pad() > narrow, qPrintable(QString("%1 vs %2").arg(pad()).arg(narrow)));
         // A typo: no result for a moment, then back.
         QTest::keyClick(m_window, 'x');
         settle();
         key("typed 'x'");
-        QCOMPARE(resultOf(1), QString());
         press(Qt::Key_Backspace);
         key("backspace");
-        QVERIFY(!resultOf(1).isEmpty());
-        // Leaving the line without a result: the column narrows to what the
-        // other lines need.
-        QTest::keyClick(m_window, 'x');
-        settle();
-        key("typed 'x' again");
+        press(Qt::Key_Return);
+        type("2^200");
+        key("2^200");
         press(Qt::Key_Home, Qt::ControlModifier);
-        QCOMPARE(m_notepad->cursorLine(), 0);
-        QTRY_COMPARE(pad(), narrow);
+        key("left the line");
         clickKey("C");
     }
 
@@ -2040,13 +2042,11 @@ private slots:
                      qPrintable(QString("%1: cursor %2,%3, end %4,%5").arg(when).arg(cursor.x()).arg(cursor.y())
                                     .arg(atEnd.x()).arg(atEnd.y())));
             // The drawn cursor, not only the number behind it.
-            QQuickItem *drawn = nullptr;
-            for (QQuickItem *child : editor->childItems())
-                if (QByteArray(child->metaObject()->className()).startsWith("CursorDelegate"))
-                    drawn = child;
-            QVERIFY2(drawn, "no drawn cursor found");
-            QVERIFY2(qAbs(drawn->x() - atEnd.x()) < 2 && qAbs(drawn->y() - atEnd.y()) < 2,
-                         qPrintable(QString("%1: drawn %2,%3, end %4,%5").arg(when).arg(drawn->x()).arg(drawn->y())
+            QQuickItem *caret = find("caret");
+            QVERIFY2(caret, "no drawn cursor found");
+            const QPointF drawn = caret->mapToItem(editor, QPointF(0, 0));
+            QVERIFY2(qAbs(drawn.x() - atEnd.x()) < 2 && qAbs(drawn.y() - atEnd.y()) < 2,
+                         qPrintable(QString("%1: drawn %2,%3, end %4,%5").arg(when).arg(drawn.x()).arg(drawn.y())
                                         .arg(atEnd.x()).arg(atEnd.y())));
             // In view.
             const qreal top = flick->property("contentY").toReal();
@@ -2088,7 +2088,7 @@ private slots:
         QTest::qWait(300);
         QCOMPARE(server.requests, 0);
         QCOMPARE(m_notepad->cursorLine(), 1);
-        press(Qt::Key_Up); // now it is left
+        press(Qt::Key_Home, Qt::ControlModifier); // now it is left (Up may stay in a wrapped line)
         QTRY_COMPARE(server.requests, 1);
         // Clearing the notepad ("C") while a sentence is typed sends nothing:
         // the sentence is thrown away, not finished.

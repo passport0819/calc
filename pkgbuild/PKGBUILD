@@ -1,5 +1,5 @@
 pkgname=calc-omarchy
-pkgver=0.6.3
+pkgver=0.6.4
 pkgrel=1
 pkgdesc='Calculator with a notepad, scientific, programmer, date and unit conversion modes'
 arch=('x86_64' 'aarch64')

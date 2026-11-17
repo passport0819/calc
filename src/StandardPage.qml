@@ -83,13 +83,14 @@ Item {
                 // Three lines of text per mouse wheel notch.
                 FastWheel { view: flick; row: editor.cursorRectangle.height > 0 ? editor.cursorRectangle.height : 22 }
 
-                // The results take the right part; the text wraps before it.
-                // A number may take up to 45 %, so it never loses digits or
-                // shrinks more than it has to; what the AI made of a line
-                // widens the column to a third at most and is shortened in
-                // the middle beyond that (the full one shows on hover).
-                readonly property real resultWidth: Math.round(Math.min(width * 0.45,
-                    Math.max(theme.fontSize * 5, results.widestResult + 16, Math.min(width / 3, results.widest + 16))))
+                // The results take the right third; the text wraps before it.
+                // The column never follows what is in it: when it did, the
+                // line being typed rewrapped whenever its result came, went
+                // or widened, and the cursor jumped between the text and the
+                // results (0.6.3, by click: a fixed column). A result too wide
+                // for it is written smaller, an AI note is shortened in the
+                // middle (in full on hover).
+                readonly property real resultWidth: Math.round(Math.max(theme.fontSize * 5, width / 3))
 
                 TextArea.flickable: TextArea {
                     id: editor
@@ -110,6 +111,45 @@ Item {
                     bottomPadding: 8
                     rightPadding: flick.resultWidth + 12
                     background: null
+                    // Where the cursor is drawn. The text field does not report
+                    // a new cursor rectangle when the text rewraps (window or
+                    // column width changed): the style's cursor stayed behind,
+                    // and with the next key jumped to where the cursor really
+                    // was (seen in 0.6.2 and 0.6.3). This asks again whenever
+                    // anything that rewraps the text changes.
+                    readonly property rect caretRect: {
+                        cursorRectangle; cursorPosition; text; width; leftPadding; rightPadding
+                        font.pixelSize; contentWidth; contentHeight
+                        return positionToRectangle(cursorPosition)
+                    }
+                    cursorDelegate: Item {
+                        id: caretBox
+                        Rectangle {
+                            id: caret
+                            objectName: "caret"
+                            x: editor.caretRect.x - caretBox.x
+                            y: editor.caretRect.y - caretBox.y
+                            width: 2
+                            height: editor.caretRect.height
+                            color: theme.accent
+                            visible: editor.activeFocus && !editor.readOnly && editor.selectionStart === editor.selectionEnd
+                            Connections {
+                                target: editor
+                                function onCursorPositionChanged() {
+                                    caret.opacity = 1
+                                    blink.restart()
+                                }
+                            }
+                            Timer {
+                                id: blink
+                                running: caret.visible && interval > 0
+                                repeat: true
+                                interval: Application.styleHints.cursorFlashTime / 2
+                                onTriggered: caret.opacity = caret.opacity > 0 ? 0 : 1
+                                onRunningChanged: caret.opacity = 1
+                            }
+                        }
+                    }
                     Accessible.name: qsTr("Notepad")
                     // Behind help, the navigation pane or a sheet nothing is typed.
                     // (Switching readOnly instead would move the cursor to the end.)
@@ -136,8 +176,8 @@ Item {
                     onTextChanged: if (!restoring) notepad.edit(text, cursorPosition)
                     onCursorPositionChanged: if (!restoring) notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
-                    onCursorRectangleChanged: {
-                        const r = cursorRectangle
+                    onCaretRectChanged: {
+                        const r = caretRect
                         if (r.y < flick.contentY)
                             flick.contentY = Math.max(0, r.y - topPadding)
                         else if (r.y + r.height > flick.contentY + flick.height)
@@ -148,50 +188,6 @@ Item {
                 // The result of every line, beside the line's first row.
                 Item {
                     id: results
-                    // The widest result now shown; the column narrows again when
-                    // a long result goes away.
-                    property real widest: 0
-                    // The same without the AI's notes.
-                    property real widestResult: 0
-                    // The line being typed only widens the column. Its result
-                    // comes and goes with every key ("12 *" has none, "12 * 3"
-                    // has one); a column following it would rewrap the whole
-                    // text each time and the cursor would jump between the
-                    // text and the results (0.6.2, seen in a 390 px window).
-                    // It narrows again once the cursor leaves the line.
-                    property int heldLine: -1
-                    property int heldCount: -1
-                    property real heldWidest: 0
-                    property real heldResult: 0
-                    function measure() {
-                        let w = 0
-                        let r = 0
-                        const line = notepad.cursorLine
-                        if (line !== heldLine || resultRepeater.count !== heldCount || editor.length === 0) {
-                            heldLine = line
-                            heldCount = resultRepeater.count
-                            heldWidest = 0
-                            heldResult = 0
-                        }
-                        for (let i = 0; i < resultRepeater.count; ++i) {
-                            const item = resultRepeater.itemAt(i)
-                            const iw = item && (item.text !== "" || item.aiText !== "") ? item.implicitWidth + item.aiWidth : 0
-                            const ir = item && item.text !== "" ? item.implicitWidth : 0
-                            if (i === line && editor.activeFocus) {
-                                heldWidest = Math.max(heldWidest, iw)
-                                heldResult = Math.max(heldResult, ir)
-                            } else {
-                                w = Math.max(w, iw)
-                                r = Math.max(r, ir)
-                            }
-                        }
-                        widest = Math.max(w, heldWidest)
-                        widestResult = Math.max(r, heldResult)
-                    }
-                    Connections {
-                        target: notepad
-                        function onCursorLineChanged() { Qt.callLater(results.measure) }
-                    }
                     x: flick.width - flick.resultWidth - 8
                     width: flick.resultWidth
                     height: editor.height
@@ -199,7 +195,6 @@ Item {
                     Repeater {
                         id: resultRepeater
                         model: notepad.lines
-                        onCountChanged: Qt.callLater(results.measure)
 
                         Label {
                             id: resultLabel
@@ -247,7 +242,6 @@ Item {
                                              ? qsTr("Line %1 is %2").arg(index + 1).arg(modelData.result)
                                                + (modelData.rates ? ", " + modelData.rates : "")
                                              : text
-                            onImplicitWidthChanged: Qt.callLater(results.measure)
 
                             // What the AI made of the line, left of the result and
                             // smaller: the line calc understood ("AI 240 * 19% =") or,
@@ -283,7 +277,6 @@ Item {
                                 Accessible.name: resultLabel.modelData.ai === true
                                                  ? qsTr("AI read line %1 as %2").arg(resultLabel.index + 1).arg(resultLabel.modelData.aiLine)
                                                  : resultLabel.aiText
-                                onImplicitWidthChanged: Qt.callLater(results.measure)
                             }
                         }
                     }

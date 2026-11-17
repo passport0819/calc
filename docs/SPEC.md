@@ -362,12 +362,15 @@ calculates; calc calculates its line like a typed one.
   "AI: no calculation", "not sent to the AI", "AI reading failed", "AI error",
   "AI took too long", "no AI key"). A narrow column shortens it in the middle.
   Since 0.6.2 these notes widen the result column to a third of the notepad
-  at most (a plain result may still take 45 %), so the sentences keep their
+  at most (a plain result may still take 45 %; since 0.6.4 always a third), so the sentences keep their
   room; a shortened note shows in full on hover. Numbers are never elided.
-  Since 0.6.3 the line with the cursor only widens the column while it is
-  typed; it narrows once the cursor leaves the line. (Its result comes and
-  goes with every key; a column following it rewrapped the text each time and
-  the cursor jumped between the text and the results.)
+  Since 0.6.4 the result column is a fixed third of the notepad (by click);
+  it no longer follows what is in it. A result too wide for it is written
+  smaller. (A column following the results rewrapped the line being typed
+  whenever its result came, went or widened.) The cursor bar is drawn from
+  positionToRectangle(cursorPosition), asked again whenever the text may
+  rewrap: Qt's TextEdit does not signal a new cursorRectangle after a
+  rewrap, and the style's cursor stayed behind until the next key.
 - **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
   too slow, a broken answer, no provider list: the line stays "not understood (reason)"; the
   same wording is not asked again in this session. The rest of calc is never
