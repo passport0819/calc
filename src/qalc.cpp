@@ -5,6 +5,7 @@
 #include "real.h"
 
 #include <algorithm>
+#include <map>
 #include <vector>
 
 #include <QDir>
@@ -69,6 +70,53 @@ void unitsInOrder(const MathStructure &m, std::vector<Unit *> &units) {
         unitsInOrder(static_cast<KnownVariable *>(m.variable())->get(), units);
     for (size_t i = 0; i < m.size(); ++i)
         unitsInOrder(m[i], units);
+}
+
+// A unit's prefix, nullptr for none (libqalculate also writes "none" as
+// a null prefix of its own).
+Prefix *prefixOf(const MathStructure &unit) {
+    Prefix *prefix = unit.prefix();
+    return prefix == CALCULATOR->getDecimalNullPrefix() || prefix == CALCULATOR->getBinaryNullPrefix() ? nullptr : prefix;
+}
+
+// The prefixes each unit was typed with (km, m: metre with kilo and none).
+void typedPrefixes(const MathStructure &m, std::map<Unit *, std::set<Prefix *>> &prefixes) {
+    if (m.isUnit())
+        prefixes[m.unit()].insert(prefixOf(m));
+    if (m.isVariable() && m.variable()->isKnown())
+        typedPrefixes(static_cast<KnownVariable *>(m.variable())->get(), prefixes);
+    for (size_t i = 0; i < m.size(); ++i)
+        typedPrefixes(m[i], prefixes);
+}
+
+// An amount of a unit (300000 m) shown with the largest typed prefix that
+// keeps the number at 1 or more (300 km); with L typed too, 1500 mL stays
+// 1.5 L. None fits: the smallest typed one (0.5 km).
+void usePrefix(MathStructure &m, const std::set<Prefix *> &typed) {
+    if (!m.isMultiplication() || m.size() != 2 || !m[0].isNumber() || !m[1].isUnit() || prefixOf(m[1]))
+        return;
+    Number amount = m[0].number();
+    amount.abs();
+    auto valueOf = [](Prefix *prefix) { return prefix ? prefix->value() : Number(1, 1); };
+    Prefix *best = nullptr;
+    bool found = false;
+    for (Prefix *prefix : typed) {
+        const Number value = valueOf(prefix);
+        if (amount.isGreaterThanOrEqualTo(value) && (!found || value.isGreaterThan(valueOf(best)))) {
+            best = prefix;
+            found = true;
+        }
+    }
+    for (Prefix *prefix : typed) {
+        if (!found || (!amount.isGreaterThanOrEqualTo(valueOf(best)) && valueOf(prefix).isLessThan(valueOf(best)))) {
+            best = prefix;
+            found = true;
+        }
+    }
+    if (!best)
+        return;
+    m[0].number() /= best->value();
+    m[1].setPrefix(best);
 }
 
 // The units of a structure raised to a power (m in m³).
@@ -505,6 +553,9 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                           qPrintable(d->print(converted, ShownPrecision, true, false, false)),
                           qPrintable(d->print(value, ShownPrecision, true, false, false)));
                 if (isAmountOf(converted, unit) && !d->takeMessages(message)) {
+                    std::map<Unit *, std::set<Prefix *>> prefixes;
+                    typedPrefixes(parsed, prefixes);
+                    usePrefix(converted, prefixes[unit]);
                     value = converted;
                     retyped = true;
                     break;

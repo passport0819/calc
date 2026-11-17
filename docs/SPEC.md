@@ -161,6 +161,9 @@ Since 0.6.2 a result whose units libqalculate cancelled into others (7.4 L /
 100 km × 250 km = 0.0185 m³), or a sum left in two units of one kind (500 mL
 + 1 L), comes back in the first unit typed of the result's kind: "18.5 L",
 "1.5 L". Without such a unit the earlier rule holds (the optimal unit).
+Since 0.6.3 the unit keeps a typed prefix: the largest one that leaves the
+number at 1 or more (100 km/h × 2.5 h + 50 km = "300 km", not "300,000 m";
+500 mL + 1 L stays "1.5 L").
 
 Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
 reading with full unit names, references shown by their names), the error
@@ -361,6 +364,10 @@ calculates; calc calculates its line like a typed one.
   Since 0.6.2 these notes widen the result column to a third of the notepad
   at most (a plain result may still take 45 %), so the sentences keep their
   room; a shortened note shows in full on hover. Numbers are never elided.
+  Since 0.6.3 the line with the cursor only widens the column while it is
+  typed; it narrows once the cursor leaves the line. (Its result comes and
+  goes with every key; a column following it rewrapped the text each time and
+  the cursor jumped between the text and the results.)
 - **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
   too slow, a broken answer, no provider list: the line stays "not understood (reason)"; the
   same wording is not asked again in this session. The rest of calc is never

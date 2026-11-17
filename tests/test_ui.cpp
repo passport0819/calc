@@ -1669,7 +1669,12 @@ private slots:
         for (int i = 0; i < 5; ++i)
             press(Qt::Key_Backspace);
         settle();
-        QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
+        // Since 0.6.2 the column holds while the line is typed (no rewrap
+        // with every key, columnHoldsWhileTyping) and narrows once the
+        // cursor leaves it.
+        QCOMPARE(find("notepad")->property("rightPadding").toReal(), wide);
+        press(Qt::Key_Up);
+        QTRY_COMPARE(find("notepad")->property("rightPadding").toReal(), before);
     }
 
     // G50 by click: a question, "this time", "always", taking it back.
@@ -1960,6 +1965,54 @@ private slots:
                  qPrintable(QString::number(flick->property("resultWidth").toReal())));
         m_notepad->setAi(nullptr);
         QFile::remove(m_notepad->aiCachePath());
+    }
+
+
+    // 0.6.2: while a line is typed its result comes and goes ("100 km/h *"
+    // has none, "100 km/h * 2" has one). The column must not follow it back
+    // and forth: the text would rewrap with every key and the cursor jump
+    // between the text and the results (seen in a 390 px floating window).
+    // Leaving the line lets the column narrow again.
+    void columnHoldsWhileTyping() {
+        resize(390, 640);
+        freshNotepad();
+        type("2");
+        press(Qt::Key_Return);
+        QQuickItem *editor = find("notepad");
+        QVERIFY(editor);
+        auto pad = [&] { return editor->property("rightPadding").toReal(); };
+        const qreal narrow = pad();
+        qreal previous = narrow;
+        auto key = [&](const QString &step) {
+            QTRY_VERIFY2(pad() >= previous, qPrintable(QString("%1: column %2 after %3").arg(step).arg(pad()).arg(previous)));
+            QTest::qWait(30);
+            QVERIFY2(pad() >= previous, qPrintable(QString("%1: column %2 after %3").arg(step).arg(pad()).arg(previous)));
+            previous = pad();
+        };
+        for (const char c : QByteArray("100 km/h * 2,5 h + 12 km + 7 km + 31 km")) {
+            QTest::keyClick(m_window, c);
+            settle();
+            key(QString("typed '%1'").arg(c));
+        }
+        QVERIFY(!resultOf(1).isEmpty());
+        QVERIFY2(pad() > narrow, qPrintable(QString("%1 vs %2").arg(pad()).arg(narrow)));
+        // A typo: no result for a moment, then back.
+        QTest::keyClick(m_window, 'x');
+        settle();
+        key("typed 'x'");
+        QCOMPARE(resultOf(1), QString());
+        press(Qt::Key_Backspace);
+        key("backspace");
+        QVERIFY(!resultOf(1).isEmpty());
+        // Leaving the line without a result: the column narrows to what the
+        // other lines need.
+        QTest::keyClick(m_window, 'x');
+        settle();
+        key("typed 'x' again");
+        press(Qt::Key_Home, Qt::ControlModifier);
+        QCOMPARE(m_notepad->cursorLine(), 0);
+        QTRY_COMPARE(pad(), narrow);
+        clickKey("C");
     }
 
     // 0.6.2: after the window narrows and the lines wrap anew, the cursor

@@ -153,18 +153,44 @@ Item {
                     property real widest: 0
                     // The same without the AI's notes.
                     property real widestResult: 0
+                    // The line being typed only widens the column. Its result
+                    // comes and goes with every key ("12 *" has none, "12 * 3"
+                    // has one); a column following it would rewrap the whole
+                    // text each time and the cursor would jump between the
+                    // text and the results (0.6.2, seen in a 390 px window).
+                    // It narrows again once the cursor leaves the line.
+                    property int heldLine: -1
+                    property int heldCount: -1
+                    property real heldWidest: 0
+                    property real heldResult: 0
                     function measure() {
                         let w = 0
                         let r = 0
+                        const line = notepad.cursorLine
+                        if (line !== heldLine || resultRepeater.count !== heldCount || editor.length === 0) {
+                            heldLine = line
+                            heldCount = resultRepeater.count
+                            heldWidest = 0
+                            heldResult = 0
+                        }
                         for (let i = 0; i < resultRepeater.count; ++i) {
                             const item = resultRepeater.itemAt(i)
-                            if (item && (item.text !== "" || item.aiText !== ""))
-                                w = Math.max(w, item.implicitWidth + item.aiWidth)
-                            if (item && item.text !== "")
-                                r = Math.max(r, item.implicitWidth)
+                            const iw = item && (item.text !== "" || item.aiText !== "") ? item.implicitWidth + item.aiWidth : 0
+                            const ir = item && item.text !== "" ? item.implicitWidth : 0
+                            if (i === line && editor.activeFocus) {
+                                heldWidest = Math.max(heldWidest, iw)
+                                heldResult = Math.max(heldResult, ir)
+                            } else {
+                                w = Math.max(w, iw)
+                                r = Math.max(r, ir)
+                            }
                         }
-                        widest = w
-                        widestResult = r
+                        widest = Math.max(w, heldWidest)
+                        widestResult = Math.max(r, heldResult)
+                    }
+                    Connections {
+                        target: notepad
+                        function onCursorLineChanged() { Qt.callLater(results.measure) }
                     }
                     x: flick.width - flick.resultWidth - 8
                     width: flick.resultWidth
