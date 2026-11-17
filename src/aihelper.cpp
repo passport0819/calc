@@ -11,6 +11,8 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include <algorithm>
+
 namespace Ai {
 
 namespace {
@@ -37,6 +39,27 @@ Masked mask(const QString &line) {
     return m;
 }
 
+bool clean(const Masked &masked, const QStringList &names) {
+    // The placeholders must be exactly N1 ... Nk, in order, once each as
+    // mask() wrote them; a typed "N7" would hide a digit.
+    QString rest = masked.text;
+    int expected = 1;
+    QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(masked.text);
+    while (it.hasNext()) {
+        if (it.next().captured(1) != QString::number(expected++))
+            return false;
+    }
+    if (expected - 1 != masked.numbers.size())
+        return false;
+    rest.replace(placeholderPattern(), QStringLiteral(" "));
+    const auto hasDigit = [](const QString &s) {
+        return std::any_of(s.cbegin(), s.cend(), [](QChar c) { return c.isDigit(); });
+    };
+    if (hasDigit(rest))
+        return false;
+    return std::none_of(names.cbegin(), names.cend(), hasDigit);
+}
+
 QString unmask(const QString &expression, const QStringList &numbers, QString *error) {
     // "N1% / 100" divides a percent twice: a known slip of small models
     // that gives a plausible but wrong number.
@@ -50,18 +73,49 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
     // implies (a dozen, an hour, percent); any other is a fact it made up
     // ("Einwohner von Berlin mal 2" -> 2 * 3700000) or a conversion factor
     // calc knows better.
-    static const QRegularExpression ownNumber(QStringLiteral("(?<![\\p{L}\\p{Nd}_.])(\\d+(?:\\.\\d+)?)(?![\\d.])"),
-                                              QRegularExpression::UseUnicodePropertiesOption);
     static const QSet<QString> constants{"0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "24",
                                          "30", "52", "60", "100", "365", "1000", "1024", "3600"};
+    // The placeholders keep their place but read as a word ("N12" -> "Pxx"),
+    // so positions stay comparable; log10 is a function, not a number.
     QString withoutPlaceholders = expression;
-    withoutPlaceholders.replace(placeholderPattern(), QStringLiteral(" "));
-    QRegularExpressionMatchIterator own = ownNumber.globalMatch(withoutPlaceholders);
-    while (own.hasNext()) {
-        const QString n = own.next().captured(1);
+    QList<QPair<int, int>> tokens; // placeholders and numbers, by position
+    QRegularExpressionMatchIterator ph = placeholderPattern().globalMatch(expression);
+    while (ph.hasNext()) {
+        const QRegularExpressionMatch m = ph.next();
+        withoutPlaceholders.replace(m.capturedStart(), m.capturedLength(),
+                                    QStringLiteral("P") + QString(m.capturedLength() - 1, QLatin1Char('x')));
+        tokens << qMakePair(m.capturedStart(), m.capturedLength());
+    }
+    static const QRegularExpression functionDigits(QStringLiteral("\\blog10\\b"));
+    withoutPlaceholders.replace(functionDigits, QStringLiteral("logxx"));
+    // The model's own numbers read the way calc reads them ("4e6", "3,7",
+    // ".37", "12,5" are each one number); each must be a constant.
+    QString outside = withoutPlaceholders;
+    for (const auto &span : FreeText::numberSpans(withoutPlaceholders)) {
+        const QString n = withoutPlaceholders.mid(span.first, span.second);
         if (!constants.contains(n)) {
             if (error)
                 *error = QStringLiteral("number %1 not from the line").arg(n);
+            return {};
+        }
+        tokens << span;
+        outside.replace(span.first, span.second, QString(span.second, QLatin1Char(' ')));
+    }
+    // Any other digit (glued to a word or a placeholder, another script)
+    // is not calc's either: "N1.5", "x2", "１２".
+    if (std::any_of(outside.cbegin(), outside.cend(), [](QChar c) { return c.isDigit(); })) {
+        if (error)
+            *error = QStringLiteral("digit not from the line");
+        return {};
+    }
+    // Two numbers with nothing but space between them may read as one
+    // ("N1 5", "3 7").
+    std::sort(tokens.begin(), tokens.end());
+    for (int i = 1; i < tokens.size(); ++i) {
+        const int gapStart = tokens.at(i - 1).first + tokens.at(i - 1).second;
+        if (expression.mid(gapStart, tokens.at(i).first - gapStart).trimmed().isEmpty()) {
+            if (error)
+                *error = QStringLiteral("numbers side by side");
             return {};
         }
     }
@@ -233,9 +287,12 @@ Options optionsFor(const QString &model) {
     Options o;
     o.model = model;
     o.providers = allowedProviders();
-    static const QStringList off{"google/gemma-4-26b-a4b-it", "qwen/qwen3.5-9b", "google/gemini-2.5-flash-lite",
-                                 "openai/gpt-6-luna", "anthropic/claude-haiku-5.5"};
-    static const QStringList noTemperature{"openai/gpt-6-luna", "anthropic/claude-haiku-5.5"};
+    // As measured (tools/ai-bench/models-round3.txt, models-round4.txt).
+    static const QStringList off{"google/gemma-4-26b-a4b-it",   "qwen/qwen3.5-9b",           "google/gemini-2.5-flash-lite",
+                                 "openai/gpt-6-luna",           "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5",
+                                 "google/gemini-3.8-flash",     "openai/gpt-6.1-terra",       "deepseek/deepseek-v4-pro"};
+    static const QStringList noTemperature{"openai/gpt-6-luna", "anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5",
+                                           "openai/gpt-6.1-terra"};
     if (off.contains(model))
         o.reasoning = Options::Off;
     else if (model == QLatin1String("openai/gpt-oss-20b"))
@@ -245,8 +302,9 @@ Options optionsFor(const QString &model) {
 }
 
 QString defaultModel() {
-    // Set from the measurement of 15.11.2026 (BEFUND-KI-MESSUNG.md).
-    return QStringLiteral("google/gemini-2.5-flash-lite");
+    // the owner's choice of 17.11.2026 after round 4 (BEFUND-KI-MESSUNG.md):
+    // the most accurate model, no wrong result in 346 requests.
+    return QStringLiteral("openai/gpt-6.1-terra");
 }
 
 QStringList allowedProviders() {
@@ -280,6 +338,7 @@ AiClient::AiClient(const QUrl &endpoint, QObject *parent)
 }
 
 void AiClient::cancel() {
+    ++m_generation;
     m_timer.stop();
     if (m_reply) {
         QNetworkReply *reply = m_reply;
@@ -299,6 +358,15 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
         a.status = NoKey;
         a.detail = describe(NoKey);
         // Queued, so the caller sees the same order as with a real request.
+        QMetaObject::invokeMethod(this, [this, maskedLine, a] { emit answered(maskedLine, a); },
+                                  Qt::QueuedConnection);
+        return;
+    }
+    if (m_options.providers.isEmpty()) {
+        // Without the list any provider could answer, also one in China.
+        Answer a;
+        a.status = Failed;
+        a.detail = QStringLiteral("no allowed providers");
         QMetaObject::invokeMethod(this, [this, maskedLine, a] { emit answered(maskedLine, a); },
                                   Qt::QueuedConnection);
         return;
@@ -340,8 +408,9 @@ void AiClient::finish(QNetworkReply *reply) {
     if (reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 429 && !m_retried && !m_timedOut
         && m_clock.elapsed() + 2000 < m_timeoutMs) {
         m_retried = true;
-        QTimer::singleShot(1000, this, [this] {
-            if (!m_timedOut && m_timer.isActive())
+        const quint64 generation = m_generation;
+        QTimer::singleShot(1000, this, [this, generation] {
+            if (generation == m_generation && !m_timedOut && m_timer.isActive())
                 send();
         });
         return;

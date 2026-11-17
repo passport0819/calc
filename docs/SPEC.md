@@ -311,11 +311,18 @@ calculates; calc calculates its line like a typed one.
 - **When:** only for lines whose own result is "not understood", and only
   once the cursor has left the line (Enter or moving away). While the cursor
   is on it the line shows "not understood … · leave the line to ask the AI"
-  and nothing goes out. Switch: Settings → AI for sentences (settings.json
+  and nothing goes out. The editor hands text and cursor over together
+  (`Notepad::edit`), so a sentence that Enter, a joined line or a paste moves
+  onto the cursor line is never asked about; a queued question is checked
+  again just before it is sent (the line still there, same wording, not the
+  cursor line) and dropped otherwise. Switch: Settings → AI for sentences (settings.json
   `ai.enabled`, on by default; `ai.model` may name another model).
 - **What goes out:** the line's expression part with every number FreeText
   reads replaced by N1, N2, … (`Ai::mask`), plus the names of earlier lines
-  the line uses (never their values). Only to
+  the line uses (never their values). A line with a digit FreeText does not
+  read as a number ("A4711", "Q3", "hunter2", "１２３", a name like
+  "Konto2", a typed "N7") is not sent at all (`Ai::clean`): "not sent to the
+  AI: digits calc cannot hide". Only to
   `https://openrouter.ai/api/v1/chat/completions`, user agent "calc", no
   cookies, no redirects, with `provider.only` set to the allowed providers
   (`Ai::allowedProviders()`: none with seat, parent or servers in China, none
@@ -323,17 +330,22 @@ calculates; calc calculates its line like a typed one.
   `allow_fallbacks: false`, `require_parameters: true` and a strict JSON
   schema `{understood, expression}`. Time limit 8 s.
 - **Checks before calculating:** the answer must be the agreed JSON; every
-  placeholder must be used and no other (`Ai::unmask`); a percent divided by
-  100 twice is refused; the line with the numbers put back must be read by
+  placeholder must be used and no other (`Ai::unmask`); numbers of the
+  model's own are read the way FreeText reads them and must each be one of
+  the constants 0.5, 1–10, 12, 24, 30, 52, 60, 100, 365, 1000, 1024, 3600
+  ("4e6", "3,7", ".37", "N1.5", "3 7", digits in words are refused); a
+  percent divided by 100 twice and money divided by "1 year" are refused; the line with the numbers put back must be read by
   FreeText and libqalculate like a typed one (unknown words are refused as
-  always). Anything else leaves the line "not understood" with a reason; a
-  wrong number is never shown for a failed check.
+  always), and only a complete reading counts ("ok", never "partial"). The
+  typed line's "this time" answers apply to the AI's line. Anything else
+  leaves the line "not understood" with a reason; a wrong number is never
+  shown for a failed check.
 - **On screen:** the result as usual; the info bar says "AI read as: …" in
   the accent colour, and the button "AI ✓" puts calc's own line in place of
   the sentence (one undo step per removal and insertion). While asking, the
   result column shows "…" and the info bar "asking the AI…".
 - **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
-  too slow, a broken answer: the line stays "not understood (reason)"; the
+  too slow, a broken answer, no provider list: the line stays "not understood (reason)"; the
   same wording is not asked again in this session. The rest of calc is never
   affected.
 - **Cache:** answers by masked wording (and names) in
@@ -343,12 +355,17 @@ calculates; calc calculates its line like a typed one.
 - **Key:** in the keyring with the attributes app=calc key=openrouter
   (`secret-tool store --label='Calc OpenRouter key' app calc key openrouter`
   stores the same), entered in the settings dialog (hidden field), never in
-  a file, never shown.
+  a file, never shown. Enter in the empty field does nothing; only "Remove
+  key" removes it (`Notepad::removeAiKey`). After "too many requests" (429)
+  calc tries once more after a second, only for that same request.
 - **Measuring models:** `calc --ai-verify-list tests/ai/sentences.tsv`
   checks that every expected calculation of the test list works;
-  `tools/ai-bench/bench.sh` runs `calc --ai-bench` for each candidate model
-  and `tools/ai-bench/summarize.py` sums up hits, wrong results, declines,
-  latency and cost.
+  `tools/ai-bench/bench.sh ROUND` runs `calc --ai-bench` for each model of
+  `tools/ai-bench/models-ROUND.txt`; `tools/ai-bench/summarize.py` sums up
+  hits, wrong results, declines, latency and cost;
+  `calc --ai-rejudge FILE.jsonl` judges measured answers again with today's
+  checks (nothing goes out); `tools/ai-bench/analyze.py` sorts the misses by
+  cause and works out combinations of models from the measured answers.
 
 ## Date calculation (DateCalc)
 

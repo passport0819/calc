@@ -117,10 +117,9 @@ Item {
                         text = notepad.text
                         cursorPosition = text.length
                     }
-                    onTextChanged: {
-                        notepad.text = text
-                        notepad.cursorLine = notepad.lineAt(cursorPosition)
-                    }
+                    // Text and cursor together: the line being typed is
+                    // known while the lines are calculated.
+                    onTextChanged: notepad.edit(text, cursorPosition)
                     onCursorPositionChanged: notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
                     onCursorRectangleChanged: {

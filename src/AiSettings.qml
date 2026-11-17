@@ -74,7 +74,9 @@ Popup {
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
                 placeholderText: notepad.aiHasKey ? qsTr("Paste a new key to replace it") : qsTr("Paste your OpenRouter key")
-                onAccepted: saveButton.clicked()
+                // Enter in an empty field does nothing (it must never
+                // remove the saved key).
+                onAccepted: if (keyField.text.trim().length > 0) saveButton.clicked()
             }
             Button {
                 id: saveButton
@@ -99,7 +101,7 @@ Popup {
                 text: qsTr("Remove key")
                 flat: true
                 visible: notepad.aiHasKey
-                onClicked: notepad.setAiKey("")
+                onClicked: notepad.removeAiKey()
             }
             Button {
                 text: qsTr("Close")

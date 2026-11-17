@@ -11,7 +11,12 @@
 //       expected result and prints one JSON line per request. The key comes
 //       from the keyring (AiKey) and is never printed.
 //
-// Both work on a copy of calc's cached exchange rates in a temporary
+//   calc --ai-rejudge IN.jsonl [--list FILE] [--out OUT.jsonl]
+//       Judges the answers of an earlier --ai-bench run again with today's
+//       checks and calc, without asking any model (nothing goes out); with
+//       --list, against the expected calculations of today's test list.
+//
+// All work on a copy of calc's cached exchange rates in a temporary
 // directory and never touch calc's settings or session.
 
 #include "aibench.h"
@@ -26,6 +31,7 @@
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -211,6 +217,123 @@ int verifyList(const QString &path) {
     return bad == 0 ? 0 : 1;
 }
 
+// hit: same result as expected; wrong: a result, but another one (the
+// worst case); declined: no result (or rightly none for a line that is no
+// calculation); question: calc asks back; fault: the request failed.
+void judge(LineCalculator &calc, const QString &expected, const Ai::Masked &m, AiClient::Status status,
+           const QString &expression, const QString &detail, QString *verdictOut, QString *lineOut, QString *whyOut,
+           QString *gotOut) {
+    QString verdict, line, why, got;
+    if (status == AiClient::Ok) {
+        QString unmaskError;
+        line = Ai::unmask(expression, m.numbers, &unmaskError);
+        if (line.isEmpty()) {
+            verdict = expected.isEmpty() ? "correct-decline" : "declined";
+            why = unmaskError;
+        } else {
+            const QVariantMap result = calc.evaluate(line);
+            got = result.value("result").toString();
+            if (result.value("state") == QStringLiteral("question")) {
+                verdict = "question";
+            } else if (result.value("state") != QStringLiteral("ok")) {
+                verdict = expected.isEmpty() ? "correct-decline" : "declined";
+                why = QStringLiteral("calc: %1 %2").arg(result.value("state").toString(), result.value("message").toString());
+            } else if (expected.isEmpty()) {
+                verdict = "wrong"; // a result for a line that is no calculation
+            } else {
+                const Same same = compareResults(result, calc.evaluate(expected));
+                verdict = same == Same::Yes          ? "hit"
+                          : same == Same::NumberOnly ? "number-only"
+                          : same == Same::ExtraUnit  ? "extra-unit"
+                                                     : "wrong";
+            }
+        }
+    } else if (status == AiClient::NotUnderstood) {
+        verdict = expected.isEmpty() ? "correct-decline" : "declined";
+    } else {
+        verdict = "fault";
+        why = detail;
+    }
+    *verdictOut = verdict;
+    *lineOut = line;
+    *whyOut = why;
+    *gotOut = got;
+}
+
+int rejudge(const QStringList &args) {
+    const QString in = args.value(args.indexOf("--ai-rejudge") + 1);
+    QFile file(in);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        out(QStringLiteral("cannot read %1").arg(in));
+        return 2;
+    }
+    QFile log;
+    const int o = args.indexOf("--out");
+    if (o >= 0 && o + 1 < args.size()) {
+        log.setFileName(args.at(o + 1));
+        if (!log.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            out(QStringLiteral("cannot write %1").arg(args.at(o + 1)));
+            return 2;
+        }
+    }
+    QTemporaryDir dir;
+    RateTable rates(prepareRates(dir), QUrl::fromLocalFile(dir.filePath("none")),
+                    QUrl::fromLocalFile(dir.filePath("none")), QStringLiteral("/usr/share/qalculate"),
+                    RateTable::StartLater);
+    LineCalculator calc(dir.path());
+    QHash<QString, QString> expectedNow; // sentence -> expected, from --list
+    const int l = args.indexOf("--list");
+    if (l >= 0 && l + 1 < args.size()) {
+        QString error;
+        for (const Row &r : readList(args.at(l + 1), &error))
+            expectedNow.insert(r.sentence, r.expected);
+        if (!error.isEmpty()) {
+            out(error);
+            return 2;
+        }
+    }
+    int changed = 0, rows = 0;
+    while (!file.atEnd()) {
+        const QByteArray raw = file.readLine().trimmed();
+        if (raw.isEmpty())
+            continue;
+        QJsonObject record = QJsonDocument::fromJson(raw).object();
+        const QString old = record.value("verdict").toString();
+        const QString sentence = record.value("sentence").toString();
+        if (expectedNow.contains(sentence))
+            record["expected"] = expectedNow.value(sentence);
+        const QString expected = record.value("expected").toString();
+        // Faults stay as they were measured; a model's "no calculation" is
+        // judged against what is expected now.
+        if (old != QLatin1String("fault") && record.value("answer").toString().isEmpty()) {
+            record["verdict"] = expected.isEmpty() ? "correct-decline" : "declined";
+            if (record["verdict"].toString() != old)
+                ++changed;
+            record["verdictBefore"] = old;
+        } else if (old != QLatin1String("fault")) {
+            const Ai::Masked m = Ai::mask(record.value("sentence").toString());
+            QString verdict, line, why, got;
+            judge(calc, expected, m, AiClient::Ok, record.value("answer").toString(), {},
+                  &verdict, &line, &why, &got);
+            if (verdict != old)
+                ++changed;
+            record["verdict"] = verdict;
+            record["line"] = line;
+            record["why"] = why;
+            record["result"] = got;
+            record["verdictBefore"] = old;
+        }
+        ++rows;
+        const QByteArray json = QJsonDocument(record).toJson(QJsonDocument::Compact);
+        if (log.isOpen())
+            log.write(json + '\n');
+        else
+            out(QString::fromUtf8(json));
+    }
+    out(QStringLiteral("rows %1, verdict changed %2").arg(rows).arg(changed));
+    return 0;
+}
+
 int bench(const QStringList &args) {
     const QString path = args.value(args.indexOf("--ai-bench") + 1);
     auto option = [&](const QString &name, const QString &fallback = {}) {
@@ -285,41 +408,8 @@ int bench(const QStringList &args) {
             loop.exec();
             QObject::disconnect(&client, &AiClient::answered, &loop, nullptr);
 
-            // hit: same result as expected; wrong: a result, but another one
-            // (the worst case); declined: no result (or rightly none for a
-            // line that is no calculation); fault: the request failed.
             QString verdict, line, why, got;
-            if (answer.status == AiClient::Ok) {
-                QString unmaskError;
-                line = Ai::unmask(answer.expression, m.numbers, &unmaskError);
-                if (line.isEmpty()) {
-                    verdict = r.expected.isEmpty() ? "correct-decline" : "declined";
-                    why = unmaskError;
-                } else {
-                    const QVariantMap result = calc.evaluate(line);
-                    got = result.value("result").toString();
-                    if (result.value("state") == QStringLiteral("question")) {
-                        verdict = "question"; // calc asks back, as with the typed line
-                    } else if (result.value("state") != QStringLiteral("ok")) {
-                        verdict = r.expected.isEmpty() ? "correct-decline" : "declined";
-                        why = QStringLiteral("calc: %1 %2").arg(result.value("state").toString(),
-                                                                   result.value("message").toString());
-                    } else if (r.expected.isEmpty()) {
-                        verdict = "wrong"; // a result for a line that is no calculation
-                    } else {
-                        const Same same = compareResults(result, calc.evaluate(r.expected));
-                        verdict = same == Same::Yes          ? "hit"
-                                  : same == Same::NumberOnly ? "number-only"
-                                  : same == Same::ExtraUnit  ? "extra-unit"
-                                                             : "wrong";
-                    }
-                }
-            } else if (answer.status == AiClient::NotUnderstood) {
-                verdict = r.expected.isEmpty() ? "correct-decline" : "declined";
-            } else {
-                verdict = "fault";
-                why = answer.detail;
-            }
+            judge(calc, r.expected, m, answer.status, answer.expression, answer.detail, &verdict, &line, &why, &got);
             const QJsonObject record{
                 {"model", model},       {"run", run},
                 {"category", r.category}, {"lang", r.lang},
@@ -348,7 +438,8 @@ int bench(const QStringList &args) {
 int runAiCommand(int argc, char *argv[]) {
     bool wanted = false;
     for (int i = 1; i < argc; ++i)
-        wanted = wanted || QByteArray(argv[i]) == "--ai-verify-list" || QByteArray(argv[i]) == "--ai-bench";
+        wanted = wanted || QByteArray(argv[i]) == "--ai-verify-list" || QByteArray(argv[i]) == "--ai-bench"
+                 || QByteArray(argv[i]) == "--ai-rejudge";
     if (!wanted)
         return -1;
     QCoreApplication app(argc, argv);
@@ -356,5 +447,7 @@ int runAiCommand(int argc, char *argv[]) {
     const QStringList args = app.arguments();
     if (args.contains("--ai-verify-list"))
         return verifyList(args.value(args.indexOf("--ai-verify-list") + 1));
+    if (args.contains("--ai-rejudge"))
+        return rejudge(args);
     return bench(args);
 }

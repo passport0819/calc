@@ -1,6 +1,8 @@
 #include <QtTest>
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -75,7 +77,9 @@ private slots:
             const QString sentence = row.split('\t').value(2);
             QString sent = Ai::mask(sentence).text;
             sent.remove(placeholder);
-            QVERIFY2(!sent.contains(QRegularExpression("\\d")), qPrintable(sentence + " -> " + sent));
+            QVERIFY2(!sent.contains(QRegularExpression("\\d", QRegularExpression::UseUnicodePropertiesOption)),
+                     qPrintable(sentence + " -> " + sent));
+            QVERIFY2(Ai::clean(Ai::mask(sentence)), qPrintable(sentence));
             const QByteArray body = Ai::requestBody(Ai::Options{"m", Ai::allowedProviders(), Ai::Options::Default}, Ai::mask(sentence).text, {});
             const QString user = QJsonDocument::fromJson(body).object()["messages"].toArray()[1].toObject()["content"].toString();
             QCOMPARE(user, Ai::mask(sentence).text);
@@ -120,6 +124,50 @@ private slots:
         QCOMPARE(Ai::unmask("N1 km / (N2 min) to km/h", {"10", "52"}), QString("10 km / (52 min) to km/h"));
         QCOMPARE(Ai::unmask("N1 EUR/month * N2 year", {"29,99", "2"}), QString("29,99 EUR/month * 2 year"));
         QCOMPARE(Ai::unmask("(N2 - N1) / N1 * 100", {"7", "8"}), QString("(8 - 7) / 7 * 100"));
+    }
+
+    // Digits mask() cannot replace never leave: such a line is not clean.
+    void cleanRefusesHiddenDigits_data() {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QStringList>("names");
+        QTest::addColumn<bool>("clean");
+        QTest::newRow("plain") << "19 Prozent Mehrwertsteuer auf 240 Euro" << QStringList{} << true;
+        QTest::newRow("name") << "Miete für ein halbes Jahr" << QStringList{"Miete"} << true;
+        QTest::newRow("password") << "PIN hunter2 plus 5" << QStringList{} << false;
+        QTest::newRow("invoice") << "Rechnung A4711 über 50 Euro" << QStringList{} << false;
+        QTest::newRow("quarter") << "Q3 Umsatz 1200 Euro" << QStringList{} << false;
+        QTest::newRow("glued x") << "3x5 Meter" << QStringList{} << false;
+        QTest::newRow("variable") << "x2 + 5" << QStringList{} << false;
+        QTest::newRow("iban") << "IBAN DE89 3704 0044 plus 5" << QStringList{} << false;
+        QTest::newRow("underscore") << "Rechnung_2024_17 + 5" << QStringList{} << false;
+        QTest::newRow("fullwidth") << "１２３ Euro mal 2" << QStringList{} << false;
+        QTest::newRow("arabic-indic") << "٣٠٠ Euro mal 2" << QStringList{} << false;
+        QTest::newRow("typed placeholder") << "Konto N7 plus 5" << QStringList{} << false;
+        QTest::newRow("name with digit") << "Konto2 für ein halbes Jahr" << QStringList{"Konto2"} << false;
+    }
+
+    void cleanRefusesHiddenDigits() {
+        QFETCH(QString, line);
+        QFETCH(QStringList, names);
+        QFETCH(bool, clean);
+        QCOMPARE(Ai::clean(Ai::mask(line), names), clean);
+    }
+
+    // The model's own numbers are read the way calc reads them, so an
+    // exponent, a decimal comma or a digit glued to a placeholder is never
+    // a whitelisted constant.
+    void unmaskRefusesDisguisedNumbers() {
+        for (const QString &bad : {QString("N1 * 9e9"), QString("N1 * 2e5"), QString("N1 * .37"), QString("N1 * 3,7"),
+                                   QString("N1 * 12,5"), QString("N1 * 3 7"), QString("N1.5 * 2"), QString("N1,5 * 2"),
+                                   QString("N1 5"), QString("N1 * x2"), QString("N1 * \uFF11\uFF12"),
+                                   QString("N1 * 1e30")}) {
+            QString error;
+            QVERIFY2(Ai::unmask(bad, {"4"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
+            QVERIFY2(!error.isEmpty(), qPrintable(bad));
+        }
+        QCOMPARE(Ai::unmask("N1 * 0.5", {"4"}), QString("4 * 0.5"));
+        QCOMPARE(Ai::unmask("log10(N1)", {"1000"}), QString("log10(1000)"));
+        QCOMPARE(Ai::unmask("N1 m^2 * 2", {"4"}), QString("4 m^2 * 2"));
     }
 
     void parseReplyAcceptsOnlyTheAgreedForm() {
@@ -191,8 +239,77 @@ private slots:
         QVERIFY(headers.contains("user-agent: calc\r\n"));
         QVERIFY(headers.contains("authorization: bearer test-key"));
         QVERIFY(!headers.contains("cookie"));
-        QCOMPARE(server.body()["provider"].toObject()["allow_fallbacks"].toBool(true), false);
+        const QJsonObject provider = server.body()["provider"].toObject();
+        QCOMPARE(provider["allow_fallbacks"].toBool(true), false);
+        QCOMPARE(provider["require_parameters"].toBool(), true);
+        QStringList only;
+        for (const QJsonValue &v : provider["only"].toArray())
+            only << v.toString();
+        QCOMPARE(only, Ai::allowedProviders());
         QCOMPARE(server.body()["model"].toString(), QString("test/model"));
+    }
+
+    // The real client goes to OpenRouter, and every model gets the list.
+    void clientGoesOnlyToOpenRouterWithTheList() {
+        QCOMPARE(AiClient().endpoint(), QUrl("https://openrouter.ai/api/v1/chat/completions"));
+        QCOMPARE(AiClient().options().providers, Ai::allowedProviders());
+        QVERIFY(!Ai::allowedProviders().isEmpty());
+        for (const QString &model : {Ai::defaultModel(), QString("anthropic/claude-haiku-5.5"), QString("unknown/model")})
+            QCOMPARE(Ai::optionsFor(model).providers, Ai::allowedProviders());
+        // Without the list nothing goes out.
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N1"})"));
+        AiClient client(server.url());
+        client.setKey("k");
+        Ai::Options o = client.options();
+        o.providers.clear();
+        client.setOptions(o);
+        QCOMPARE(askOnce(client, "N1").status, AiClient::Failed);
+        QCOMPARE(server.requests, 0);
+    }
+
+    // A cookie the server sets is never sent back, and a redirect to
+    // another host is not followed.
+    void clientKeepsNoCookiesAndFollowsNoRedirect() {
+        {
+            FakeServer server;
+            server.setReplies({{429, "{}", 0, "Set-Cookie: session=abc; Path=/\r\n"},
+                               {200, completion(R"({"understood": true, "expression": "N1"})"), 0, {}}});
+            AiClient client(server.url());
+            client.setKey("k");
+            QCOMPARE(askOnce(client, "N1").status, AiClient::Ok);
+            QCOMPARE(server.requests, 2);
+            QVERIFY2(!QString::fromLatin1(server.headers(1)).toLower().contains("cookie"), server.headers(1).constData());
+        }
+        {
+            FakeServer elsewhere(200, completion(R"({"understood": true, "expression": "N1"})"));
+            FakeServer server;
+            server.setReplies({{307, "{}", 0, "Location: " + elsewhere.url().toString().toLatin1() + "\r\n"}});
+            AiClient client(server.url());
+            client.setKey("k");
+            QVERIFY(askOnce(client, "N1").status != AiClient::Ok);
+            QTest::qWait(200);
+            QCOMPARE(elsewhere.requests, 0);
+        }
+    }
+
+    // A second try after "too many requests" belongs to its own request: a
+    // new question in the meantime is sent once, not twice.
+    void retryNeverSendsANewerRequestTwice() {
+        FakeServer server;
+        server.setReplies({{429, "{}", 0, {}},
+                           {200, completion(R"({"understood": true, "expression": "N1"})"), 1500, {}}});
+        AiClient client(server.url());
+        client.setKey("k");
+        client.ask("first N1");
+        QTRY_COMPARE(server.requests, 1);
+        QTest::qWait(100); // the 429 is in, the second try waits
+        client.cancel();
+        bool done = false;
+        QObject::connect(&client, &AiClient::answered, &client, [&](const QString &, const AiClient::Answer &) { done = true; });
+        client.ask("second N1");
+        QTRY_VERIFY_WITH_TIMEOUT(done, 5000);
+        QTest::qWait(300);
+        QCOMPARE(server.requests, 2);
     }
 
     void clientReportsEveryFailure() {
@@ -358,6 +475,10 @@ private slots:
         QTest::newRow("unknown word") << says("N2 hallo N1") << "did not work";
         QTest::newRow("not json") << completion("45.6") << "AI error";
         QTest::newRow("no calculation") << completion(R"({"understood": false, "expression": ""})") << "no calculation";
+        // A cut-off answer is "partial" for calc: no number for it.
+        QTest::newRow("dangling operator") << says("N2 EUR * N1% +") << "did not work";
+        QTest::newRow("invented exponent") << says("N2 * N1% * 9e9") << "did not work";
+        QTest::newRow("invented decimal comma") << says("N2 * N1% * 3,7") << "did not work";
     }
 
     void badAnswersNeverGiveANumber() {
@@ -402,6 +523,205 @@ private slots:
             // The rest of the pad calculates as always.
             QCOMPARE(pad.lines().value(1).toMap()["result"].toString(), QString("8"));
         }
+    }
+
+    // Enter at the start of a sentence moves it one line down, onto the
+    // cursor: it is being typed and nothing goes out. setText and then
+    // setCursorLine (the old order of the editor) and edit() alike.
+    void theLineUnderTheCursorIsNeverSent() {
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240");
+            s.pad.setCursorLine(0);
+            s.pad.setText("\n19 Prozent Mehrwertsteuer auf 240");
+            s.pad.setCursorLine(1);
+            QTest::qWait(300);
+            QCOMPARE(s.server.requests, 0);
+            QVERIFY(s.line(1)["aiHint"].toBool());
+            // Leaving it asks.
+            s.pad.setCursorLine(0);
+            QTRY_COMPARE(s.line(1)["state"].toString(), QString("ok"));
+            QCOMPARE(s.server.requests, 1);
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.edit("19 Prozent Mehrwertsteuer auf 240", 33);
+            s.pad.edit("\n19 Prozent Mehrwertsteuer auf 240", 1);
+            QCOMPARE(s.pad.cursorLine(), 1);
+            QVERIFY(s.line(1)["aiHint"].toBool());
+            // Enter in the middle: the second half is on the cursor.
+            s.pad.edit("\nMwSt 19 Prozent\nauf 240 Euro bitte", 17);
+            QCOMPARE(s.pad.cursorLine(), 2);
+            QTest::qWait(300);
+            QCOMPARE(s.line(2)["state"].toString(), QString("error"));
+            QVERIFY(s.line(2)["aiHint"].toBool());
+            // Joining two lines (Backspace at a line start) with more below.
+            s.pad.edit("\nMwSt 19 Prozent auf 240 Euro bitte\n5 + 3", 17);
+            QCOMPARE(s.pad.cursorLine(), 1);
+            QTest::qWait(300);
+            QCOMPARE(s.server.requests, 1); // only "MwSt 19 Prozent", which was left
+            QVERIFY(!s.sent().contains("bitte"));
+            // Typing Enter at the end of a sentence finishes it.
+            s.pad.edit("\nMwSt 19 Prozent auf 240 Euro bitte\n\n5 + 3", 36);
+            QTRY_COMPARE(s.server.requests, 2);
+            QCOMPARE(s.sent(), QString("MwSt N1 Prozent auf N2 Euro bitte"));
+        }
+    }
+
+    // A queued question waits behind a slow one; when the cursor comes
+    // back to its line in the meantime, it is not sent.
+    void aQueuedLineTheCursorReturnsToIsNotSent() {
+        FakeServer server;
+        server.setReplies({{200, says("N2 * N1%"), 600, {}}});
+        AiClient client(server.url());
+        Notepad pad(m_dir.filePath("settings.json"));
+        pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        pad.setAi(&client);
+        const QString text = "19 Prozent Mehrwertsteuer auf 240\nTrinkgeld 10 Prozent auf 47 Euro\n";
+        pad.edit(text, int(text.size())); // both left by Enter, asked in order
+        QTRY_COMPARE(server.requests, 1);
+        pad.setCursorLine(1); // back into the second sentence
+        QTRY_COMPARE(pad.lines().value(0).toMap()["state"].toString(), QString("ok"));
+        QTest::qWait(300);
+        QCOMPARE(server.requests, 1);
+        QVERIFY(pad.lines().value(1).toMap()["aiHint"].toBool());
+        pad.setCursorLine(2);
+        QTRY_COMPARE(server.requests, 2);
+        QCOMPARE(server.body()["messages"].toArray()[1].toObject()["content"].toString(),
+                 QString("Trinkgeld N1 Prozent auf N2 Euro"));
+    }
+
+    // Digits calc cannot hide keep the line at home.
+    void hiddenDigitsAreNeverSent() {
+        Setup s(m_dir.path(), 200, says("N1 * 2"));
+        s.pad.setText("Rechnung A4711 über 50 Euro\nPasswort hunter2 und 5 Versuche\nKonto2 = 850\nKonto2 für ein halbes Jahr\n");
+        s.pad.setCursorLine(4);
+        QTest::qWait(300);
+        QCOMPARE(s.server.requests, 0);
+        for (int i : {0, 1, 3}) {
+            QCOMPARE(s.line(i)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(i)["message"].toString().contains("not sent to the AI"), qPrintable(s.line(i)["message"].toString()));
+        }
+        QFile cache(m_dir.filePath("ai-cache.json"));
+        if (cache.open(QIODevice::ReadOnly)) {
+            const QByteArray all = cache.readAll();
+            QVERIFY(!all.contains("4711") && !all.contains("hunter2") && !all.contains("Konto2"));
+        }
+    }
+
+    // A "this time" answer to a number question also holds for the line
+    // the AI wrote for it.
+    void thisTimeAnswersHoldForTheAiLine() {
+        Setup s(m_dir.path(), 200, says("N1 EUR * 6"));
+        s.pad.setText("Rechnung 1,000 Euro für ein halbes Jahr\n");
+        s.pad.setCursorLine(1);
+        const QVariantList questions = s.line(0)["questions"].toList();
+        QVERIFY2(!questions.isEmpty(), qPrintable(s.line(0)["state"].toString() + " " + s.line(0)["message"].toString()));
+        const QVariantMap q = questions.first().toMap();
+        const QVariantList options = q["options"].toList();
+        QVERIFY(!options.isEmpty());
+        s.pad.answer(0, q["key"].toString(), options.first().toString(), false);
+        QTRY_VERIFY2(s.line(0)["state"].toString() == QString("ok"),
+                     qPrintable(s.line(0)["state"].toString() + " " + s.line(0)["message"].toString()));
+        QVERIFY(s.line(0)["ai"].toBool());
+        QCOMPARE(s.server.requests, 1);
+    }
+
+    // The cache: answers of another model are not used, the same wording
+    // with and without a name are two questions, and it stays small.
+    void theCacheKnowsItsModelNamesAndSize() {
+        {
+            QFile file(m_dir.filePath("ai-cache.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(QJsonObject{{"version", 1}, {"model", "other/model"},
+                                                 {"entries", QJsonObject{{"N1 Prozent Mehrwertsteuer auf N2",
+                                                                          QJsonObject{{"understood", true}, {"expression", "N1"}}}}}})
+                           .toJson());
+        }
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["result"].toString(), QString("45.6"));
+            QCOMPARE(s.server.requests, 1);
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("N1"));
+            s.pad.setText("Miete für 6 Monate\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.server.requests, 1);
+            QCOMPARE(s.sent(), QString("Miete für N1 Monate"));
+            QTRY_VERIFY(s.line(0)["state"].toString() != QString("asking"));
+            s.pad.setText("Miete = 850\nMiete für 6 Monate\n");
+            s.pad.setCursorLine(2);
+            QTRY_COMPARE(s.server.requests, 2);
+            QCOMPARE(s.sent(), QString("Miete für N1 Monate\n(names: Miete)"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            QJsonObject entries;
+            for (int i = 0; i < 2100; ++i)
+                entries.insert(QStringLiteral("Satz Nummer N1 Variante %1").arg(QString(QChar(i % 26 + 97)) + QChar(i / 26 % 26 + 97) + QChar(i / 676 + 97)),
+                               QJsonObject{{"understood", false}, {"expression", ""}});
+            QFile file(m_dir.filePath("ai-cache.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(QJsonObject{{"version", 1}, {"model", Ai::defaultModel()}, {"entries", entries}}).toJson());
+        }
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["result"].toString(), QString("45.6"));
+        }
+        QFile file(m_dir.filePath("ai-cache.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(QJsonDocument::fromJson(file.readAll()).object()["entries"].toObject().size() <= 2000);
+    }
+
+    // The key goes to the keyring trimmed, to the client as it is, and into
+    // no file; an empty key is refused, removing has its own call.
+    void theKeyIsStoredOnlyInTheKeyring() {
+        FakeServer server(200, says("N2 * N1%"));
+        AiClient client(server.url());
+        Notepad pad(m_dir.filePath("settings.json"));
+        QStringList stored;
+        bool accept = true;
+        pad.setKeyStore([] { return QString(); }, [&](const QString &k) { stored << k; return accept; });
+        pad.setAi(&client);
+        QVERIFY(!pad.aiHasKey());
+        QVERIFY(!pad.setAiKey(""));
+        QVERIFY(!pad.setAiKey("   "));
+        QVERIFY(stored.isEmpty());
+        QVERIFY(pad.setAiKey("  sk-or-secret-xyz  "));
+        QCOMPARE(stored, QStringList{"sk-or-secret-xyz"});
+        QVERIFY(pad.aiHasKey());
+        pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        pad.setCursorLine(1);
+        QTRY_COMPARE(server.requests, 1);
+        QVERIFY(QString::fromLatin1(server.headers()).contains("Authorization: Bearer sk-or-secret-xyz\r", Qt::CaseInsensitive)
+                || server.headers().endsWith("Bearer sk-or-secret-xyz"));
+        QTRY_COMPARE(pad.lines().value(0).toMap()["state"].toString(), QString("ok"));
+        pad.setAiEnabled(false);
+        pad.setAiEnabled(true);
+        // In no file of calc: neither the key nor a typed number.
+        for (const QFileInfo &f : QDir(m_dir.path()).entryInfoList(QDir::Files)) {
+            QFile file(f.absoluteFilePath());
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QByteArray all = file.readAll();
+            QVERIFY2(!all.contains("sk-or-secret"), qPrintable(f.fileName()));
+            if (f.fileName() == "ai-cache.json")
+                QVERIFY(!all.contains("240") && !all.contains("19 "));
+        }
+        // The keyring refuses: nothing changes.
+        accept = false;
+        QVERIFY(!pad.setAiKey("other"));
+        QVERIFY(pad.aiHasKey());
+        accept = true;
+        QVERIFY(pad.removeAiKey());
+        QCOMPARE(stored.last(), QString());
+        QVERIFY(!pad.aiHasKey());
     }
 
     void switchedOffNothingGoesOut() {

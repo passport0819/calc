@@ -191,10 +191,46 @@ void Notepad::setCursorLine(int line) {
     const int left = m_cursorLine;
     m_cursorLine = line;
     emit cursorLineChanged();
+    int from = int(m_lines.size());
     // The line just left is finished: now the AI may be asked about it.
     if (left >= 0 && left < m_lines.size() && m_lines.at(left).toMap().value("aiHint").toBool())
-        recalculate(left);
+        from = left;
+    // A line the cursor comes back to is being typed again: a question not
+    // yet sent waits until it is left (aiSendNext drops the job).
+    const QVariantMap entered = m_lines.value(line).toMap();
+    if (entered.value("state").toString() == QLatin1String("asking") && entered.value("aiKey").toString() != m_aiAsking)
+        from = qMin(from, line);
+    if (from < m_lines.size())
+        recalculate(from);
     emit currentChanged();
+}
+
+void Notepad::edit(const QString &text, int cursorPosition) {
+    cursorPosition = qBound(0, cursorPosition, int(text.size()));
+    const int line = int(text.left(cursorPosition).count(QLatin1Char('\n')));
+    if (text == m_text) {
+        setCursorLine(line);
+        return;
+    }
+    const int left = m_cursorLine;
+    const bool leftHint = left < m_lines.size() && m_lines.at(left).toMap().value("aiHint").toBool();
+    m_text = text;
+    const QStringList lines = text.split(QLatin1Char('\n'));
+    int from = 0;
+    while (from < lines.size() && from < m_lineTexts.size() && lines.at(from) == m_lineTexts.at(from))
+        ++from;
+    // Leaving a line by typing (Enter) finishes it like leaving it with
+    // the cursor.
+    if (line != left && leftHint)
+        from = qMin(from, left);
+    m_lineTexts = lines;
+    if (line != m_cursorLine) {
+        m_cursorLine = line;
+        emit cursorLineChanged();
+    }
+    emit textChanged();
+    recalculate(from);
+    emit stateChanged();
 }
 
 QVariantMap Notepad::current() const {
@@ -240,6 +276,12 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
             names << e.name;
     }
     const Ai::Masked masked = Ai::mask(expr.trimmed());
+    // A digit calc cannot replace by a placeholder ("A4711", "Q3", a name
+    // like "Konto2") would leave the computer: such a line is not sent.
+    if (!Ai::clean(masked, names)) {
+        map["message"] = map.value("message").toString() + QStringLiteral(" (not sent to the AI: digits calc cannot hide)");
+        return map;
+    }
     const QString key = names.isEmpty() ? masked.text : masked.text + QStringLiteral("\n") + names.join(QLatin1Char(','));
     const QString plainMessage = map.value("message").toString();
 
@@ -251,9 +293,11 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
         }
         const QString aiLine = Ai::unmask(cached.expression, masked.numbers);
         if (!aiLine.isEmpty()) {
-            QVariantMap mended = evaluatePlain(index, prefix + aiLine, env);
-            const QString state = mended.value("state").toString();
-            if (state == QLatin1String("ok") || state == QLatin1String("partial")) {
+            // With the "this time" answers given for the typed line.
+            QVariantMap mended = evaluatePlain(index, prefix + aiLine, env, line);
+            // Only a complete reading: "partial" would show a number for
+            // a cut-off answer ("N2 EUR * N1% +").
+            if (mended.value("state").toString() == QLatin1String("ok")) {
                 mended["ai"] = true;
                 mended["aiLine"] = aiLine;
                 return mended;
@@ -280,11 +324,13 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
         QMetaObject::invokeMethod(this, &Notepad::aiSendNext, Qt::QueuedConnection);
     }
     map["state"] = QStringLiteral("asking");
+    map["aiKey"] = key;
     map["message"] = QStringLiteral("asking the AI…");
     return map;
 }
 
-QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<Env> &env) {
+QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<Env> &env, const QString &choicesLine) {
+    const QString choiceKey = choicesLine.isEmpty() ? line : choicesLine;
     QVariantMap map{{"state", "empty"}, {"result", QString()}, {"number", QString()}, {"readAs", QString()},
                     {"message", QString()}, {"name", QString()}, {"questions", QVariantList()},
                     {"remembered", QVariantList()}, {"hasUnit", false}};
@@ -337,11 +383,11 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
         placeholders.insert(placeholder, e.name);
     }
 
-    const QMap<QString, QString> choices = choicesFor(line);
+    const QMap<QString, QString> choices = choicesFor(choiceKey);
     const FreeText::Translation t = FreeText::translate(withReferences, choices);
 
     QVariantList remembered;
-    const QMap<QString, QString> once = m_lineChoices.value(line);
+    const QMap<QString, QString> once = m_lineChoices.value(choiceKey);
     for (const QString &key : t.answered)
         if (m_always.contains(key) && !once.contains(key))
             remembered << QVariantMap{{"key", key}, {"label", rememberedLabel(key, m_always.value(key))}};
@@ -598,12 +644,23 @@ bool Notepad::aiHasKey() {
 }
 
 bool Notepad::setAiKey(const QString &key) {
-    if (!m_keyStore || !m_keyStore(key.trimmed()))
+    // Enter in an empty key field must not remove the saved key.
+    if (key.trimmed().isEmpty())
         return false;
-    m_aiHasKey = !key.trimmed().isEmpty();
+    return storeAiKey(key.trimmed());
+}
+
+bool Notepad::removeAiKey() {
+    return storeAiKey(QString());
+}
+
+bool Notepad::storeAiKey(const QString &key) {
+    if (!m_keyStore || !m_keyStore(key))
+        return false;
+    m_aiHasKey = !key.isEmpty();
     m_aiKeyChecked = true;
     if (m_ai)
-        m_ai->setKey(key.trimmed());
+        m_ai->setKey(key);
     // A new key may succeed where the old one failed.
     m_aiFailed.clear();
     emit aiChanged();
@@ -631,8 +688,26 @@ void Notepad::setKeyStore(std::function<QString()> load, std::function<bool(cons
     emit aiChanged();
 }
 
+bool Notepad::aiJobStillWanted(const QString &key) const {
+    // A line with that wording still waits for the AI and is not the one
+    // being typed.
+    for (int i = 0; i < m_lines.size(); ++i) {
+        const QVariantMap map = m_lines.at(i).toMap();
+        if (i != m_cursorLine && map.value("state").toString() == QLatin1String("asking")
+            && map.value("aiKey").toString() == key)
+            return true;
+    }
+    return false;
+}
+
 void Notepad::aiSendNext() {
-    if (!m_ai || !m_aiAsking.isEmpty() || m_aiQueue.isEmpty())
+    if (!m_ai || !m_aiAsking.isEmpty())
+        return;
+    // Checked again now: since it was queued the line may have changed,
+    // gone, or the cursor may have come back to it.
+    while (!m_aiQueue.isEmpty() && !aiJobStillWanted(m_aiQueue.first().key))
+        m_aiQueue.removeFirst();
+    if (m_aiQueue.isEmpty())
         return;
     const AiJob job = m_aiQueue.takeFirst();
     m_aiAsking = job.key;

@@ -1,0 +1,11 @@
+# Round 4 (17.11.2026), stronger models (the owner's click of 15.11.2026).
+# Parameters from openrouter.ai/api/v1/models/<id>/endpoints, 17.11.2026:
+# Sonnet 5.5 and GPT-6.1 Terra take no temperature. DeepSeek V4 Pro runs at
+# the allowed DeepInfra and Azure only (provider.only), never at DeepSeek,
+# SiliconFlow, Alibaba, Baidu, Novita, StreamLake or the other unlisted ones.
+anthropic/claude-sonnet-5.5 low notemp
+google/gemini-3.8-flash low
+openai/gpt-6.1-terra off notemp
+deepseek/deepseek-v4-pro off
+# Smoke test 17.11.2026: Sonnet 5.5 and Gemini 3.8 Flash refuse "off"
+# ("Reasoning is mandatory for this endpoint"), so they think briefly (low).

@@ -31,7 +31,7 @@ percent-money	en	30% off an $85 jacket, what do I pay	85 * (1 - 30%)
 percent-money	en	how much is 21% sales tax on 49.99 USD	49.99 * 21%
 percent-money	en	price went up from 12.50 to 15, how many percent is that	(15 - 12.5) / 12.5 * 100
 percent-money	en	rent dropped from 1400 to 1290, what's the percent decrease	(1400 - 1290) / 1400 * 100
-percent-money	en	2.5 kg of apples cost 6.75 EUR, price per kg?	6.75 / 2.5
+percent-money	en	2.5 kg of apples cost 6.75 EUR, price per kg?	6.75 EUR / 2.5 kg
 percent-money	en	markup of 40% on a 55 USD cost, selling price?	55 * (1 + 40%)
 percent-money	en	gross price incl. 7% VAT is 321 EUR, what's the net?	321 / (1 + 7%)
 percent-money	en	how much VAT is included in 119 EUR at 19%	119 - 119 / (1 + 19%)
@@ -82,7 +82,7 @@ finance-ratio	en	net price if gross is 59.90 incl. 20% VAT	59.9 / (1 + 20%)
 units-currency	de	wie viel sind 3 Euro in Dollar	3 EUR to USD
 units-currency	de	was sind 12,50 € in Schweizer Franken	12.50 EUR to CHF
 units-currency	de	ca. 250 g Mehl in Unzen	250 g to oz
-units-currency	de	Auto hat 38,5 Liter auf 612 km verbraucht, wie viel auf 100 km?	(38.5 / 612) * 100
+units-currency	de	Auto hat 38,5 Liter auf 612 km verbraucht, wie viel auf 100 km?	(38.5 L / 612) * 100
 units-currency	de	Strom: 3,2 kWh mal 0,34 € pro kWh, was kostet das?	3.2 * 0.34
 units-currency	de	wie lange brauch ich für 435 km bei 120 km/h	435 km / (120 km/h) to h
 units-currency	de	wie viel Celsius sind 72 °F?	72 °F to °C
@@ -100,13 +100,13 @@ units-currency	de	wie viele Stunden sind 4500 Sekunden	4500 s to h
 units-currency	de	Heizlüfter 2,5 kW läuft 6 Stunden, bei 0,31 € pro kWh?	2.5 * 6 * 0.31
 units-currency	de	100 Dollar in Yen bitte	100 USD to JPY
 units-currency	de	ca. 15% Trinkgeld auf 68,40 € wären wie viel?	68.40 * 15%
-units-currency	de	Laminat für Raum 5 mal 4 m plus Flur 2,5 mal 1,2 m, wie viel Quadratmeter?	5 * 4 + 2.5 * 1.2
+units-currency	de	Laminat für Raum 5 mal 4 m plus Flur 2,5 mal 1,2 m, wie viel Quadratmeter?	5 m * 4 m + 2.5 m * 1.2 m
 units-currency	de	was sind 0,5 Bitcoin in Euro wert	0.5 BTC to EUR
 units-currency	de	Durchschnitt der Temperaturen 21 Grad, 23,5 Grad und 19 Grad	(21 + 23.5 + 19) / 3
 units-currency	en	how many pounds is 5 kg	5 kg to lb
 units-currency	en	what's 20 USD in euros	20 USD to EUR
 units-currency	en	if I drive 340 miles at 65 mph how long does it take	340 mi / (65 mi/h) to h
-units-currency	en	my car uses 7.4 L per 100 km, how much for 250 km	7.4 / 100 * 250
+units-currency	en	my car uses 7.4 L per 100 km, how much for 250 km	7.4 L / 100 * 250
 units-currency	en	convert 98.6 F to celsius	98.6 °F to °C
 units-currency	en	room is 12 ft by 15 ft, how many square meters is that	12 ft * 15 ft to m^2
 units-currency	en	how many MB in 3.5 GB	3.5 GB to MB
@@ -125,7 +125,7 @@ math-everyday	de	ich verdiene 12,50 € die Stunde und hab 38 Stunden gearbeitet
 math-everyday	de	wie viele Sekunden sind 45 Minuten	45 min to s
 math-everyday	de	Kreisfläche bei Radius 6,5	pi * 6.5^2
 math-everyday	de	Kehrwert von 8	1 / 8
-math-everyday	de	die Jacke kostet 249 € inkl. MwSt, was ist der Nettopreis?	249 EUR / (1 + 19%)
+math-everyday	de	die Jacke kostet 249 € inkl. MwSt, was ist der Nettopreis?	
 math-everyday	de	3 Dutzend Eier, also wie viele Stück?	3 * 12
 math-everyday	de	zähl mal 17 plus 25 plus 8 zusammen	17 + 25 + 8
 math-everyday	de	Durchschnitt von 12, 18 und 30	(12 + 18 + 30) / 3

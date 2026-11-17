@@ -34,6 +34,12 @@ struct Masked {
 // Replaces the numbers FreeText reads in line by N1, N2, ...
 Masked mask(const QString &line);
 
+// True when the masked line and the names hold no digit of the user any
+// more: none glued to a word ("A4711", "Q3"), none in another script
+// ("１２３"), no typed "N1" that would pass for a placeholder. A line that
+// is not clean is never sent.
+bool clean(const Masked &masked, const QStringList &names = {});
+
 // Puts the numbers back into a model's expression. Fails (empty result,
 // *error set) when a placeholder is missing or one is used that was never
 // sent: the model has lost or invented a number.
@@ -144,4 +150,7 @@ private:
     bool m_retried = false;
     QNetworkRequest m_request;
     QByteArray m_body;
+    // Counts ask() and cancel(): a retry scheduled for one request never
+    // sends another.
+    quint64 m_generation = 0;
 };

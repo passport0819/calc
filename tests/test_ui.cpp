@@ -1671,8 +1671,51 @@ private slots:
         QTRY_VERIFY(find("aiKeyField"));
         QCOMPARE(find("aiKeyField")->property("echoMode").toInt(), 2); // TextInput.Password
         QCOMPARE(find("aiKeyState")->property("text").toString(), QString("OpenRouter key: saved in the keyring"));
+        // Enter in the empty field must not remove the saved key.
+        QStringList stored;
+        m_notepad->setKeyStore([] { return QString("k"); }, [&](const QString &k) { stored << k; return true; });
+        QVERIFY(m_notepad->aiHasKey());
+        QMetaObject::invokeMethod(find("aiKeyField"), "forceActiveFocus");
+        settle();
+        press(Qt::Key_Return);
+        QVERIFY2(stored.isEmpty(), qPrintable(stored.join(',')));
+        QVERIFY(m_notepad->aiHasKey());
+        type(" sk-test ");
+        press(Qt::Key_Return);
+        QCOMPARE(stored, QStringList{"sk-test"});
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+    }
+
+    // Enter at the start of a sentence moves it onto the cursor line: it
+    // is still being typed, so nothing goes out until it is left.
+    void enterAtTheLineStartSendsNothing() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        freshNotepad();
+        type("Trinkgeld 10 Prozent auf 47 Euro"); // a wording the pad has not cached
+        press(Qt::Key_Home, Qt::ControlModifier); // the line wraps: to its very start
+        // The editor hands over text and cursor together, so the moved
+        // sentence is never queued, not even for a moment.
+        bool queued = false;
+        const QMetaObject::Connection watch = connect(m_notepad, &Notepad::linesChanged, this, [&] {
+            if (m_notepad->lines().value(1).toMap().value("state").toString() == QLatin1String("asking"))
+                queued = true;
+        });
+        press(Qt::Key_Return);
+        QTest::qWait(300);
+        disconnect(watch);
+        QVERIFY(!queued);
+        QCOMPARE(notepadText(), QString("\nTrinkgeld 10 Prozent auf 47 Euro"));
+        QCOMPARE(m_notepad->cursorLine(), 1);
+        QCOMPARE(server.requests, 0);
+        press(Qt::Key_Up);
+        QTRY_COMPARE(server.requests, 1);
+        QTRY_COMPARE(resultOf(1), QString("4.7"));
         m_notepad->setAi(nullptr);
         QFile::remove(m_notepad->aiCachePath());
     }

@@ -57,6 +57,8 @@ A click on „AI ✓“ puts that calculation in place of the sentence.
 - Only lines Calc does not understand are sent, and only once you leave them.
 - Every number is replaced by N1, N2 … before sending, so only the wording
   leaves your computer. Names of earlier lines go along, their values do not.
+  A line with digits Calc cannot replace (inside a word such as „A4711“ or
+  „Q3“, in a name such as „Konto2“, or in another script) is not sent at all.
 - Requests go only to providers that are not based in China and have known
   server locations (`tools/ai-bench/providers.json`), without cookies.
 - Answers are remembered by wording in `~/.local/state/calc/ai-cache.json`.

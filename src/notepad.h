@@ -66,6 +66,11 @@ public:
     QVariantList lines() const { return m_lines; }
     int cursorLine() const { return m_cursorLine; }
     void setCursorLine(int line);
+    // A change typed in the editor: the new text and where the cursor now
+    // is, so the line with the cursor is known while the lines are
+    // calculated (setText and then setCursorLine would calculate with the
+    // old cursor line and could ask the AI about the line being typed).
+    Q_INVOKABLE void edit(const QString &text, int cursorPosition);
     QVariantMap current() const;
 
     // The line a text position is in, and where a line starts.
@@ -114,8 +119,10 @@ public:
     // Looks in the keyring once; true when a key is there.
     bool aiHasKey();
     QString aiModel() const { return m_aiModel; }
-    // Stores the OpenRouter key in the keyring (empty: removes it).
+    // Stores the OpenRouter key in the keyring; an empty key is refused.
     Q_INVOKABLE bool setAiKey(const QString &key);
+    // Removes the key from the keyring.
+    Q_INVOKABLE bool removeAiKey();
     // The replacement {start, end, text, cursor} that puts the line the AI
     // found in place of what was typed; empty when the line has none.
     Q_INVOKABLE QVariantMap aiReplacement(int line) const;
@@ -142,7 +149,12 @@ private:
         bool valid;
     };
     QVariantMap evaluateLine(int index, const QString &line, const QList<Env> &env);
-    QVariantMap evaluatePlain(int index, const QString &line, const QList<Env> &env);
+    // choicesLine: whose "this time" answers apply (the typed line when an
+    // AI reading of it is calculated); line itself when empty.
+    QVariantMap evaluatePlain(int index, const QString &line, const QList<Env> &env,
+                              const QString &choicesLine = QString());
+    bool aiJobStillWanted(const QString &key) const;
+    bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);
     void aiSendNext();
     void loadAiCache();
