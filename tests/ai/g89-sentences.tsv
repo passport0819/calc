@@ -1,0 +1,23 @@
+# G89 (17.11.2026): 20 new everyday sentences, none from sentences.tsv, written
+# before any answer was seen. Same columns as sentences.tsv.
+# category	lang	sentence	expected (Calc input syntax; empty = must be "not understood")
+g89	de	Strom kostet 0,38 € pro kWh, wir verbrauchen 3200 kWh im Jahr, was zahlen wir?	3200 * 0.38 EUR
+g89	de	Handyvertrag 24,99 € im Monat über 2 Jahre, was kostet das insgesamt?	24.99 EUR * 12 * 2
+g89	de	ich habe 1450 € Gehalt bekommen und 30 % davon gespart, wie viel ist das?	1450 EUR * 30%
+g89	de	Pizza für 4 Leute kostet 52,40 €, wie viel zahlt jeder?	52.4 EUR / 4
+g89	de	der Zug fährt 280 km in 1,75 Stunden, wie schnell ist das?	280 km / (1.75 h) to km/h
+g89	de	wie viele Minuten sind 3,5 Stunden?	3.5 h to min
+g89	de	Miete stieg von 780 € auf 850 €, um wie viel Prozent?	(850 - 780) / 780 * 100
+g89	de	Rabatt von 15 % auf 129 €, was kostet es dann?	129 EUR * (1 - 15%)
+g89	de	wie viel sind 75 Dollar in Euro?	75 USD to EUR
+g89	de	Zimmer 4,2 m mal 3,8 m, wie viele Quadratmeter?	4.2 m * 3.8 m
+g89	de	Benzin 1,79 € pro Liter, ich tanke 42 Liter, was kostet das?	42 * 1.79 EUR
+g89	de	Rechnung 68 €, dazu 10 % Trinkgeld, wie viel insgesamt?	68 EUR * (1 + 10%)
+g89	de	3 Kisten Wasser zu je 5,49 € und 2 Brote zu je 3,20 €	3 * 5.49 EUR + 2 * 3.2 EUR
+g89	de	wie viel Grad Fahrenheit sind 37 °C?	37 °C to °F
+g89	de	morgen Zahnarzt um halb drei	
+g89	de	das Fahrrad hat 899 € gekostet, war ein Schnäppchen	
+g89	en	recipe needs 250 g of flour for 4 people, how much for 6 people?	250 g * 6 / 4
+g89	en	I run 5 km in 27 minutes, what is my pace in minutes per km?	27 min / 5
+g89	en	how many pounds is 68 kg?	68 kg to lb
+g89	en	split a 186 dollar bill among 3 friends	186 USD / 3

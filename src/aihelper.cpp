@@ -204,22 +204,168 @@ QString userMessage(const QString &maskedLine, const QStringList &names) {
     return message;
 }
 
+QString systemPromptConvert() {
+    return QString::fromUtf8(R"PROMPT(You turn one line typed into a calculator notepad (German or English) into a small form the calculator fills in and computes. You never calculate anything yourself.
+
+The numbers of the line are replaced by placeholders N1, N2, ... Use every placeholder at least once, unchanged. Never write the value of a placeholder. You may add only small constants the wording implies, such as 100, 12 for a dozen, 2 for half, 24 hours per day, 60 minutes per hour, 1000 g per kg. Never add a number you would have to know (a population, a price, a conversion factor): units and currencies are converted by the calculator; a line that needs a fact is not understood.
+
+The form has three fields:
+- "expression": plain arithmetic without any unit or currency: placeholders, the small constants, + - * / ^, parentheses, percent, functions. Numbers with "." as decimal point.
+- "from": the unit of the expression's result, as the numbers of the line are given, or "" when the result has no unit. Choose it from the list in the schema.
+- "to": the unit or currency the line asks for, or "" when it asks for none or for the "from" unit itself. The calculator converts from "from" to "to".
+
+Expression rules:
+- Percent is postfix: "N1%" already is N1/100, so never divide it by 100 again. N1 percent of N2: "N2 * N1%". Add VAT: "N1 * (1 + N2%)". Remove VAT from a gross price: "N1 / (1 + N2%)". The VAT contained in a gross price: "N1 - N1 / (1 + N2%)". A discount: "N1 * (1 - N2%)".
+- "How many percent" asks for the number of percent: (part / whole) * 100, (new - old) / old * 100 for an increase, (old - new) / old * 100 for a discount or decrease. Write "* 100", never "* 100%"; "from" is then "".
+- Price times amount is money: N1 kWh at N2 EUR/kWh is "N1 * N2" from "EUR". Money divided by an amount is a price per unit: from "EUR/kg", "EUR/L", "EUR/m^2" and so on.
+- A distance divided by a time is a speed: from "km/min", "m/s", "km/h", "mi/h". A distance divided by a speed is a time.
+- Lengths multiplied are an area: from "m^2", "ft^2", "cm^2".
+- A rate per year, per month or per hour is a plain number, never a unit. Interest for one year: "N1 * N2%" from "EUR"; for some months: "N1 * N2% * N3 / 12".
+- When the numbers have different units of the same kind, bring them to the smaller unit with the small constants only: N1 days and N2 hours is "N1 * 24 + N2" from "h"; N1 feet N2 inches is "N1 * 12 + N2" from "in".
+- Currencies are ISO codes in capitals: "€" is EUR, "$" is USD.
+- Functions: sqrt(x) cbrt(x) round(x) abs(x) ln(x) log10(x) sin(x deg) cos(x deg) tan(x deg). Constants: pi, e.
+- Names of earlier lines (listed with the line) stand for their values, with their own unit, and may be used as they are; "from" is then "".
+- Not available: dates, weekdays, today, clock times, facts you would have to know or look up, statistics functions (write an average as a sum divided by the count), variables.
+
+A line that only mentions an amount and asks nothing is not a calculation.
+
+Answer only with JSON: {"understood": true, "expression": "...", "from": "...", "to": "..."}. When the line is not a calculation, or needs something that is not available, answer {"understood": false, "expression": "", "from": "", "to": ""}.
+
+Examples:
+"N1 Prozent Mehrwertsteuer auf N2 Euro" -> {"understood": true, "expression": "N2 * N1%", "from": "EUR", "to": ""}
+"Fernseher N1 € brutto, was ist der Preis ohne N2% Steuer" -> {"understood": true, "expression": "N1 / (1 + N2%)", "from": "EUR", "to": ""}
+"wie viel sind N1 Euro in Dollar" -> {"understood": true, "expression": "N1", "from": "EUR", "to": "USD"}
+"how many minutes are N1 hours" -> {"understood": true, "expression": "N1", "from": "h", "to": "min"}
+"N1 m in N2 Sekunden, wie viel km/h ist das" -> {"understood": true, "expression": "N1 / N2", "from": "m/s", "to": "km/h"}
+"N1 liters cost N2 USD, price per liter" -> {"understood": true, "expression": "N2 / N1", "from": "USD/L", "to": ""}
+"Schnitt von N1, N2 und N3" -> {"understood": true, "expression": "(N1 + N2 + N3) / 3", "from": "", "to": ""}
+"N1 € angelegt, N2 % Zinseszins, N3 Jahre" -> {"understood": true, "expression": "N1 * (1 + N2%)^N3", "from": "EUR", "to": ""}
+"N1 Leute brauchen N2 Stunden, wie lange brauchen N3 Leute" -> {"understood": true, "expression": "N2 * N1 / N3", "from": "h", "to": ""}
+"Miete für ein halbes Jahr" (names: Miete) -> {"understood": true, "expression": "Miete * 6", "from": "", "to": ""}
+"Einkaufsliste für Samstag" -> {"understood": false, "expression": "", "from": "", "to": ""}
+"N1 € für ein Eis finde ich teuer" -> {"understood": false, "expression": "", "from": "", "to": ""}
+"wie viele Tage bis Ostern" -> {"understood": false, "expression": "", "from": "", "to": ""})PROMPT");
+}
+
+QStringList convertUnits() {
+    static const QStringList units = [] {
+        QStringList u{
+            // length, area, volume
+            "mm", "cm", "m", "km", "in", "ft", "yd", "mi", "cm^2", "m^2", "km^2", "ha", "ft^2", "mL", "L", "m^3", "gal",
+            // mass, time
+            "mg", "g", "kg", "t", "oz", "lb", "s", "min", "h", "d", "week", "month", "year",
+            // speed
+            "m/s", "km/min", "km/h", "mi/h", "knot",
+            // energy, power, temperature, data
+            "J", "kcal", "W", "kW", "kWh", "°C", "°F", "K", "bit", "B", "kB", "MB", "GB", "TB",
+        };
+        // The currencies of calc's converter (src/converter.cpp) and Bitcoin.
+        const QStringList currencies{"EUR", "USD", "GBP", "CHF", "JPY", "CNY", "AUD", "BGN", "BRL", "CAD", "CZK", "DKK",
+                                     "HKD", "HUF", "IDR", "ILS", "INR", "ISK", "KRW", "MXN", "MYR", "NOK", "NZD", "PHP",
+                                     "PLN", "RON", "SEK", "SGD", "THB", "TRY", "ZAR", "BTC"};
+        u << currencies;
+        // Prices per unit in the four currencies a German notepad meets most.
+        for (const char *money : {"EUR", "USD", "GBP", "CHF"})
+            for (const char *per : {"kg", "g", "L", "m", "m^2", "km", "h", "kWh"})
+                u << QStringLiteral("%1/%2").arg(QLatin1String(money), QLatin1String(per));
+        return u;
+    }();
+    return units;
+}
+
+QString assemble(const QString &expression, const QString &from, const QString &to, const QStringList &names,
+                 QString *error) {
+    const auto fail = [error](const QString &why) {
+        if (error)
+            *error = why;
+        return QString();
+    };
+    const QString e = expression.trimmed();
+    const QString f = from.trimmed(), t = to.trimmed();
+    if (e.isEmpty())
+        return fail(QStringLiteral("empty expression"));
+    if (e.size() > 200 || e.contains(QLatin1Char('\n')))
+        return fail(QStringLiteral("expression too long"));
+    const QStringList units = convertUnits();
+    if (!f.isEmpty() && !units.contains(f))
+        return fail(QStringLiteral("unit not from the list: %1").arg(f));
+    if (!t.isEmpty() && !units.contains(t))
+        return fail(QStringLiteral("unit not from the list: %1").arg(t));
+    // The expression is plain arithmetic: every word must be a placeholder,
+    // a name, a function or a constant; a unit belongs in "from". Names go
+    // first, the longest first, as they may hold spaces ("Miete Juni").
+    QString words = e;
+    QStringList byLength = names;
+    std::sort(byLength.begin(), byLength.end(), [](const QString &a, const QString &b) { return a.size() > b.size(); });
+    bool usesName = false;
+    for (const QString &name : std::as_const(byLength)) {
+        if (name.trimmed().isEmpty())
+            continue;
+        const QRegularExpression re(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
+                                        .arg(QRegularExpression::escape(name.trimmed())),
+                                    QRegularExpression::UseUnicodePropertiesOption);
+        if (words.contains(re)) {
+            usesName = true;
+            words.replace(re, QStringLiteral(" "));
+        }
+    }
+    words.replace(placeholderPattern(), QStringLiteral(" "));
+    static const QSet<QString> allowed{"sqrt", "cbrt", "round", "abs", "ln", "log10", "sin", "cos", "tan", "deg",
+                                       "pi", "e"};
+    static const QRegularExpression word(QStringLiteral("[\\p{L}_°$€£¥][\\p{L}\\p{N}_]*"),
+                                         QRegularExpression::UseUnicodePropertiesOption);
+    QRegularExpressionMatchIterator it = word.globalMatch(words);
+    while (it.hasNext()) {
+        const QString w = it.next().captured();
+        if (!allowed.contains(w))
+            return fail(QStringLiteral("unit in the expression: %1").arg(w));
+    }
+    // "to" converts the unit of the result; without "from" or a name
+    // there is none ("N1" to USD would make a bare number money).
+    if (!t.isEmpty() && f.isEmpty() && !usesName)
+        return fail(QStringLiteral("\"to\" without a unit to convert"));
+    QString line = e;
+    if (!f.isEmpty()) {
+        // One token stands as it is ("N1 EUR"); anything else in
+        // parentheses, so the unit belongs to the whole result.
+        static const QRegularExpression single(QStringLiteral("^(?:N\\d+|[\\p{L}_][\\p{L}\\p{N}_]*|\\d+(?:\\.\\d+)?)$"),
+                                               QRegularExpression::UseUnicodePropertiesOption);
+        line = (single.match(e).hasMatch() ? e : QStringLiteral("(%1)").arg(e)) + QLatin1Char(' ') + f;
+    }
+    if (!t.isEmpty() && t != f)
+        line += QStringLiteral(" to ") + t;
+    if (error)
+        error->clear();
+    return line;
+}
+
 QByteArray requestBody(const Options &options, const QString &maskedLine, const QStringList &names) {
+    const bool convert = options.form == Options::Convert;
+    QJsonObject properties{{"understood", QJsonObject{{"type", "boolean"}}},
+                           {"expression", QJsonObject{{"type", "string"}}}};
+    QJsonArray required{"understood", "expression"};
+    if (convert) {
+        // "" for no unit; strict schemas need every field, so it is always there.
+        const QJsonObject unit{{"type", "string"},
+                               {"enum", QJsonArray::fromStringList(QStringList{QString()} + convertUnits())}};
+        properties["from"] = unit;
+        properties["to"] = unit;
+        required << "from" << "to";
+    }
     const QJsonObject schema{
         {"type", "object"},
-        {"properties", QJsonObject{{"understood", QJsonObject{{"type", "boolean"}}},
-                                   {"expression", QJsonObject{{"type", "string"}}}}},
-        {"required", QJsonArray{"understood", "expression"}},
+        {"properties", properties},
+        {"required", required},
         {"additionalProperties", false},
     };
     QJsonObject body{
         {"model", options.model},
-        {"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", systemPrompt()}},
+        {"messages", QJsonArray{QJsonObject{{"role", "system"}, {"content", convert ? systemPromptConvert() : systemPrompt()}},
                                 QJsonObject{{"role", "user"}, {"content", userMessage(maskedLine, names)}}}},
-        {"max_tokens", options.reasoning == Options::Low ? 1200 : 200},
+        {"max_tokens", options.reasoning == Options::Low ? 1200 : convert ? 260 : 200},
         {"response_format",
          QJsonObject{{"type", "json_schema"},
-                     {"json_schema", QJsonObject{{"name", "calc_line"}, {"strict", true}, {"schema", schema}}}}},
+                     {"json_schema", QJsonObject{{"name", convert ? "calc_form" : "calc_line"}, {"strict", true}, {"schema", schema}}}}},
         // Only the allowed providers, no fallback to others, and only those
         // that honour every parameter (the JSON form above).
         {"provider", QJsonObject{{"only", QJsonArray::fromStringList(options.providers)},
@@ -236,7 +382,7 @@ QByteArray requestBody(const Options &options, const QString &maskedLine, const 
     return QJsonDocument(body).toJson(QJsonDocument::Compact);
 }
 
-Parsed parseReply(const QByteArray &body) {
+Parsed parseReply(const QByteArray &body, Options::Form form, const QStringList &names) {
     Parsed p;
     QJsonParseError error;
     const QJsonDocument doc = QJsonDocument::fromJson(body, &error);
@@ -265,7 +411,8 @@ Parsed parseReply(const QByteArray &body) {
         content = f.captured(1);
     const QJsonDocument inner = QJsonDocument::fromJson(content.toUtf8(), &error);
     const QJsonObject o = inner.object();
-    if (!inner.isObject() || !o.value("understood").isBool() || !o.value("expression").isString()) {
+    if (!inner.isObject() || !o.value("understood").isBool() || !o.value("expression").isString()
+        || (form == Options::Convert && (!o.value("from").isString() || !o.value("to").isString()))) {
         p.error = QStringLiteral("answer not in the agreed form: %1").arg(content.left(120).simplified());
         return p;
     }
@@ -274,6 +421,19 @@ Parsed parseReply(const QByteArray &body) {
     p.expression = o.value("expression").toString().trimmed();
     if (p.understood && p.expression.isEmpty())
         p.understood = false;
+    if (form == Options::Convert) {
+        p.form = QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact));
+        if (p.understood) {
+            QString why;
+            p.expression = assemble(p.expression, o.value("from").toString(), o.value("to").toString(), names, &why);
+            if (p.expression.isEmpty()) {
+                p.understood = false;
+                p.error = why;
+            }
+        } else {
+            p.expression.clear();
+        }
+    }
     // A calculator line is short; anything long is not one.
     if (p.expression.size() > 200 || p.expression.contains(QLatin1Char('\n'))) {
         p.ok = false;
@@ -352,6 +512,7 @@ void AiClient::cancel() {
 void AiClient::ask(const QString &maskedLine, const QStringList &names) {
     cancel();
     m_asked = maskedLine;
+    m_names = names;
     m_timedOut = false;
     if (m_key.isEmpty()) {
         Answer a;
@@ -437,14 +598,17 @@ void AiClient::finish(QNetworkReply *reply) {
         if (!why.isEmpty())
             a.detail += QStringLiteral(": ") + why.left(160).simplified();
     } else {
-        const Ai::Parsed p = Ai::parseReply(body);
+        const Ai::Parsed p = Ai::parseReply(body, m_options.form, m_names);
         a.provider = p.provider;
         a.cost = p.cost;
+        a.form = p.form;
         if (!p.ok) {
             a.status = Failed;
             a.detail = p.error;
         } else if (!p.understood) {
             a.status = NotUnderstood;
+            // A form calc refused says why ("unit in the expression: kg").
+            a.detail = p.error;
         } else {
             a.status = Ok;
             a.expression = p.expression;

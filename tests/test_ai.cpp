@@ -12,10 +12,19 @@
 
 #include "aihelper.h"
 #include "notepad.h"
+#include "ratetable.h"
 #include "fakeserver.h"
 #include "testregistry.h"
 
 namespace {
+
+// Exchange rates for currency lines: libqalculate's bundled table, nothing
+// fetched, nothing of the user's.
+struct BundledRates {
+    QTemporaryDir dir;
+    RateTable rates{dir.path(), QUrl::fromLocalFile(dir.filePath("none")), QUrl::fromLocalFile(dir.filePath("none")),
+                    QStringLiteral("/usr/share/qalculate"), RateTable::StartLater};
+};
 
 AiClient::Answer askOnce(AiClient &client, const QString &line) {
     AiClient::Answer answer;
@@ -199,6 +208,195 @@ private slots:
         QVERIFY(!p.ok);
         QVERIFY(!Ai::parseReply("<html>").ok);
         QVERIFY(!Ai::parseReply(R"({"error": {"message": "no"}})").ok);
+    }
+
+    // Round 5: the form is put together by calc, and only plain arithmetic
+    // and units from the list get through.
+    void assembleBuildsTheLine_data() {
+        QTest::addColumn<QString>("expression");
+        QTest::addColumn<QString>("from");
+        QTest::addColumn<QString>("to");
+        QTest::addColumn<QStringList>("names");
+        QTest::addColumn<QString>("line"); // empty: refused
+        const QStringList none;
+        QTest::newRow("plain") << "(N1 + N2) / 2" << "" << "" << none << "(N1 + N2) / 2";
+        QTest::newRow("one token") << "N1" << "EUR" << "USD" << none << "N1 EUR to USD";
+        QTest::newRow("parenthesised") << "N2 * N1%" << "EUR" << "" << none << "(N2 * N1%) EUR";
+        QTest::newRow("speed") << "N1 / N2" << "km/min" << "km/h" << none << "(N1 / N2) km/min to km/h";
+        QTest::newRow("same unit twice") << "N1 * N2" << "m^2" << "m^2" << none << "(N1 * N2) m^2";
+        QTest::newRow("temperature") << "N1" << "°F" << "°C" << none << "N1 °F to °C";
+        QTest::newRow("functions") << "sqrt(N1) + sin(N2 deg) * pi + e" << "" << "" << none
+                                   << "sqrt(N1) + sin(N2 deg) * pi + e";
+        QTest::newRow("name") << "Miete * 6" << "" << "USD" << QStringList{"Miete"} << "Miete * 6 to USD";
+        QTest::newRow("name with space") << "Miete Juni / 2" << "" << "" << QStringList{"Miete Juni"} << "Miete Juni / 2";
+        QTest::newRow("name alone") << "Miete" << "EUR" << "" << QStringList{"Miete"} << "Miete EUR";
+        QTest::newRow("unit in expression") << "N1 kg * N2" << "EUR" << "" << none << "";
+        QTest::newRow("currency in expression") << "N1 EUR" << "" << "USD" << none << "";
+        QTest::newRow("euro sign in expression") << "N1 €" << "" << "" << none << "";
+        QTest::newRow("unknown word") << "N1 * Einwohner" << "" << "" << none << "";
+        QTest::newRow("name not on the pad") << "Miete * 6" << "" << "" << none << "";
+        QTest::newRow("from not in list") << "N1" << "furlong" << "" << none << "";
+        QTest::newRow("to not in list") << "N1" << "km" << "parsec" << none << "";
+        QTest::newRow("to without from") << "N1" << "" << "USD" << none << "";
+        QTest::newRow("empty") << " " << "EUR" << "" << none << "";
+        QTest::newRow("too long") << QString(201, '1') << "" << "" << none << "";
+        QTest::newRow("newline") << "N1\nN2" << "" << "" << none << "";
+    }
+    void assembleBuildsTheLine() {
+        QFETCH(QString, expression);
+        QFETCH(QString, from);
+        QFETCH(QString, to);
+        QFETCH(QStringList, names);
+        QFETCH(QString, line);
+        QString why;
+        QCOMPARE(Ai::assemble(expression, from, to, names, &why), line);
+        QCOMPARE(why.isEmpty(), !line.isEmpty());
+    }
+
+    // Every expected calculation of the test list can be written as the
+    // form, and calc gives the same result for it (tests/ai/convert-forms.tsv).
+    void everyExpectedCalculationFitsTheForm() {
+        QHash<QString, int> wanted;
+        {
+            QFile list(QStringLiteral(CALC_SOURCE_DIR "/tests/ai/sentences.tsv"));
+            QVERIFY(list.open(QIODevice::ReadOnly | QIODevice::Text));
+            for (const QString &l : QString::fromUtf8(list.readAll()).split('\n')) {
+                const QStringList c = l.split('\t');
+                if (!l.startsWith('#') && c.size() > 3 && !c.at(3).trimmed().isEmpty())
+                    wanted.insert(c.at(3).trimmed(), 0);
+            }
+        }
+        QVERIFY(wanted.size() > 100);
+        QFile file(QStringLiteral(CALC_SOURCE_DIR "/tests/ai/convert-forms.tsv"));
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        BundledRates rates;
+        Notepad pad(rates.dir.filePath("settings.json"));
+        const auto calc = [&pad](const QString &line) {
+            pad.setText(line);
+            return pad.lines().value(0).toMap();
+        };
+        int checked = 0;
+        for (const QString &l : QString::fromUtf8(file.readAll()).split('\n')) {
+            if (l.trimmed().isEmpty() || l.startsWith('#'))
+                continue;
+            const QStringList c = l.split('\t');
+            QVERIFY2(c.size() >= 3, qPrintable(l));
+            QString why;
+            const QString line = Ai::assemble(c.at(1), c.at(2), c.value(3), {}, &why);
+            QVERIFY2(!line.isEmpty(), qPrintable(c.at(0) + ": " + why));
+            const QVariantMap got = calc(line), expected = calc(c.at(0));
+            QCOMPARE(got.value("state").toString(), QString("ok"));
+            QVERIFY2(got.value("result") == expected.value("result"),
+                     qPrintable(QStringLiteral("%1 -> %2 gives %3, expected %4")
+                                    .arg(c.at(0), line, got.value("result").toString(),
+                                         expected.value("result").toString())));
+            QVERIFY2(wanted.contains(c.at(0)), qPrintable(c.at(0) + " is not in sentences.tsv"));
+            ++wanted[c.at(0)];
+            ++checked;
+        }
+        for (auto it = wanted.cbegin(); it != wanted.cend(); ++it)
+            QVERIFY2(it.value() == 1, qPrintable(it.key() + " has no form"));
+        QCOMPARE(checked, int(wanted.size()));
+    }
+
+    // Every unit of the list is one calc reads.
+    void everyFormUnitIsCalcs() {
+        BundledRates rates;
+        Notepad pad(rates.dir.filePath("settings.json"));
+        const QStringList units = Ai::convertUnits();
+        QCOMPARE(units.size(), int(QSet<QString>(units.cbegin(), units.cend()).size())); // no doubles
+        for (const QString &u : units) {
+            pad.setText(QStringLiteral("2 ") + u);
+            QVERIFY2(pad.lines().value(0).toMap().value("state") == QStringLiteral("ok"), qPrintable(u));
+        }
+        QVERIFY(units.contains("EUR/kg"));
+        QVERIFY(units.contains("km/h"));
+        QVERIFY(!units.contains(QString()));
+    }
+
+    void convertRequestAsksForTheForm() {
+        Ai::Options o = Ai::optionsFor(Ai::defaultModel());
+        o.form = Ai::Options::Convert;
+        const QJsonObject body = QJsonDocument::fromJson(Ai::requestBody(o, "N1 Euro in Dollar", {})).object();
+        const QJsonObject format = body["response_format"].toObject()["json_schema"].toObject();
+        QCOMPARE(format["name"].toString(), QString("calc_form"));
+        QVERIFY(format["strict"].toBool());
+        const QJsonObject schema = format["schema"].toObject();
+        QCOMPARE(schema["required"].toArray(), (QJsonArray{"understood", "expression", "from", "to"}));
+        QCOMPARE(schema["additionalProperties"].toBool(true), false);
+        for (const char *field : {"from", "to"}) {
+            QStringList allowed;
+            for (const QJsonValue &v : schema["properties"].toObject()[field].toObject()["enum"].toArray())
+                allowed << v.toString();
+            QCOMPARE(allowed, QStringList{QString()} + Ai::convertUnits());
+        }
+        const QString system = body["messages"].toArray()[0].toObject()["content"].toString();
+        QCOMPARE(system, Ai::systemPromptConvert());
+        QVERIFY(system.contains("\"from\""));
+        // Everything else as before: only the list, no fallback.
+        QCOMPARE(body["provider"].toObject()["allow_fallbacks"].toBool(true), false);
+        QCOMPARE(body["provider"].toObject()["only"].toArray().size(), Ai::allowedProviders().size());
+        // The expression form is unchanged.
+        o.form = Ai::Options::Expression;
+        const QJsonObject plain = QJsonDocument::fromJson(Ai::requestBody(o, "N1 Euro in Dollar", {})).object();
+        const QJsonObject plainSchema = plain["response_format"].toObject()["json_schema"].toObject()["schema"].toObject();
+        QCOMPARE(plainSchema["required"].toArray(), (QJsonArray{"understood", "expression"}));
+        QCOMPARE(plain["messages"].toArray()[0].toObject()["content"].toString(), Ai::systemPrompt());
+    }
+
+    void parseReplyPutsTheFormTogether() {
+        const auto form = [](const QString &json, const QStringList &names = {}) {
+            return Ai::parseReply(completion(json), Ai::Options::Convert, names);
+        };
+        Ai::Parsed p = form(R"({"understood": true, "expression": "N2 * N1%", "from": "EUR", "to": ""})");
+        QVERIFY(p.ok);
+        QVERIFY(p.understood);
+        QCOMPARE(p.expression, QString("(N2 * N1%) EUR"));
+        QVERIFY(p.form.contains("\"from\":\"EUR\""));
+        p = form(R"({"understood": true, "expression": "Miete * 6", "from": "", "to": "USD"})", {"Miete"});
+        QCOMPARE(p.expression, QString("Miete * 6 to USD"));
+        p = form(R"({"understood": false, "expression": "", "from": "", "to": ""})");
+        QVERIFY(p.ok);
+        QVERIFY(!p.understood);
+        QVERIFY(p.expression.isEmpty());
+        // A form calc refuses gives no number, and says why.
+        p = form(R"({"understood": true, "expression": "N1 kg * N2", "from": "EUR", "to": ""})");
+        QVERIFY(p.ok);
+        QVERIFY(!p.understood);
+        QVERIFY(p.expression.isEmpty());
+        QCOMPARE(p.error, QString("unit in the expression: kg"));
+        p = form(R"({"understood": true, "expression": "N1", "from": "smoot", "to": ""})");
+        QVERIFY(!p.understood);
+        // Without both unit fields it is not the agreed form.
+        p = form(R"({"understood": true, "expression": "N1", "from": "EUR"})");
+        QVERIFY(!p.ok);
+        // The expression form ignores the fields and never assembles.
+        p = Ai::parseReply(completion(R"({"understood": true, "expression": "N1", "from": "EUR", "to": "USD"})"));
+        QCOMPARE(p.expression, QString("N1"));
+        QVERIFY(p.form.isEmpty());
+    }
+
+    void clientAssemblesTheForm() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N1", "from": "EUR", "to": "USD"})"));
+        AiClient client(server.url());
+        client.setKey("test-key");
+        Ai::Options o = client.options();
+        o.form = Ai::Options::Convert;
+        client.setOptions(o);
+        const AiClient::Answer a = askOnce(client, "wie viel sind N1 Euro in Dollar");
+        QCOMPARE(a.status, AiClient::Ok);
+        QCOMPARE(a.expression, QString("N1 EUR to USD"));
+        QVERIFY(a.form.contains("USD"));
+        QCOMPARE(server.body()["response_format"].toObject()["json_schema"].toObject()["name"].toString(),
+                 QString("calc_form"));
+
+        FakeServer refused(200, completion(R"({"understood": true, "expression": "N1 EUR", "from": "", "to": "USD"})"));
+        AiClient client2(refused.url());
+        client2.setKey("test-key");
+        client2.setOptions(o);
+        const AiClient::Answer b = askOnce(client2, "wie viel sind N1 Euro in Dollar");
+        QCOMPARE(b.status, AiClient::NotUnderstood);
+        QCOMPARE(b.detail, QString("unit in the expression: EUR"));
     }
 
     void requestNamesOnlyAllowedProvidersWithoutFallback() {

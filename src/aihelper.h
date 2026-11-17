@@ -49,6 +49,24 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
 // of the answer and examples.
 QString systemPrompt();
 
+// Round 5 ("convert"): instead of a free expression the model fills a form,
+// {"understood", "expression", "from", "to"}. The expression is plain
+// arithmetic (placeholders, the allowed constants, names, functions, no
+// unit); "from" is the unit of its result and "to" the unit asked for, each
+// from convertUnits() (an enum in the JSON schema). calc puts the line
+// together (assemble) and calculates it; the model never sees a result.
+QString systemPromptConvert();
+
+// The units the form offers, as calc reads them ("km/h", "EUR/kg", "°C").
+QStringList convertUnits();
+
+// Puts the form together into one line: "(N1 * N2) EUR to USD". Empty, with
+// *error set, when the expression holds a word that is no placeholder, name,
+// function or constant (a unit belongs in "from"), a unit is not from
+// convertUnits(), or "to" has nothing to convert.
+QString assemble(const QString &expression, const QString &from, const QString &to, const QStringList &names,
+                 QString *error = nullptr);
+
 // The user message: the masked line, and the names of earlier notepad lines
 // it may use ("Miete").
 QString userMessage(const QString &maskedLine, const QStringList &names);
@@ -63,6 +81,10 @@ struct Options {
     // Some models take no temperature (OpenRouter then finds no provider
     // that honours every parameter).
     bool temperature = true;
+    // Expression: the model writes the line (rounds 1-4). Convert: the
+    // model fills the form above (round 5).
+    enum Form { Expression, Convert };
+    Form form = Expression;
 };
 
 // The options a model was measured with (tools/ai-bench/bench.sh): how it
@@ -81,12 +103,15 @@ struct Parsed {
     QString expression;       // with placeholders
     QString error;            // why ok is false
     QString provider;         // who answered ("DeepInfra")
+    QString form;             // Convert only: the form as it arrived, for the record
     double cost = -1;         // US dollars, -1 when not reported
 };
 
 // Reads OpenRouter's answer (an OpenAI-style chat completion whose message
 // content is the agreed JSON).
-Parsed parseReply(const QByteArray &body);
+// With Form::Convert the form is put together with assemble(); names are
+// the earlier lines the expression may use.
+Parsed parseReply(const QByteArray &body, Options::Form form = Options::Expression, const QStringList &names = {});
 
 // The providers calc allows (the owner, 15.11.2026: none with seat or servers in
 // China; unclear locations are not allowed). tools/ai-bench/providers.json
@@ -109,6 +134,7 @@ public:
         QString expression;  // with placeholders, Ok only
         QString detail;      // a short reason for the screen ("offline")
         QString provider;
+        QString form;        // Convert only: the form as it arrived
         double cost = -1;
         qint64 milliseconds = 0;
     };
@@ -144,6 +170,7 @@ private:
     QNetworkAccessManager *m_network = nullptr;
     QPointer<QNetworkReply> m_reply;
     QString m_asked;
+    QStringList m_names;
     QElapsedTimer m_clock;
     QTimer m_timer;
     bool m_timedOut = false;

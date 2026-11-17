@@ -1,0 +1,6 @@
+# Round 5 (17.11.2026), the owner's click of 17.11.2026: the model fills a form
+# (expression, unit "from", unit "to" from calc's list) instead of writing
+# the line; calc puts the line together. Same model and settings as in
+# round 4 (models-round4.txt), compared with results-round4-list2.jsonl.
+#form: convert
+openai/gpt-6.1-terra off notemp

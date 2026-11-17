@@ -29,6 +29,11 @@ if [ "$SMOKE" = yes ]; then RUNS=1; LIMIT="--limit 4"; FILE="$OUT/smoke-$ROUND.j
 else RUNS=2; LIMIT=""; FILE="$OUT/results-$ROUND.jsonl"; fi
 ONLY="$*"
 PIDS=""
+# A round may ask for the form instead of a free expression (round 5):
+# a line "#form: convert" in its models file.
+FORM=$(sed -n 's/^#form: *\([a-z]*\).*/\1/p' "$MODELS" | head -n 1)
+FORM="${FORM:-expression}"
+echo "=== form: $FORM"
 : > "$FILE"
 
 # model id, how much it may think (default, low, off), and "notemp" when it takes no temperature
@@ -46,7 +51,7 @@ while read -r MODEL REASONING TEMPERATURE; do
     echo "=== $MODEL started (log: $OUT/part-$SLUG.log)"
     # shellcheck disable=SC2086
     ( "$CALC" --ai-bench "$LIST" --model "$MODEL" --runs "$RUNS" $LIMIT --reasoning "$REASONING" \
-          ${TEMPERATURE:+--no-temperature} --out "$OUT/part-$SLUG.jsonl" > "$OUT/part-$SLUG.log" 2>&1 \
+          --form "$FORM" ${TEMPERATURE:+--no-temperature} --out "$OUT/part-$SLUG.jsonl" > "$OUT/part-$SLUG.log" 2>&1 \
       && echo "=== $MODEL done" ) || echo "!!! $MODEL failed, see $OUT/part-$SLUG.log" &
     PIDS="$PIDS $!"
 done < "$MODELS"

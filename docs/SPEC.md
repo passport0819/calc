@@ -366,6 +366,20 @@ calculates; calc calculates its line like a typed one.
   `calc --ai-rejudge FILE.jsonl` judges measured answers again with today's
   checks (nothing goes out); `tools/ai-bench/analyze.py` sorts the misses by
   cause and works out combinations of models from the measured answers.
+- **The form (round 5, `Ai::Options::Convert`):** instead of writing the
+  line, the model fills `{understood, expression, from, to}` under a strict
+  schema whose `from` and `to` are enums of `Ai::convertUnits()` (calc's
+  units, the converter's currencies and BTC, prices per unit in EUR, USD,
+  GBP and CHF). `Ai::assemble` puts it together as "(expression) from to
+  to"; the expression may hold only placeholders, constants, names of
+  earlier lines and the functions and constants listed above, so a unit
+  there, a unit outside the list or "to" with nothing to convert is refused
+  with a reason. The assembled line then goes through the same checks as
+  above. One request per line; the model never sees a result.
+  `calc --ai-bench … --form convert` measures it; a models file with the line
+  `#form: convert` (`tools/ai-bench/models-round5.txt`) makes `bench.sh` do
+  so. `tests/ai/convert-forms.tsv` writes every expected calculation of the
+  test list as a form.
 
 ## Date calculation (DateCalc)
 

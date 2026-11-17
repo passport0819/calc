@@ -5,7 +5,7 @@
 //       Every expected expression must be calculated by calc itself, and
 //       says which sentences calc already understands without AI.
 //   calc --ai-bench FILE --model ID [--runs N] [--reasoning default|low|off] [--no-temperature] [--limit N]
-//        [--timeout MS] [--out FILE.jsonl]
+//        [--timeout MS] [--form expression|convert] [--out FILE.jsonl]
 //       Sends every sentence (masked: numbers are placeholders) to the model
 //       at OpenRouter, calculates the answer with calc, compares it with the
 //       expected result and prints one JSON line per request. The key comes
@@ -250,6 +250,9 @@ void judge(LineCalculator &calc, const QString &expected, const Ai::Masked &m, A
         }
     } else if (status == AiClient::NotUnderstood) {
         verdict = expected.isEmpty() ? "correct-decline" : "declined";
+        // A form calc refused says why; a plain "no" from the model does not.
+        if (detail != AiClient::describe(AiClient::NotUnderstood))
+            why = detail;
     } else {
         verdict = "fault";
         why = detail;
@@ -390,6 +393,12 @@ int bench(const QStringList &args) {
     const QString reasoning = option("--reasoning", "default");
     options.reasoning = reasoning == "low" ? Ai::Options::Low : reasoning == "off" ? Ai::Options::Off : Ai::Options::Default;
     options.temperature = !args.contains("--no-temperature");
+    const QString form = option("--form", "expression");
+    if (form != QLatin1String("expression") && form != QLatin1String("convert")) {
+        out(QStringLiteral("--form is expression or convert"));
+        return 2;
+    }
+    options.form = form == QLatin1String("convert") ? Ai::Options::Convert : Ai::Options::Expression;
     client.setOptions(options);
     client.setTimeout(option("--timeout", "20000").toInt());
 
@@ -410,7 +419,7 @@ int bench(const QStringList &args) {
 
             QString verdict, line, why, got;
             judge(calc, r.expected, m, answer.status, answer.expression, answer.detail, &verdict, &line, &why, &got);
-            const QJsonObject record{
+            QJsonObject record{
                 {"model", model},       {"run", run},
                 {"category", r.category}, {"lang", r.lang},
                 {"sentence", r.sentence}, {"masked", m.text},
@@ -420,6 +429,10 @@ int bench(const QStringList &args) {
                 {"provider", answer.provider}, {"ms", answer.milliseconds},
                 {"cost", answer.cost},
             };
+            if (options.form == Ai::Options::Convert) {
+                record["format"] = "convert";
+                record["form"] = answer.form;
+            }
             const QByteArray json = QJsonDocument(record).toJson(QJsonDocument::Compact);
             if (log.isOpen()) {
                 log.write(json + '\n');
