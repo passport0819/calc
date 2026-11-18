@@ -2136,6 +2136,430 @@ private slots:
         QFile::remove(m_notepad->aiCachePath());
     }
 
+    // UIQ-1: the AI settings dialog has the keyboard while it is open,
+    // opened the way the user opens it (navigation, then the entry), without
+    // clicking into it. Esc closes it; typing and Ctrl+V go into its key
+    // field only, never into the number or the notepad behind it (a pasted
+    // key must never land in the saved notepad). Closing gives the keyboard
+    // back.
+    void aiSettingsHasTheKeyboard() {
+        m_notepad->setKeyStore([] { return QString(); }, [](const QString &) { return true; });
+        // Tall enough that the last entry of the navigation pane is in view.
+        resize(400, 1100);
+        auto openDialog = [&] {
+            clickKey("nav");
+            QTRY_VERIFY(find("nav_ai"));
+            QQuickItem *entry = find("nav_ai");
+            QVERIFY(entry->mapToScene(QPointF(0, entry->height())).y() <= m_window->height());
+            click(entry);
+            QTRY_VERIFY(find("aiKeyField"));
+            QTRY_VERIFY(!find("nav_standard")); // the navigation pane is gone
+            settle();
+        };
+        auto keyField = [&] {
+            QQuickItem *field = find("aiKeyField");
+            return field ? field->property("text").toString() : QStringLiteral("<no key field>");
+        };
+
+        // Scientific: a calculation behind the dialog.
+        type("12+3");
+        QCOMPARE(display(), QString("3"));
+        openDialog();
+        if (QTest::currentTestFailed())
+            return;
+        type("5");
+        QCOMPARE(keyField(), QString("5"));
+        QGuiApplication::clipboard()->setText("sk-or-test");
+        press(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(keyField(), QString("5sk-or-test"));
+        QCOMPARE(display(), QString("3"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("aiKeyField"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("3")); // Esc closed the dialog, it did not press C
+        QCOMPARE(find("expression")->property("text").toString(), QString("12 +"));
+        press(Qt::Key_4);
+        QCOMPARE(display(), QString("34"));
+
+        // Standard: the notepad behind the dialog.
+        freshNotepad();
+        type("1 + 1");
+        openDialog();
+        if (QTest::currentTestFailed())
+            return;
+        type("123");
+        press(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(keyField(), QString("123sk-or-test"));
+        QCOMPARE(notepadText(), QString("1 + 1"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("aiKeyField"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("1 + 1"));
+        QVERIFY(!m_notepad->text().contains("sk-or-test"));
+        type("0");
+        QCOMPARE(notepadText(), QString("1 + 10"));
+        QCOMPARE(focusName(), QString("notepad"));
+        QGuiApplication::clipboard()->clear();
+        resize(400, 640);
+    }
+
+    // UIQ-2: the three answers of the Pfund question fit the window at its
+    // smallest and its default size: inside the window and the bar under
+    // the notepad, clear of the question and of each other, every label at
+    // its full size. A click on the third one answers with it.
+    void pfundAnswersFit_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::newRow("320x500") << 320 << 500;
+        QTest::newRow("400x640") << 400 << 640;
+    }
+
+    void pfundAnswersFit() {
+        QFETCH(int, width);
+        QFETCH(int, height);
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        resize(width, height);
+        freshNotepad();
+        type("Miete = 850");
+        press(Qt::Key_Return);
+        // A wording of its own per size: an answer given "this time" stays
+        // with its line.
+        type(qPrintable(QString("%1 Pfund in Euro").arg(width)));
+        QCOMPARE(resultOf(1), QString("?"));
+        const QRectF bar = scene(find("infoBar")).adjusted(-0.5, -0.5, 0.5, 0.5);
+        const QRectF always = scene(find("answerAlways"));
+        QList<QRectF> answers;
+        for (const char *option : {"lb", "pfund_de", "GBP"}) {
+            QQuickItem *key = find(QString("key_answer_") + option);
+            QVERIFY2(key, option);
+            const QRectF r = scene(key);
+            QVERIFY2(bar.contains(r), qPrintable(QString("%1 at %2,%3 %4x%5 is outside the bar").arg(option)
+                                                     .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
+            QVERIFY2(!r.intersects(always), option);
+            const qreal needed = key->property("implicitContentWidth").toReal()
+                                 + key->property("leftPadding").toReal() + key->property("rightPadding").toReal();
+            QVERIFY2(key->width() + 0.5 >= needed, qPrintable(QString("%1: %2 < %3").arg(option).arg(key->width()).arg(needed)));
+            answers << r;
+        }
+        checkGeometry(QString("%1x%2 Pfund question").arg(width).arg(height));
+        const QRectF notepadBox = scene(find("notepadFlick"));
+        for (const QRectF &r : answers)
+            QVERIFY(!r.intersects(notepadBox));
+        clickKey("answer_GBP");
+        QVERIFY2(resultOf(1).contains(" €"), qPrintable(resultOf(1)));
+        QVERIFY(!find("key_answer_GBP"));
+        QVERIFY(!QFile::exists(m_notepad->settingsPath()));
+        clickKey("C");
+    }
+
+    // UIQ-3: the buttons of remembered answers never lie over the "read as"
+    // text and stay inside the bar and the window, labels at full size. A
+    // click forgets the answer it names, the other stays.
+    void rememberedAnswersFit_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<int>("height");
+        QTest::newRow("320x500") << 320 << 500;
+        QTest::newRow("400x640") << 400 << 640;
+    }
+
+    void rememberedAnswersFit() {
+        QFETCH(int, width);
+        QFETCH(int, height);
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        resize(width, height);
+        freshNotepad();
+        type("1.500 kg");
+        QCOMPARE(resultOf(0), QString("?"));
+        m_notepad->answer(0, "dot3", "thousands", true);
+        press(Qt::Key_Return);
+        type("10 Pfund in kg");
+        QCOMPARE(resultOf(1), QString("?"));
+        m_notepad->answer(1, "pfund", "lb", true);
+        press(Qt::Key_Return);
+        type("1.500 kg in Pfund");
+        settle();
+        QCOMPARE(m_notepad->current().value("remembered").toList().size(), 2);
+        QQuickItem *readAs = find("readAs");
+        QVERIFY(readAs);
+        QCOMPARE(readAs->property("text").toString(), QString("read as: 1500 kilogram → pound"));
+        QVERIFY2(!readAs->property("truncated").toBool(), "the reading must show whole");
+        const QRectF bar = scene(find("infoBar")).adjusted(-0.5, -0.5, 0.5, 0.5);
+        const QRectF text = scene(readAs);
+        for (const char *key : {"key_forget_dot3", "key_forget_pfund"}) {
+            QQuickItem *button = find(key);
+            QVERIFY2(button, key);
+            const QRectF r = scene(button);
+            QVERIFY2(bar.contains(r), qPrintable(QString("%1 at %2,%3 %4x%5 is outside the bar").arg(key)
+                                                     .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
+            QVERIFY2(!r.intersects(text), qPrintable(QString("%1 lies over the reading").arg(key)));
+            const qreal needed = button->property("implicitContentWidth").toReal()
+                                 + button->property("leftPadding").toReal() + button->property("rightPadding").toReal();
+            QVERIFY2(button->width() + 0.5 >= needed, qPrintable(QString("%1: %2 < %3").arg(key).arg(button->width()).arg(needed)));
+        }
+        checkGeometry(QString("%1x%2 remembered answers").arg(width).arg(height));
+        clickKey("forget_pfund");
+        QCOMPARE(resultOf(2), QString("?"));
+        QCOMPARE(m_notepad->rememberedKeys(), QStringList{"dot3"});
+        // Without remembered answers the bar is one line again.
+        clickKey("C");
+        m_notepad->forget("dot3");
+        QFile::remove(m_notepad->settingsPath());
+        type("5 kg in lb");
+        QVERIFY(!find("key_forget_dot3"));
+        QCOMPARE(find("infoBar")->height(), qreal(qRound(m_theme->fontSize() * 2.2)));
+        clickKey("C");
+    }
+
+    // UIQ-4: on a line the AI read with a remembered answer, "AI ✓" and the
+    // forget button sit side by side; a click on either does what it says.
+    void aiCheckAndForgetSideBySide() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        QFile::remove(m_notepad->aiCachePath());
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        freshNotepad();
+        type("1.500 + 1");
+        m_notepad->answer(0, "dot3", "thousands", true);
+        QCOMPARE(resultOf(0), QString("1,501"));
+        press(Qt::Key_Return);
+        type("19 Prozent Mehrwertsteuer auf 1.500 Euro");
+        press(Qt::Key_Return);
+        QTRY_VERIFY2(resultOf(1) == QString("285"), qPrintable(resultOf(1)));
+        QCOMPARE(server.requests, 1);
+        press(Qt::Key_Up);
+        QTRY_VERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
+        QQuickItem *use = find("useAiLine");
+        QQuickItem *forget = find("key_forget_dot3");
+        QVERIFY(use);
+        QVERIFY(forget);
+        QVERIFY2(!scene(use).intersects(scene(forget)), "AI ✓ and the forget button overlap");
+        QVERIFY(!scene(use).intersects(scene(find("readAs"))));
+        QVERIFY(!scene(forget).intersects(scene(find("readAs"))));
+        checkGeometry("AI line with a remembered answer");
+        click(use);
+        QTRY_COMPARE(notepadText(), QString("1.500 + 1\n1.500 * 19%\n"));
+        QCOMPARE(m_notepad->rememberedKeys(), QStringList{"dot3"}); // still remembered
+        QVERIFY(!find("useAiLine"));
+        press(Qt::Key_Up);
+        clickKey("forget_dot3");
+        QVERIFY(m_notepad->rememberedKeys().isEmpty());
+        QCOMPARE(resultOf(1), QString("?"));
+        clickKey("C");
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+        QFile::remove(m_notepad->settingsPath());
+    }
+
+    // UIQ-7, PD-8: one history entry can be deleted, in the side pane and
+    // in the sheet, in Standard and Scientific: a small button shows on the
+    // entry under the mouse, and a right-click offers "Delete". Neither
+    // recalls the entry. An entry Scientific cannot recall (a notepad
+    // result with a unit) can still be deleted.
+    void historyEntryCanBeDeleted() {
+        const auto centre = [](QQuickItem *item) {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        resize(1100, 800);
+        m_calc->clearHistory();
+        type("5+3=");
+        type("2*4=");
+        type("9");
+        clickKey("tabhistory");
+        QQuickItem *older = find("history_1");
+        QVERIFY(older);
+        QTest::mouseMove(m_window, centre(older));
+        settle();
+        QVERIFY(find("key_historydelete_1"));
+        QVERIFY(!find("key_historydelete_0")); // only on the entry under the mouse
+        clickKey("historydelete_1");
+        QCOMPARE(m_calc->history().size(), 1);
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("2 × 4 ="));
+        QCOMPARE(display(), QString("9")); // nothing recalled
+        QCOMPARE(find("expression")->property("text").toString(), QString(""));
+
+        // Right-click, then "Delete".
+        QQuickItem *entry = find("history_0");
+        QVERIFY(entry);
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(entry));
+        QTRY_VERIFY(find("historyMenuDelete"));
+        settle();
+        QCOMPARE(m_calc->history().size(), 1); // the menu alone deletes nothing
+        click(find("historyMenuDelete"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_calc->history().size(), 0);
+        QCOMPARE(display(), QString("9"));
+        press(Qt::Key_1);
+        QCOMPARE(display(), QString("91"));
+
+        // Esc closes the menu and deletes nothing.
+        type("+1=");
+        entry = find("history_0");
+        QVERIFY(entry);
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(entry));
+        QTRY_VERIFY(find("historyMenuDelete"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_calc->history().size(), 1);
+        QCOMPARE(display(), QString("92"));
+
+        // Narrow, Standard: the sheet stays open and the notepad unchanged.
+        resize(400, 640);
+        m_calc->clearHistory();
+        freshNotepad();
+        type("7,4 L / 100 km * 250 km");
+        press(Qt::Key_Return);
+        type("2 + 2");
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 2);
+        clickKey("history");
+        entry = find("history_0");
+        QVERIFY(entry);
+        QTest::mouseMove(m_window, centre(entry));
+        settle();
+        clickKey("historydelete_0");
+        QCOMPARE(m_calc->history().size(), 1);
+        QCOMPARE(m_calc->history().value(0).toMap().value("result").toString(), QString("18.5 L"));
+        QVERIFY(find("history_0")); // the sheet is still open
+        QCOMPARE(notepadText(), QString("7,4 L / 100 km * 250 km\n2 + 2\n"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+
+        // Scientific cannot recall "18.5 L", but can delete it.
+        setMode("scientific");
+        clickKey("history");
+        entry = find("history_0");
+        QVERIFY(entry);
+        QVERIFY(!entry->isEnabled());
+        QTest::mouseMove(m_window, centre(entry));
+        settle();
+        clickKey("historydelete_0");
+        QCOMPARE(m_calc->history().size(), 0);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        press(Qt::Key_5);
+        QCOMPARE(display(), QString("5"));
+        setMode("standard");
+        clickKey("C");
+    }
+
+    // UIQ-9, PD-3, PD-4, SCI-10, CD-6, PD-10: the shortcut list says only
+    // what is true. "Everywhere" holds what works in every mode, each mode
+    // has its own list, and the keys the lists name do what they say. The
+    // list fits and scrolls at 320 × 500 and ends with calc's version.
+    void helpSaysOnlyWhatIsTrue() {
+        QObject *help = root()->findChild<QObject *>("help");
+        QVERIFY(help);
+        const QVariantList sections = help->property("sections").toList();
+        QStringList titles;
+        QMap<QString, QStringList> keys;
+        QMap<QString, QString> all;
+        for (const QVariant &section : sections) {
+            const QVariantMap map = section.toMap();
+            titles << map.value("title").toString();
+            for (const QVariant &row : map.value("rows").toList()) {
+                keys[titles.last()] << row.toList().value(0).toString();
+                all[titles.last()] += row.toList().value(0).toString() + " — " + row.toList().value(1).toString() + "\n";
+            }
+        }
+        QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Scientific", "Programmer", "Converter",
+                                      "Date calculation"}));
+        // Everywhere: only what works in every mode.
+        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+4", "F1", "Esc"}));
+        QVERIFY(!all["Everywhere"].contains("clear"));
+        // History where there is one, the memory keys where they work.
+        for (const char *mode : {"Standard (notepad)", "Scientific"})
+            QVERIFY2(keys[mode].join('|').contains("Ctrl+H"), mode);
+        for (const char *mode : {"Programmer", "Converter", "Date calculation"})
+            QVERIFY2(!all[mode].contains("Ctrl+H"), mode);
+        QVERIFY(keys["Scientific"].contains("Ctrl+M P Q R L"));
+        QVERIFY(keys["Programmer"].contains("Ctrl+M P Q R L"));
+        // Every Scientific key the engine takes.
+        for (const char *k : {"S O T", "U I J", "L / Shift+L", "R / Shift+R", "[ ]", "%", "Ctrl+H / Ctrl+Shift+D"})
+            QVERIFY2(keys["Scientific"].contains(k), k);
+        QVERIFY(!all["Scientific"].contains("Percent"));
+        QVERIFY(all["Converter"].contains("F9") && all["Converter"].contains("Temperature"));
+        QVERIFY(all["Date calculation"].contains("mouse"));
+
+        // The keys do what the list says, through the window.
+        type("2.5");
+        press(Qt::Key_BracketLeft);
+        QCOMPARE(display(), QString("2"));
+        press(Qt::Key_Escape);
+        type("8");
+        press(Qt::Key_L, Qt::ShiftModifier);
+        type("2=");
+        QCOMPARE(display(), QString("3"));
+        press(Qt::Key_Escape);
+        type("0");
+        press(Qt::Key_U);
+        QCOMPARE(display(), QString("1")); // sec 0
+        press(Qt::Key_Escape);
+        QCOMPARE(display(), QString("0"));
+        // Ctrl+H does nothing where the list does not name it.
+        for (const QString &m : {QString("programmer"), QString("date"), QString("converter")}) {
+            setMode(m);
+            press(Qt::Key_H, Qt::ControlModifier);
+            QVERIFY2(!overlayBusy(), qPrintable(m));
+            // F1 and Esc work everywhere.
+            press(Qt::Key_F1);
+            QTRY_VERIFY2(find("helpContent"), qPrintable(m));
+            press(Qt::Key_Escape);
+            QTRY_VERIFY2(!overlayBusy(), qPrintable(m));
+        }
+        // Converter: Esc clears the entry, F9 only for temperatures.
+        setMode("converter", Converter::Length);
+        m_converter->setActiveField(0);
+        type("12");
+        QCOMPARE(m_converter->copyText(), QString("12"));
+        press(Qt::Key_Escape);
+        QCOMPARE(m_converter->copyText(), QString("0"));
+        press(Qt::Key_F9);
+        QCOMPARE(m_converter->copyText(), QString("0"));
+        type("5");
+        press(Qt::Key_F9);
+        QCOMPARE(m_converter->copyText(), QString("5")); // no sign for a length
+        press(Qt::Key_Escape);
+
+        // Fits and scrolls at the smallest size, and ends with the version.
+        QCoreApplication::setApplicationVersion("9.8.7");
+        setMode("scientific");
+        resize(320, 500);
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        QTest::qWait(400); // past the opening animation
+        QQuickItem *content = find("helpContent");
+        const QRectF box = content->mapRectToScene(QRectF(0, 0, content->width(), content->height()));
+        QVERIFY(QRectF(0, 0, 320, 500).contains(box));
+        QVERIFY(content->property("contentHeight").toReal() > content->height());
+        QQuickItem *version = find("helpVersion");
+        QVERIFY(version);
+        QCOMPARE(version->property("text").toString(), QString("Calc 9.8.7"));
+        content->setProperty("contentY", content->property("contentHeight").toReal() - content->height());
+        settle();
+        const QRectF line = version->mapRectToScene(QRectF(0, 0, version->width(), version->height()));
+        QVERIFY2(box.adjusted(-0.5, -0.5, 0.5, 0.5).contains(line), "the version line must be reachable by scrolling");
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        // Without a version (as in the tests) the line is not shown.
+        QCoreApplication::setApplicationVersion(QString());
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        QVERIFY(!find("helpVersion"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+    }
+
     void renderForReview() {
         const QString directory = qEnvironmentVariable("CALC_RENDER_DIR");
         if (directory.isEmpty())
@@ -2295,6 +2719,69 @@ private slots:
             m_notepad->setAi(nullptr);
             QFile::remove(m_notepad->aiCachePath());
         }
+
+        // The Pfund question and remembered answers, narrow and default.
+        closePopups();
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        for (const int width : {320, 400}) {
+            resize(width, width == 320 ? 500 : 640);
+            setMode("standard");
+            clickKey("C");
+            type("Miete = 850");
+            press(Qt::Key_Return);
+            type(qPrintable(QString("%1 Pfund in Euro").arg(width + 1)));
+            save(QString("standard-pfund-%1").arg(width));
+        }
+        for (const int width : {320, 400}) {
+            resize(width, width == 320 ? 500 : 640);
+            clickKey("C");
+            type("1.500 kg");
+            m_notepad->answer(0, "dot3", "thousands", true);
+            press(Qt::Key_Return);
+            type("10 Pfund in kg");
+            m_notepad->answer(1, "pfund", "lb", true);
+            press(Qt::Key_Return);
+            type("1.500 kg in Pfund");
+            save(QString("standard-remembered-%1").arg(width));
+            for (const QString &key : m_notepad->rememberedKeys())
+                m_notepad->forget(key);
+        }
+        QFile::remove(m_notepad->settingsPath());
+        clickKey("C");
+
+        // The shortcut list at the smallest size, top and end.
+        QCoreApplication::setApplicationVersion("0.0.0");
+        resize(320, 500);
+        setMode("scientific");
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        save("help-narrow");
+        QQuickItem *content = find("helpContent");
+        content->setProperty("contentY", content->property("contentHeight").toReal() - content->height());
+        save("help-narrow-end");
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCoreApplication::setApplicationVersion(QString());
+
+        // History with the delete button under the mouse, and its menu.
+        resize(760, 640);
+        m_calc->clearHistory();
+        type("5+3=");
+        type("2*4=");
+        clickKey("tabhistory");
+        QQuickItem *entry = find("history_1");
+        const QPoint centre = entry->mapToScene(QPointF(entry->width() / 2, entry->height() / 2)).toPoint();
+        QTest::mouseMove(m_window, centre);
+        save("history-hover");
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre);
+        QTRY_VERIFY(find("historyMenuDelete"));
+        save("history-menu");
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        m_calc->clearHistory();
+        resize(400, 640);
     }
 };
 

@@ -76,11 +76,20 @@ ApplicationWindow {
     }
 
     function closeTopPopup() {
+        if (aiSettings.visible) { aiSettings.close(); return true }
         if (help.visible) { help.close(); return true }
         if (navigation.visible) { navigation.close(); return true }
         if (pageLoader.item && pageLoader.item.closePopups())
             return true
         if (sheet.visible) { sheet.close(); return true }
+        return false
+    }
+
+    function insideDialog(item) {
+        for (let p = item; p; p = p.parent) {
+            if (p === aiSettings.contentItem)
+                return true
+        }
         return false
     }
 
@@ -92,9 +101,12 @@ ApplicationWindow {
         return false
     }
 
-    // Where typing goes: the notepad's text in Standard mode, the key
-    // handler everywhere else.
+    // Where typing goes: the key field of the AI settings while they are
+    // open, else the notepad's text in Standard mode and the key handler
+    // everywhere else.
     function keyTarget() {
+        if (aiSettings.visible)
+            return aiSettings.keyTarget
         if (mode === "standard" && pageLoader.item && pageLoader.item.editor)
             return pageLoader.item.editor
         return keyHandler
@@ -109,7 +121,7 @@ ApplicationWindow {
         const item = win.activeFocusItem
         if (item === target)
             return
-        if (item && insideOverlay(item))
+        if (item && insideOverlay(item) && (!aiSettings.visible || insideDialog(item)))
             return
         target.forceActiveFocus()
     }
@@ -142,28 +154,37 @@ ApplicationWindow {
             activeEngine.paste(text)
     }
 
-    Shortcut { sequence: "Alt+1"; context: Qt.ApplicationShortcut; onActivated: win.setMode("standard") }
-    Shortcut { sequence: "Alt+2"; context: Qt.ApplicationShortcut; onActivated: win.setMode("scientific") }
-    Shortcut { sequence: "Alt+3"; context: Qt.ApplicationShortcut; onActivated: win.setMode("programmer") }
-    Shortcut { sequence: "Alt+4"; context: Qt.ApplicationShortcut; onActivated: win.setMode("date") }
+    // While the AI settings dialog is open the keyboard is its own: none of
+    // the window's shortcuts acts behind it (Ctrl+V pastes into its key
+    // field, not into the number).
+    readonly property bool dialogOpen: aiSettings.visible
+    Shortcut { sequence: "Alt+1"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("standard") }
+    Shortcut { sequence: "Alt+2"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("scientific") }
+    Shortcut { sequence: "Alt+3"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("programmer") }
+    Shortcut { sequence: "Alt+4"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("date") }
     Shortcut {
         sequence: "Ctrl+H"
         context: Qt.ApplicationShortcut
-        enabled: win.calculatorMode
+        enabled: win.calculatorMode && !win.dialogOpen
         onActivated: win.showList("history")
     }
-    Shortcut { sequences: ["F1"]; context: Qt.ApplicationShortcut; onActivated: help.visible ? help.close() : help.open() }
+    Shortcut {
+        sequences: ["F1"]
+        context: Qt.ApplicationShortcut
+        enabled: !win.dialogOpen
+        onActivated: help.visible ? help.close() : help.open()
+    }
     // The notepad copies and pastes its own text.
     Shortcut {
         sequences: [StandardKey.Copy]
         context: Qt.ApplicationShortcut
-        enabled: win.mode !== "standard"
+        enabled: win.mode !== "standard" && !win.dialogOpen
         onActivated: win.copyNumber()
     }
     Shortcut {
         sequences: [StandardKey.Paste]
         context: Qt.ApplicationShortcut
-        enabled: win.mode !== "standard"
+        enabled: win.mode !== "standard" && !win.dialogOpen
         onActivated: win.pasteNumber()
     }
 
@@ -187,9 +208,9 @@ ApplicationWindow {
                 event.accepted = true
                 return
             }
-            // While help or the navigation pane covers the calculator, a key
-            // must not change a number the user cannot see.
-            if (help.visible || navigation.visible) {
+            // While help, the navigation pane or the AI settings cover the
+            // calculator, a key must not change a number the user cannot see.
+            if (help.visible || navigation.visible || aiSettings.visible) {
                 event.accepted = true
                 return
             }
@@ -301,9 +322,9 @@ ApplicationWindow {
         id: standardPage
         StandardPage {
             showMemoryListKey: !win.paneShown
-            // Help, the navigation pane and the sheet cover the notepad: no
-            // typing behind them.
-            blocked: help.visible || navigation.visible || sheet.visible
+            // Help, the navigation pane, the sheet and the AI settings cover
+            // the notepad: no typing behind them.
+            blocked: help.visible || navigation.visible || sheet.visible || aiSettings.visible
             onOpenMemoryList: win.showList("memory")
         }
     }

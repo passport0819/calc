@@ -5,6 +5,7 @@ import QtQuick.Controls.Material
 // Every keyboard shortcut, opened with F1 or ?.
 Popup {
     id: help
+    objectName: "help"
 
     parent: Overlay.overlay
     modal: true
@@ -25,13 +26,14 @@ Popup {
         border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
     }
 
+    // Each list names only keys that work in its mode (checked against the
+    // engines' handleKey and the window's shortcuts); "Everywhere" holds
+    // only what works in every mode.
     readonly property var sections: [
         {title: qsTr("Everywhere"), rows: [
             ["Alt+1 … Alt+4", qsTr("Standard, Scientific, Programmer, Date calculation")],
-            ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")],
-            ["Ctrl+H", qsTr("History")],
-            ["F1, ?", qsTr("This list")],
-            ["Esc", qsTr("Close a menu, otherwise clear")]
+            ["F1", qsTr("This list (? too, except in the notepad, where it is typed)")],
+            ["Esc", qsTr("Close a menu or this list")]
         ]},
         {title: qsTr("Standard (notepad)"), rows: [
             [qsTr("Type"), qsTr("A calculation per line, German or English: 5 kg in lb, 19 % von 340")],
@@ -41,7 +43,7 @@ Popup {
             ["Enter", qsTr("New line")],
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
-            ["F1", qsTr("This list (? is typed in the notepad)")]
+            ["Ctrl+H", qsTr("History")]
         ]},
         {title: qsTr("Scientific"), rows: [
             ["0–9 . ,", qsTr("Digits and decimal point")],
@@ -49,27 +51,51 @@ Popup {
             ["Enter, =", qsTr("Equals")],
             ["Esc / Delete / Backspace", qsTr("C / CE / delete last digit")],
             ["F9", qsTr("Change sign")],
-            ["%  R  @  Q", qsTr("Percent (Mod in Scientific), 1/x, square root, square")],
-            ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
-            ["Ctrl+Shift+D", qsTr("Clear history")],
             ["( )", qsTr("Parentheses")],
+            ["%", qsTr("Mod")],
+            ["R / Shift+R", qsTr("1/x / random number")],
+            ["@  Q", qsTr("Square root, square")],
             ["^ Y / Ctrl+Y", qsTr("xʸ / ʸ√x")],
             ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic)")],
-            ["L / N / Ctrl+N", qsTr("log / ln / eˣ")],
+            ["U I J", qsTr("sec csc cot (Shift: inverse, Ctrl: hyperbolic)")],
+            ["L / Shift+L", qsTr("log / logᵧx")],
+            ["N / Ctrl+N", qsTr("ln / eˣ")],
             ["G / Ctrl+G", qsTr("2ˣ / 10ˣ")],
             ["#  B  !  |", qsTr("x³, ∛x, n!, |x|")],
+            ["[ ]", qsTr("Floor, ceiling")],
             ["P / Shift+E", qsTr("π / e")],
             ["X  V  M", qsTr("exp, F-E, →dms")],
-            ["F3 F4 F5", qsTr("Degrees, radians, gradians")]
+            ["F3 F4 F5", qsTr("Degrees, radians, gradians")],
+            ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
+            ["Ctrl+H / Ctrl+Shift+D", qsTr("History / clear history")],
+            ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
         ]},
         {title: qsTr("Programmer"), rows: [
-            ["A–F", qsTr("Hex digits")],
+            ["0–9  A–F", qsTr("Digits; A–F in HEX only")],
+            ["+ − * / %", qsTr("Add, subtract, multiply, divide, modulo")],
+            ["Enter, =", qsTr("Equals")],
+            ["Esc / Delete / Backspace", qsTr("C / CE / delete last digit")],
+            ["F9", qsTr("Change sign")],
+            ["( )", qsTr("Parentheses")],
             ["F5 F6 F7 F8", qsTr("HEX, DEC, OCT, BIN")],
             ["F12 F2 F3 F4", qsTr("QWORD, DWORD, WORD, BYTE")],
             ["& | ^ ~", qsTr("AND, OR, XOR, NOT")],
             [". \\", qsTr("NAND, NOR")],
             ["< >", qsTr("Shift left, shift right")],
-            ["%", qsTr("Modulo")]
+            ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
+            ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
+        ]},
+        {title: qsTr("Converter"), rows: [
+            ["0–9 . ,", qsTr("Digits and decimal point")],
+            ["Backspace", qsTr("Delete last digit")],
+            ["Delete, Esc", qsTr("Clear entry")],
+            ["F9", qsTr("Change sign (Temperature only)")],
+            [qsTr("Click a value"), qsTr("Type into that field")],
+            ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")]
+        ]},
+        {title: qsTr("Date calculation"), rows: [
+            [qsTr("Mouse"), qsTr("Dates, years, months and days are picked with the mouse; typing does nothing here")],
+            ["Ctrl+C", qsTr("Copy the result")]
         ]}
     ]
 
@@ -130,6 +156,17 @@ Popup {
                         }
                     }
                 }
+            }
+
+            // Which calc this is, quietly at the end (the version the
+            // program was built as; nothing when it has none).
+            Label {
+                objectName: "helpVersion"
+                visible: text !== ""
+                text: Qt.application.version !== "" ? "Calc " + Qt.application.version : ""
+                color: theme.muted
+                font.pixelSize: Math.round(theme.fontSize * 0.9)
+                topPadding: 12
             }
         }
     }
