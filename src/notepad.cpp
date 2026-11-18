@@ -2,6 +2,7 @@
 
 #include <QLocale>
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -572,11 +573,19 @@ void Notepad::forget(const QString &key) {
     recalculate(0);
 }
 
+// Reads the settings file. A file that is there but cannot be read as a
+// JSON object (a typo made by hand, a damaged disk) leaves the AI fallback
+// off for this run: the file might have said "off", and what leaves the
+// computer must never depend on a guess. The file stays as it is until calc
+// saves settings; then it is moved aside (moveSettingsAside()).
 void Notepad::loadSettings() {
-    QFile file(m_settingsPath);
-    if (!file.open(QIODevice::ReadOnly))
+    bool ok = false;
+    const QJsonObject root = readSettings(&ok);
+    if (!ok) {
+        m_aiEnabled = false;
+        qWarning("calc: cannot read %s, the AI fallback is off this time", qPrintable(m_settingsPath));
         return;
-    const QJsonObject root = QJsonDocument::fromJson(file.readAll()).object();
+    }
     const QJsonObject ai = root.value("ai").toObject();
     if (ai.value("enabled").isBool())
         m_aiEnabled = ai.value("enabled").toBool();
@@ -588,12 +597,46 @@ void Notepad::loadSettings() {
             m_always.insert(it.key(), it.value().toString());
 }
 
-bool Notepad::saveSettings() const {
-    QJsonObject root;
-    QFile existing(m_settingsPath);
-    if (existing.open(QIODevice::ReadOnly))
-        root = QJsonDocument::fromJson(existing.readAll()).object();
-    existing.close();
+// The settings file as an object; a missing file is an empty one. ok is
+// false when a file is there but is not a readable JSON object.
+QJsonObject Notepad::readSettings(bool *ok) const {
+    *ok = true;
+    QFile file(m_settingsPath);
+    if (!file.exists())
+        return {};
+    QJsonParseError error;
+    const QJsonDocument document =
+        file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error) : QJsonDocument();
+    if (!file.isOpen() || error.error != QJsonParseError::NoError || !document.isObject()) {
+        *ok = false;
+        return {};
+    }
+    return document.object();
+}
+
+// Keeps an unreadable settings file for a look later, under a name that
+// does not replace an earlier one, like session.json.broken.
+bool Notepad::moveSettingsAside() {
+    QString target = m_settingsPath + QStringLiteral(".broken");
+    if (QFileInfo::exists(target))
+        target += QDateTime::currentDateTime().toString(QStringLiteral("-yyyyMMdd-HHmmss-zzz"));
+    if (!QFile::rename(m_settingsPath, target)) {
+        qWarning("calc: %s is unreadable and cannot be moved aside, settings are not saved",
+                 qPrintable(m_settingsPath));
+        return false;
+    }
+    qWarning("calc: %s was unreadable, kept as %s", qPrintable(m_settingsPath), qPrintable(target));
+    return true;
+}
+
+bool Notepad::saveSettings() {
+    // Read again, so keys this calc does not know (written by hand or by a
+    // newer calc) are kept; a file that cannot be read is never written
+    // over, only moved aside first.
+    bool ok = false;
+    QJsonObject root = readSettings(&ok);
+    if (!ok && !moveSettingsAside())
+        return false;
     QJsonObject always;
     for (auto it = m_always.cbegin(); it != m_always.cend(); ++it)
         always.insert(it.key(), it.value());

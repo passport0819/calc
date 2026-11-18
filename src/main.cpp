@@ -8,7 +8,15 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QSocketNotifier>
 #include <QUrl>
+
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <cstring>
+#include <sys/socket.h>
+#include <unistd.h>
 
 #include "aibench.h"
 #include "aihelper.h"
@@ -24,6 +32,48 @@
 #include "translator.h"
 
 namespace {
+
+// The one place that names calc's version: "calc --version" prints it and
+// Qt hands it on (QCoreApplication::applicationVersion()).
+constexpr char Version[] = "0.6.4";
+
+// Termination signals end calc the way closing its window does, so the
+// session is written and the lock released (logout, pkill, Ctrl+C, a closed
+// terminal). A signal handler may do almost nothing safely, so it only
+// writes the signal's number into a socket; the event loop reads it there
+// and quits. The handler also puts the default back, so a second signal
+// ends a calc that hangs at once.
+int s_signalSockets[2] = {-1, -1};
+
+extern "C" void onTerminationSignal(int signal) {
+    const int saved = errno;
+    std::signal(signal, SIG_DFL);
+    const unsigned char number = static_cast<unsigned char>(signal);
+    [[maybe_unused]] const ssize_t written = ::write(s_signalSockets[0], &number, 1);
+    errno = saved;
+}
+
+void quitOnTerminationSignals(QCoreApplication *app) {
+    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0, s_signalSockets) != 0) {
+        qWarning("calc: cannot watch for termination signals (%s)", std::strerror(errno));
+        return;
+    }
+    auto *notifier = new QSocketNotifier(s_signalSockets[1], QSocketNotifier::Read, app);
+    QObject::connect(notifier, &QSocketNotifier::activated, app, [app] {
+        unsigned char number = 0;
+        if (::read(s_signalSockets[1], &number, 1) != 1)
+            return;
+        const char *name = number == SIGTERM ? "SIGTERM" : number == SIGINT ? "SIGINT" : "SIGHUP";
+        qInfo("calc: received %s, saving and quitting", name);
+        app->quit();
+    });
+    struct sigaction action {};
+    action.sa_handler = onTerminationSignal;
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
+        sigaction(signal, &action, nullptr);
+}
 
 // Brings calc's window to the front. Hyprland does not hand the focus to a
 // window that asks for it itself (misc:focus_on_activate is off by default),
@@ -42,13 +92,22 @@ void raise(QQuickWindow *window) {
 } // namespace
 
 int main(int argc, char *argv[]) {
+    // Before anything else: no window, and the session is not touched.
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-v") == 0) {
+            std::printf("calc %s\n", Version);
+            return 0;
+        }
+    }
+
     // Command line tools for the AI fallback; no window.
     if (const int code = runAiCommand(argc, argv); code >= 0)
         return code;
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("calc");
-    app.setApplicationVersion("0.6.4");
+    app.setApplicationVersion(QString::fromLatin1(Version));
+    quitOnTerminationSignals(&app);
 
     // Matches the window to calc.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.

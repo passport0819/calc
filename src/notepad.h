@@ -44,7 +44,9 @@
 // Answers to questions hold for the line ("this time") or for every line
 // ("always"); the latter are kept in calc's settings file
 // ($XDG_CONFIG_HOME/calc/settings.json) and shown at the lines they decide,
-// where they can be taken back.
+// where they can be taken back. Saving keeps the keys calc does not know; a
+// settings file that cannot be read turns the AI fallback off for the run
+// and is moved aside to settings.json.broken before a new one is written.
 class CalcEngine;
 
 class Notepad : public QObject {
@@ -171,7 +173,9 @@ private:
     void historyFromAi();
     QMap<QString, QString> choicesFor(const QString &line) const;
     void loadSettings();
-    bool saveSettings() const;
+    QJsonObject readSettings(bool *ok) const;
+    bool moveSettingsAside();
+    bool saveSettings();
 
     CalcEngine *m_calc = nullptr;
     QString m_text;

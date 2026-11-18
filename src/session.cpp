@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSysInfo>
 #include <QThread>
 
 #include "calcengine.h"
@@ -43,6 +44,8 @@ Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *conv
     // A second calc reads what was saved but never writes, and never moves
     // a file aside that the first one is using.
     m_writable = m_lock.tryLock(0);
+    if (!m_writable && m_lock.error() == QLockFile::LockFailedError && takeOverForeignLock())
+        m_writable = m_lock.tryLock(0);
     if (!m_writable && m_lock.error() != QLockFile::LockFailedError)
         qWarning("calc: cannot lock %s, history and memory are not saved this time", qPrintable(m_dir));
 
@@ -64,6 +67,28 @@ Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *conv
         m_watcher.addPath(m_dir);
         connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &Session::checkRaiseRequest);
     }
+}
+
+// Qt asks whether the process in a lock is alive only when the lock names
+// this machine's hostname, so a lock written under another name (the
+// hostname changed after a crash, or the state folder came back from a
+// backup) would keep every calc from starting. The calc that holds a lock
+// also holds an flock on it for as long as it runs, and removeStaleLockFile()
+// removes the file only when it can take that flock itself: a lock from a
+// calc that really runs, here or on another machine sharing the home folder,
+// is never removed. A lock without its process id yet belongs to a calc
+// that is starting this very moment and is left alone.
+bool Session::takeOverForeignLock() {
+    qint64 pid = 0;
+    QString host, app;
+    if (!m_lock.getLockInfo(&pid, &host, &app) || pid <= 0 || host.isEmpty()
+        || host == QSysInfo::machineHostName())
+        return false;
+    if (!m_lock.removeStaleLockFile())
+        return false;
+    qWarning("calc: removed a lock left by process %lld on \"%s\", which no longer holds it",
+             pid, qPrintable(host));
+    return true;
 }
 
 QString Session::stateDirectory(const QString &stateDir) {

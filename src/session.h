@@ -90,6 +90,7 @@ private:
     QByteArray serialize() const;
     bool moveAside();
     void checkRaiseRequest();
+    bool takeOverForeignLock();
 
     CalcEngine *m_calc;
     ProgrammerEngine *m_programmer;

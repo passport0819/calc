@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QElapsedTimer>
+#include <QLockFile>
 #include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -12,6 +13,7 @@
 #include <QtTest>
 
 #include <clocale>
+#include <csignal>
 #include <sys/stat.h>
 
 #include "calcengine.h"
@@ -519,6 +521,95 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(raised.size(), 1, 2000);
         QVERIFY(!QFile::exists(m_state + "/raise-request"));
     }
+
+    // A lock left by a calc that no longer runs, written under another
+    // hostname (the name changed after a crash, or the folder came back from
+    // a backup), is taken over: calc opens and saves.
+    void staleLockFromAnotherHostIsTakenOver() {
+        writeFile(m_state + "/session.json.lock", "999999\ncalc\notherhost\n");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("removed a lock left by process 999999 on \"otherhost\""));
+        App app(m_state, rates());
+        QVERIFY(app.session.saving());
+        QCOMPARE(app.session.otherInstance(), qint64(0));
+        keys(app.calc, "6 + 6 =");
+        QVERIFY(app.session.flush());
+        QVERIFY(readFile(file()).contains("6 + 6"));
+        // The lock is now this calc's.
+        QVERIFY(readFile(m_state + "/session.json.lock")
+                    .startsWith(QByteArray::number(QCoreApplication::applicationPid()) + "\n"));
+    }
+
+    // Control: a lock under another hostname that a running calc still holds
+    // (a home folder shared with another machine, or the hostname changed
+    // while calc ran) is never taken.
+    void heldLockFromAnotherHostIsKept() {
+        QDir().mkpath(m_state);
+        QLockFile holder(m_state + "/session.json.lock");
+        QVERIFY(holder.tryLock(0));
+        // Same lock, other content: the flock on it stays.
+        writeFile(m_state + "/session.json.lock", "4242\ncalc\notherhost\n");
+        App app(m_state, rates());
+        QVERIFY(!app.session.saving());
+        QCOMPARE(app.session.otherInstance(), qint64(4242));
+        QVERIFY(readFile(m_state + "/session.json.lock").startsWith("4242\n"));
+    }
+
+    // A settings file that cannot be read never switches the AI fallback on:
+    // it stays off for the run, the file is moved aside before a new one is
+    // written, and what calc knows of the file (the AI switch) is written as
+    // it is now.
+    void brokenSettingsKeepTheAiOff() {
+        const QString settings = m_dir.filePath(QStringLiteral("settings%1/settings.json").arg(m_run));
+        const QByteArray broken = R"({"ai":{"enabled":false,"model":"x/y"},"freetext":{"always":{}},"mine":1,})";
+        writeFile(settings, broken);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*settings.json, the AI fallback is off"));
+        Notepad notepad(settings);
+        QVERIFY(!notepad.aiEnabled());
+        // Only read: the file stays as it is.
+        QCOMPARE(readFile(settings), broken);
+
+        notepad.setText("1,234 + 1");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("settings.json was unreadable, kept as .*settings.json.broken"));
+        notepad.answer(0, "comma3", "thousands", true);
+        QCOMPARE(readFile(settings + ".broken"), broken);
+        const QJsonObject root = readJson(settings);
+        QCOMPARE(root.value("ai").toObject().value("enabled"), QJsonValue(false));
+        QCOMPARE(root.value("freetext").toObject().value("always").toObject().value("comma3").toString(),
+                 QString("thousands"));
+        // The AI can be switched on again by hand.
+        notepad.setAiEnabled(true);
+        QCOMPARE(readJson(settings).value("ai").toObject().value("enabled"), QJsonValue(true));
+
+        // A file that is JSON but no object is unreadable too.
+        const QString list = m_dir.filePath(QStringLiteral("settings%1/list.json").arg(m_run));
+        writeFile(list, "[1, 2]");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*list.json"));
+        QVERIFY(!Notepad(list).aiEnabled());
+    }
+
+    // Controls: a readable file keeps its switch, its model and keys calc
+    // does not know; no file at all means the AI is on (the default).
+    void readableSettingsAreKept() {
+        const QString settings = m_dir.filePath(QStringLiteral("settings%1/settings.json").arg(m_run));
+        writeFile(settings, R"({"ai":{"enabled":false,"model":"x/y"},"freetext":{"always":{}},"mine":1})");
+        {
+            Notepad notepad(settings);
+            QVERIFY(!notepad.aiEnabled());
+            QCOMPARE(notepad.aiModel(), QString("x/y"));
+            notepad.setText("1,234 + 1");
+            notepad.answer(0, "comma3", "thousands", true);
+        }
+        const QJsonObject root = readJson(settings);
+        QCOMPARE(root.value("mine").toInt(), 1);
+        QCOMPARE(root.value("ai").toObject().value("model").toString(), QString("x/y"));
+        QCOMPARE(root.value("ai").toObject().value("enabled"), QJsonValue(false));
+        QVERIFY(!QFileInfo::exists(settings + ".broken"));
+
+        const QString none = m_dir.filePath(QStringLiteral("settings%1/none.json").arg(m_run));
+        Notepad fresh(none);
+        QVERIFY(fresh.aiEnabled());
+        QVERIFY(!QFileInfo::exists(none));
+    }
 };
 
 CALC_TEST(SessionTests)
@@ -528,12 +619,8 @@ CALC_TEST(SessionTests)
 class SingleWindowTests : public QObject {
     Q_OBJECT
 
-private slots:
-    void secondCalcQuitsAndRaisesTheFirst() {
-        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
-        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
-        QTemporaryDir dir;
-        QVERIFY(dir.isValid());
+    // A calc of its own: state and settings in dir, no real screen.
+    static QProcessEnvironment appEnvironment(const QTemporaryDir &dir) {
         QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
         env.insert("XDG_STATE_HOME", dir.filePath("state"));
         env.insert("XDG_CONFIG_HOME", dir.filePath("config"));
@@ -541,6 +628,16 @@ private slots:
         env.insert("QT_QPA_PLATFORMTHEME", "");
         env.insert("QT_FORCE_STDERR_LOGGING", "1");
         env.remove("HYPRLAND_INSTANCE_SIGNATURE"); // no real window to focus here
+        return env;
+    }
+
+private slots:
+    void secondCalcQuitsAndRaisesTheFirst() {
+        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
+        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QProcessEnvironment env = appEnvironment(dir);
 
         QProcess first;
         first.setProcessEnvironment(env);
@@ -569,6 +666,57 @@ private slots:
         first.terminate();
         QVERIFY(first.waitForFinished(5000));
         qInfo("second start quit after %lld ms", ms);
+    }
+
+    // SIGTERM (logout, pkill), SIGINT (Ctrl+C) and SIGHUP (the terminal
+    // closed) end calc like closing its window: the session is written and
+    // the lock released, and the exit is a normal one.
+    void terminationSignalsSaveAndQuit() {
+        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
+        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
+        const QList<int> signalsToSend {SIGTERM, SIGINT, SIGHUP};
+        for (const int signal : signalsToSend) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            QProcess calc;
+            calc.setProcessEnvironment(appEnvironment(dir));
+            calc.setProcessChannelMode(QProcess::MergedChannels);
+            calc.start(app, {});
+            QVERIFY(calc.waitForStarted(5000));
+            const QString lock = dir.filePath("state/calc/session.json.lock");
+            QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(lock), 10000);
+            QTest::qWait(500); // the window is up
+            QCOMPARE(::kill(pid_t(calc.processId()), signal), 0);
+            QVERIFY(calc.waitForFinished(5000));
+            const QByteArray out = calc.readAll();
+            QVERIFY2(calc.exitStatus() == QProcess::NormalExit, qPrintable(QString::number(signal)));
+            QCOMPARE(calc.exitCode(), 0);
+            QVERIFY2(out.contains("saving and quitting"), out.constData());
+            QVERIFY2(!QFileInfo::exists(lock), qPrintable(QString::number(signal)));
+        }
+    }
+
+    // "calc --version" and "calc -v" print the version and quit at once,
+    // without a window and without touching the state folder.
+    void versionIsPrinted() {
+        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
+        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
+        for (const QString &option : {QStringLiteral("--version"), QStringLiteral("-v")}) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            QProcess calc;
+            calc.setProcessEnvironment(appEnvironment(dir));
+            calc.start(app, {option});
+            QVERIFY(calc.waitForFinished(5000));
+            QCOMPARE(calc.exitStatus(), QProcess::NormalExit);
+            QCOMPARE(calc.exitCode(), 0);
+            const QByteArray out = calc.readAllStandardOutput();
+            QVERIFY2(QRegularExpression("^calc \\d+\\.\\d+\\.\\d+\n$").match(QString::fromUtf8(out)).hasMatch(),
+                     out.constData());
+            QCOMPARE(calc.readAllStandardError(), QByteArray());
+            QVERIFY(!QFileInfo::exists(dir.filePath("state")));
+            QVERIFY(!QFileInfo::exists(dir.filePath("config")));
+        }
     }
 };
 
