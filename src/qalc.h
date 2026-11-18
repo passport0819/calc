@@ -10,8 +10,10 @@
 // into calc. It evaluates the English expressions that FreeText produces
 // from what the user typed into the Standard notepad, and refuses anything
 // that libqalculate would turn into quiet nonsense: an error or warning while
-// reading, a function or name left over in the result, a complex number, or
-// a conversion whose target unit is missing from the result.
+// reading, a function or name left over in the result, a complex number, a
+// sum of amounts that cannot be added ("5 € + 1", "20 °C + 10 °F"), the
+// conversion of a value without a unit ("1000 in g"), or a conversion whose
+// target unit is missing from the result.
 //
 // libqalculate keeps one global calculator; Qalc creates it on first use,
 // loads only the definitions that ship with the library (never the user's
@@ -36,7 +38,8 @@ public:
         // How libqalculate read the expression, in English with full unit
         // names ("5 kilograms → pounds").
         QString readAs;
-        // Why there is no result ("Cannot divide by zero", "not understood").
+        // Why there is no result ("Cannot divide by zero", "Invalid input",
+        // "Cannot convert to m", "not understood").
         QString error;
         bool hasUnit = false;
         // The currencies a rate was needed for ("USD"), and the date and

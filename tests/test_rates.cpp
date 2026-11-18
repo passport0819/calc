@@ -676,7 +676,7 @@ private slots:
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("shown");
         QTest::newRow("0.125 €") << "0.125 €" << "0.13 €";
-        QTest::newRow("-0.125 €") << "-0.125 €" << "-0.13 €";
+        QTest::newRow("-0.125 €") << "-0.125 €" << "−0.13 €";
         QTest::newRow("0.135 €") << "0,135 € × 1" << "0.14 €";
         QTest::newRow("2.5 ¥") << "2.5 ¥" << "3 ¥";
     }

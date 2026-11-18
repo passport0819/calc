@@ -46,6 +46,204 @@ private slots:
         QVERIFY2(unknown.isEmpty(), qPrintable(unknown.join(", ")));
     }
 
+    // NPDE-10, NPU-9: no name of libqalculate's own reaches the screen. Every
+    // unit FreeText can produce, in amounts that call for a prefix, shown as
+    // a result and as "read as".
+    void unitNamesAreReadable() {
+        Qalc &qalc = Qalc::instance();
+        // a_j, kcal_th, pfund_de; NauticalMile; kilobit, millibar in a result.
+        static const QRegularExpression internal(QStringLiteral("_|[a-z]{3}[A-Z]"));
+        static const QRegularExpression longPrefix(
+            QStringLiteral("\\b(yotta|zetta|exa|peta|tera|giga|mega|kilo|hecto|deca|deci|centi|milli|micro|nano|pico|femto)[a-z]"));
+        QStringList bad;
+        for (const QString &name : FreeText::englishNames()) {
+            for (const char *amount : {"1", "1000", "0.001", "1000000"}) {
+                const QString english = QString("%1 %2").arg(QLatin1String(amount), name);
+                const Qalc::Result r = qalc.evaluate(english);
+                if (qEnvironmentVariableIsSet("CALC_SHOW_UNITS"))
+                    qInfo("%s  =>  %s  (read as %s) %s", qPrintable(english), qPrintable(r.text), qPrintable(r.readAs),
+                          qPrintable(r.error));
+                if (!r.ok)
+                    continue;
+                if (r.text.contains(internal) || r.text.contains(longPrefix) || r.text.contains("eurocent"))
+                    bad << english + " -> " + r.text;
+                if (r.readAs.contains(internal))
+                    bad << english + " -> read as " + r.readAs;
+            }
+        }
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join("\n")));
+    }
+
+    // Audit round 1, what comes out as the result: each row is typed, and
+    // the result calc must show. Controls stand beside the findings.
+    void resultsComeOutRight_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-9, NPU-1: units of one kind cancel.
+            {"10 kg / 500 g", "20"},
+            {"2 m / 50 cm", "4"},
+            {"4 GB / 2 MB", "2,000"},
+            {"1 km / 1 m", "1,000"},
+            {"2 L / 250 mL", "8"},
+            {"2,99 €/kg * 500 g", "1.50 €"},
+            {"3 € pro kg * 250 g", "0.75 €"},
+            {"1.20 m x 80 cm", "0.96 m²"},
+            {"6 m² / 200 cm", "3 m"},
+            {"5 km / 1 km", "5"},
+            {"60 € / h * 45 min", "45 €"},
+            // NPU-4, NPDE-9: watt-hours come back as watt-hours.
+            {"3500 kWh", "3,500 kWh"},
+            {"1 kWh + 1000 Wh", "2 kWh"},
+            {"2 kWh * 0,30", "0.6 kWh"},
+            {"2 kWh * 0,30 €/kWh", "0.60 €"},
+            {"2 kW * 3 h", "6 kWh"},
+            {"5 Wattstunden", "5 Wh"},
+            {"500 W * 2 h", "1,000 Wh"},
+            {"3500 kWh / 12", "291.6666666666667 kWh"},
+            {"5000 mAh * 3,7 V", "66,600 J"},
+            {"1 Kilowattstunde in Joule", "3,600,000 J"},
+            // NPU-8: one typed prefix stays.
+            {"0.5 m", "0.5 m"},
+            {"0,25 L", "0.25 L"},
+            {"5000 m", "5,000 m"},
+            {"2 km", "2 km"},
+            {"100 km/h * 2,5 h + 50 km", "300 km"},
+            {"500 mL + 1 L", "1.5 L"},
+            {"7,4 L / 100 km * 250 km", "18.5 L"},
+            // NPU-6: temperatures.
+            {"20 °C + 5 K", "25 °C"},
+            {"20 °C + 5 °C", "25 °C"},
+            {"20 °C - 5 K", "15 °C"},
+            {"100 °C in °F", "212 °F"},
+            // NPDE-10, NPU-9: readable unit names.
+            {"2 Jahre", "2 year"},
+            {"350 kcal", "350 kcal"},
+            {"2 kcal in cal", "2,000 cal"},
+            {"1 Euro in Cent", "100 ct"},
+            {"1 MB in Mbit", "8 Mbit"},
+            {"1 hPa in mbar", "1 mbar"},
+            {"5 nmi", "5 nmi"},
+            // NPEN-6: numeric noise is 0, an honest tiny value stays.
+            {"sin(180)", "0"},
+            {"cos(90)", "0"},
+            {"sin(360)", "0"},
+            {"tan(180)", "0"},
+            {"√2 × √2 − 2", "0"},
+            {"cos(60) - 0.5", "0"},
+            {"tan(45) - 1", "0"},
+            {"1e-80 * 2", "2e−80"},
+            {"1 / 1e60", "1e−60"},
+            {"sin(1e-60)", "1.74532925199433e−62"},
+            {"sin(30)", "0.5"},
+            // NPEN-9: 0^0 is 1.
+            {"0^0", "1"},
+            {"0 hoch 0", "1"},
+            {"0^0 + 1", "2"},
+            {"0^2", "0"},
+            // NPEN-21, NPU-10: at most 16 significant digits.
+            {"10^16 + 1", "1e+16"},
+            {"2^63", "9.223372036854776e+18"},
+            {"99999999999999999", "1e+17"},
+            {"9999999999999999", "9,999,999,999,999,999"},
+            {"1234567890123456", "1,234,567,890,123,456"},
+            {"5 km^1000000", "5 km^1000000"},
+            {"2^100", "1.267650600228229e+30"},
+            // NPU-11: a negative amount of money carries the minus sign.
+            {"5 € - 10,50 €", "−5.50 €"},
+            {"-5 kg", "−5 kg"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void resultsComeOutRight() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: state %2, message %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("message").toString(), FreeText::translate(input).english)));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    // Audit round 1: what has no right number is refused, with these words.
+    void refusedWithReason_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("message");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-1, NPEN-5, NPU-2: nothing to convert from.
+            {"1000 in g", "Cannot convert: no unit to convert from"},
+            {"3 nach Stunden", "Cannot convert: no unit to convert from"},
+            {"1 in °F", "Cannot convert: no unit to convert from"},
+            {"2 in ml", "Cannot convert: no unit to convert from"},
+            {"12 in cm", "Cannot convert: no unit to convert from"},
+            {"100 to km", "Cannot convert: no unit to convert from"},
+            {"(20 + 5) to °F", "Cannot convert: no unit to convert from"},
+            {"(60 + 30) in min", "Cannot convert: no unit to convert from"},
+            {"10 / 2 to km", "Cannot convert: no unit to convert from"},
+            {"100 as lb", "Cannot convert: no unit to convert from"},
+            {"5 in in", "Cannot convert: no unit to convert from"},
+            // NPDE-8, NPEN-8: what cannot be added.
+            {"5 € + 1", "Cannot add 5 € and 1"},
+            {"1.50 € + 1", "Cannot add 1.50 € and 1"},
+            {"5 kg + 2", "Cannot add 5 kg and 2"},
+            {"5 kg + 3 m", "Cannot add 5 kg and 3 m"},
+            {"m + 1", "Cannot add 1 m and 1"},
+            // NPU-6: two temperature scales.
+            {"100 °F - 20 °C", "Cannot add °F and °C"},
+            {"20 °C + 10 °F", "Cannot add °C and °F"},
+            // NPEN-14, NPU-12: the unit alone.
+            {"5 kg in m", "Cannot convert to m"},
+            {"5 kg to km/h", "Cannot convert to km/h"},
+            {"3 Stunden in kg", "Cannot convert to kg"},
+            // NPEN-15: the words of Scientific mode.
+            {"0/0", "Result is undefined"},
+            {"1/0", "Cannot divide by zero"},
+            {"tan(90)", "Invalid input"},
+            {"sqrt(-1)", "Invalid input"},
+            {"ln(0)", "Invalid input"},
+            {"ln(-1)", "Invalid input"},
+            {"log(0)", "Invalid input"},
+            {"9^9^9", "Overflow"},
+            {"10^10^10", "Overflow"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void refusedWithReason() {
+        QFETCH(QString, input);
+        QFETCH(QString, message);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "error",
+                 qPrintable(QString("%1: state %2, result %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("result").toString(), FreeText::translate(input).english)));
+        QVERIFY(map.value("result").toString().isEmpty());
+        QCOMPARE(map.value("message").toString(), message);
+    }
+
+    // NPDE-9, NPDE-1, NPEN-8: names of earlier lines behave like the same
+    // amounts typed in the line.
+    void referencesKeepTheirUnits() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Strecke = 420 km\nVerbrauch = 6,5 l/100 km\nStrecke * Verbrauch\n420 km * 6,5 l/100 km");
+        QCOMPARE(pad.lines().at(2).toMap().value("result").toString(), QString("27.3 L"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("27.3 L"));
+        pad.setText("rent = 850\nrent in lb\nZahl = 500\nZahl in kg\nrent * 2");
+        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Cannot convert: no unit to convert from"));
+        QCOMPARE(pad.lines().at(3).toMap().value("message").toString(), QString("Cannot convert: no unit to convert from"));
+        QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("1,700"));
+        pad.setText("miete = 850 €\nmiete + 100\ntotal = miete + 50\nmiete in €\nmiete * 2");
+        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Cannot add 850 € and 100"));
+        QCOMPARE(pad.lines().at(2).toMap().value("state").toString(), QString("error"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("850 €"));
+        QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("1,700 €"));
+        pad.setText("Strecke = 5 km\nStrecke in m\nWeg = 0,5 m\nWeg");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("5,000 m"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("0.5 m"));
+    }
+
     // G46: what is typed, and the result calc shows.
     void readsGermanAndEnglish_data() {
         QTest::addColumn<QString>("input");
@@ -127,7 +325,7 @@ private slots:
             {"1 Kilowattstunde in Joule", "3,600,000 J"},
             {"1 GiB in MiB", "1,024 MiB"},
             {"3600 J in kWh", "0.001 kW·h"},
-            {"2 kWh * 0,30", "2,160,000 J"},
+            {"2 kWh * 0,30", "0.6 kWh"},
             {"1 Gigabyte in Megabyte", "1,000 MB"},
             {"100 km/h * 2 h", "200 km"},
             {"100 km pro Stunde in m/s", "27.77777777777778 m/s"},
