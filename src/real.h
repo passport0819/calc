@@ -96,6 +96,28 @@ public:
     // Γ(x + 1): n! for whole numbers, and the gamma extension otherwise.
     Real factorial() const;
 
+    // The decimal number this value stands for. Binary rounding noise sits
+    // in the last dozen or so of the 77 digits a value holds, so a value
+    // that, rounded to 60 significant digits, is a decimal of at most 40
+    // digits stands for that decimal: every typed number does, and so does
+    // every result that is a clean decimal on paper (0.1 × 3 = 0.3,
+    // 3.3 ÷ 0.3 = 11, tan 45° = 1). Such a value is "short". 1 ÷ 3 or π is
+    // not: it stands only for itself.
+    bool isShortDecimal() const;
+    // The short decimal this value stands for, or the value itself when it
+    // is not short. Functions that cut at whole numbers (floor, ceil, n!)
+    // read their operand through it, so 10.999…9 from 3.3 ÷ 0.3 counts as
+    // the 11 the display shows while a typed 2.9999999 stays below 3.
+    Real denoised() const;
+    // The remainder of this value divided by `divisor`, with the sign of the
+    // dividend, as the numbers they stand for give it: when both are short,
+    // the decimals are divided exactly (1 mod 0.1 = 0, 10^99 mod 360 = 280);
+    // otherwise the binary values are, and a remainder within rounding
+    // noise of 0 or of the divisor is 0. *known becomes false when the
+    // remainder cannot be known to the digits the display shows: a dividend
+    // that is not short and more than 10^30 times the divisor.
+    Real decimalRemainder(const Real &divisor, bool *known) const;
+
     // Zero when this value is pure rounding noise next to `scale`, for
     // example sin(π) or √2² − 2: anything below scale × 10⁻⁶⁰ snaps to 0.
     Real snapped(const Real &scale) const;

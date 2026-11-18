@@ -35,6 +35,10 @@ class CalcEngine : public QObject {
     Q_PROPERTY(QVariantList memory READ memory NOTIFY memoryChanged)
     Q_PROPERTY(QVariantList history READ history NOTIFY historyChanged)
     Q_PROPERTY(int maxDigits READ maxDigits NOTIFY maxDigitsChanged)
+    // True unless a number is on its way in: Windows's IsInputEmpty, which
+    // turns Scientific's clear key from C into CE while there is an entry
+    // to clear (a number being typed, or one other than 0 on the display).
+    Q_PROPERTY(bool inputEmpty READ inputEmpty NOTIFY inputEmptyChanged)
 
 public:
     explicit CalcEngine(QObject *parent = nullptr);
@@ -52,6 +56,7 @@ public:
     QVariantList memory() const;
     QVariantList history() const;
     int maxDigits() const { return m_precision; }
+    bool inputEmpty() const;
 
     // Every command press() understands, in no particular order.
     static QStringList allCommands();
@@ -108,6 +113,7 @@ signals:
     void memoryChanged();
     void historyChanged();
     void maxDigitsChanged();
+    void inputEmptyChanged();
     // The history or the memory changed, so saveState() may differ.
     void stateChanged();
 
@@ -124,6 +130,7 @@ private:
         int decimalIndex = 0;
 
         void clear();
+        bool isEmpty() const;
         bool tryToggleSign();
         bool tryAddDigit(int digit, int maxDigits);
         bool tryAddDecimalPoint();
@@ -260,6 +267,7 @@ private:
         QStringList memory;
         QStringList history;
         int maxDigits = 0;
+        bool inputEmpty = true;
         int stateRevision = 0;
     } m_published;
 };

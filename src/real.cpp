@@ -44,6 +44,35 @@ QString roundedDigits(mpfr_srcptr value, int count, mpfr_exp_t *exponent, bool *
     }
     return digits;
 }
+
+// See Real::isShortDecimal: noise is dropped by rounding to CleanDigits,
+// and what is left must have at most ShortDigits.
+constexpr int CleanDigits = 60;
+constexpr int ShortDigits = 40;
+
+// The short decimal a finite value stands for, as an integer mantissa and a
+// power of ten ("-123e-7"), without a decimal point, so that MPFR reads it
+// the same in every locale. Zero is "0e0". Returns false for a value that is
+// not short.
+bool shortDecimalText(mpfr_srcptr value, QByteArray *text) {
+    if (!mpfr_number_p(value))
+        return false;
+    if (mpfr_zero_p(value)) {
+        *text = "0e0";
+        return true;
+    }
+    mpfr_exp_t exponent = 0;
+    bool negative = false;
+    QString digits = roundedDigits(value, CleanDigits, &exponent, &negative);
+    while (digits.size() > 1 && digits.endsWith('0'))
+        digits.chop(1);
+    if (digits.size() > ShortDigits)
+        return false;
+    // 0.d1d2…dn × 10^exponent = d1d2…dn × 10^(exponent − n).
+    *text = ((negative ? "-" : "") + digits + 'e' + QString::number(static_cast<long>(exponent) - digits.size()))
+                .toLatin1();
+    return true;
+}
 } // namespace
 
 Real::Real() { mpfr_init2(m_value, Precision); mpfr_set_zero(m_value, 1); }
@@ -225,6 +254,90 @@ Real Real::frac() const { return *this - trunc(); }
 Real Real::fmod(const Real &divisor) const {
     Real r;
     mpfr_fmod(r.m_value, m_value, divisor.m_value, Rnd);
+    return r;
+}
+
+bool Real::isShortDecimal() const {
+    QByteArray text;
+    return shortDecimalText(m_value, &text);
+}
+
+Real Real::denoised() const {
+    QByteArray text;
+    if (!shortDecimalText(m_value, &text))
+        return *this;
+    Real r;
+    mpfr_set_str(r.m_value, text.constData(), 10, Rnd);
+    return r;
+}
+
+Real Real::decimalRemainder(const Real &divisor, bool *known) const {
+    *known = true;
+    if (!isFinite() || !divisor.isFinite() || divisor.isZero())
+        return fmod(divisor);
+    if (isZero())
+        return Real();
+
+    QByteArray dividendText;
+    QByteArray divisorText;
+    if (shortDecimalText(m_value, &dividendText) && shortDecimalText(divisor.m_value, &divisorText)) {
+        // Both stand for decimals, which binary cannot hold exactly (0.1),
+        // so they are read again with enough bits that their error times the
+        // quotient stays far below the divisor: 512 bits plus the quotient's
+        // own bits. fmod is exact on what it is given, so the remainder is
+        // then off by at most a few times |divisor| × 2^-512.
+        const long gap = qMax(0L, static_cast<long>(mpfr_get_exp(m_value) - mpfr_get_exp(divisor.m_value)));
+        // 2^65536 is about 10^19728: no quotient a calculator can show.
+        if (gap > 65536) {
+            *known = false;
+            return Real();
+        }
+        const mpfr_prec_t bits = 512 + gap;
+        mpfr_t x, y, r, limit, distance;
+        mpfr_inits2(bits, x, y, r, limit, distance, static_cast<mpfr_ptr>(nullptr));
+        mpfr_set_str(x, dividendText.constData(), 10, Rnd);
+        mpfr_set_str(y, divisorText.constData(), 10, Rnd);
+        mpfr_fmod(r, x, y, Rnd);
+        // A remainder of two decimals with at most 40 digits each is 0 or at
+        // least |divisor| × 10^-41, so anything within |divisor| × 2^-496 of
+        // 0 or of the divisor is the error of the binary reading, and the
+        // remainder is 0 (1 mod 0.1, 5.5 mod 1.1). A dividend smaller than
+        // the divisor is its own remainder and is never snapped.
+        mpfr_abs(limit, y, Rnd);
+        mpfr_mul_2si(limit, limit, -496, Rnd);
+        // distance = |divisor| − |remainder|.
+        mpfr_abs(distance, r, Rnd);
+        mpfr_neg(distance, distance, Rnd);
+        if (mpfr_sgn(y) < 0)
+            mpfr_sub(distance, distance, y, Rnd);
+        else
+            mpfr_add(distance, distance, y, Rnd);
+        Real result;
+        if ((mpfr_cmpabs(x, y) >= 0 && mpfr_cmpabs(r, limit) <= 0) || mpfr_cmp(distance, limit) <= 0)
+            mpfr_set_zero(result.m_value, 1);
+        else
+            mpfr_set(result.m_value, r, Rnd);
+        mpfr_clears(x, y, r, limit, distance, static_cast<mpfr_ptr>(nullptr));
+        return result;
+    }
+
+    // A value that is not short is known to about 2^-250 of itself, so the
+    // remainder of a dividend 10^30 times the divisor is known only to about
+    // 10^-45 of the divisor; beyond that its digits on screen would be
+    // guesses.
+    Real ratio;
+    mpfr_set_str(ratio.m_value, "1e30", 10, Rnd);
+    if (abs() > divisor.abs() * ratio) {
+        *known = false;
+        return Real();
+    }
+    Real tiny;
+    mpfr_set_str(tiny.m_value, "1e-60", 10, Rnd);
+    const Real r = fmod(divisor);
+    if (r.abs() < abs() * tiny)
+        return Real();
+    if (divisor.abs() - r.abs() < qMax(abs(), divisor.abs()) * tiny)
+        return Real();
     return r;
 }
 
