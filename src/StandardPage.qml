@@ -296,24 +296,36 @@ Item {
         }
 
         // How the line with the cursor was read, or what calc asks about it.
+        // Nothing in it lies over anything else, down to 320 px: buttons
+        // that do not fit beside each other wrap onto another row, and the
+        // bar grows for them (the notepad above gives up the room).
         Item {
             id: infoBar
             objectName: "infoBar"
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.round(theme.fontSize * (question ? 4.6 : 2.2))
+            Layout.preferredHeight: question ? Math.ceil(questionColumn.implicitHeight) + 4
+                                  : stacked ? lineHeight + Math.ceil(actions.implicitHeight) + 4
+                                  : lineHeight
+            readonly property real lineHeight: Math.round(theme.fontSize * 2.2)
             readonly property var line: notepad.current
             readonly property bool question: line.state === "question"
             readonly property var ask: question ? line.questions[0] : null
+            readonly property var remembered: question ? [] : (line.remembered || [])
+            // A remembered answer's button names the answer, which is too
+            // long to share the line with the reading: the buttons go under it.
+            // "AI ✓" alone is short and stays beside the reading.
+            readonly property bool stacked: remembered.length > 0
 
             Label {
                 id: readAs
                 objectName: "readAs"
                 visible: !infoBar.question
                 anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: actions.visible && !infoBar.stacked ? actions.left : parent.right
                 anchors.leftMargin: 8
-                anchors.rightMargin: infoBar.line.ai === true ? Math.round(theme.fontSize * 5) : 8
+                anchors.rightMargin: 8
+                height: infoBar.lineHeight
+                verticalAlignment: Text.AlignVCenter
                 text: {
                     const l = infoBar.line
                     if (l.state === "error")
@@ -334,45 +346,51 @@ Item {
                 Accessible.name: text
             }
 
-            // A line the AI read: one click puts calc's own line in its place.
-            CalcKey {
-                objectName: "useAiLine"
-                visible: !infoBar.question && infoBar.line.ai === true
+            // "AI ✓" and the remembered answers, side by side from the right,
+            // so each takes its own clicks (0.6.4 drew a forget button over
+            // "AI ✓", and a click meant for it forgot the answer instead).
+            Flow {
+                id: actions
+                objectName: "infoActions"
+                visible: !infoBar.question && (infoBar.stacked || infoBar.line.ai === true)
                 anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
                 anchors.rightMargin: 4
-                command: "useAiLine"
-                kind: "flat"
-                text: "AI ✓"
-                textScale: 0.85
-                width: implicitContentWidth + 16
-                height: Math.round(theme.fontSize * 1.8)
-                Accessible.name: qsTr("Replace the line with the AI's reading")
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
-                onClicked: {
-                    const r = notepad.aiReplacement(notepad.cursorLine)
-                    if (r.start !== undefined)
-                        page.replaceText(r.start, r.end, r.text, r.cursor)
-                }
-            }
-
-            // A remembered answer that decided this line, and a way to take it back.
-            Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                anchors.rightMargin: 4
+                y: infoBar.stacked ? infoBar.lineHeight : Math.round((infoBar.lineHeight - useAiLine.height) / 2)
+                width: infoBar.stacked ? parent.width - 12 : useAiLine.width
                 spacing: 4
-                visible: !infoBar.question
+                layoutDirection: Qt.RightToLeft
+
+                // A line the AI read: one click puts calc's own line in its place.
+                CalcKey {
+                    id: useAiLine
+                    objectName: "useAiLine"
+                    visible: infoBar.line.ai === true
+                    command: "useAiLine"
+                    kind: "flat"
+                    text: "AI ✓"
+                    textScale: 0.85
+                    width: implicitContentWidth + 16
+                    height: Math.round(theme.fontSize * 1.8)
+                    Accessible.name: qsTr("Replace the line with the AI's reading")
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                    onClicked: {
+                        const r = notepad.aiReplacement(notepad.cursorLine)
+                        if (r.start !== undefined)
+                            page.replaceText(r.start, r.end, r.text, r.cursor)
+                    }
+                }
+
+                // A remembered answer that decided this line, and a way to take it back.
                 Repeater {
-                    model: infoBar.question ? [] : (infoBar.line.remembered || [])
+                    model: infoBar.remembered
                     CalcKey {
                         required property var modelData
                         command: "forget_" + modelData.key
                         kind: "flat"
                         text: modelData.label + "  ✕"
                         textScale: 0.85
-                        width: Math.min(implicitContentWidth + 16, infoBar.width * 0.5)
+                        width: Math.min(implicitContentWidth + 16, actions.width)
                         height: Math.round(theme.fontSize * 1.8)
                         Accessible.name: qsTr("Forget: %1").arg(modelData.label)
                         onClicked: notepad.forget(modelData.key)
@@ -381,10 +399,11 @@ Item {
             }
 
             Column {
+                id: questionColumn
                 visible: infoBar.question
-                anchors.fill: parent
-                anchors.leftMargin: 8
-                anchors.rightMargin: 4
+                x: 8
+                y: 2
+                width: parent.width - 12
                 spacing: 2
 
                 Row {
@@ -405,6 +424,8 @@ Item {
                         }
                         objectName: "answerAlways"
                         anchors.verticalCenter: parent.verticalCenter
+                        // Within its row, so it never reaches over the answers.
+                        height: parent.height
                         text: qsTr("always")
                         focusPolicy: Qt.NoFocus
                         padding: 0
@@ -412,9 +433,13 @@ Item {
                         Accessible.name: qsTr("Remember the answer for all lines")
                     }
                 }
-                Row {
+                // The answers, wrapping onto a second row when they do not
+                // fit beside each other (the three readings of "Pfund" at the
+                // default width).
+                Flow {
+                    id: answers
+                    width: parent.width
                     spacing: 6
-                    height: Math.round(theme.fontSize * 2.2)
                     Repeater {
                         model: infoBar.ask ? infoBar.ask.options : []
                         CalcKey {
@@ -424,7 +449,7 @@ Item {
                             kind: "op"
                             text: infoBar.ask.labels[index]
                             textScale: 0.95
-                            width: Math.min((infoBar.width - 20) / 2, implicitContentWidth + 20)
+                            width: Math.min(answers.width, implicitContentWidth + 20)
                             height: Math.round(theme.fontSize * 2.1)
                             onClicked: {
                                 // The answer removes this button; nothing may follow it.

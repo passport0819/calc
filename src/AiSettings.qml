@@ -16,7 +16,18 @@ Popup {
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 3) : 0
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
-    onOpened: keyField.text = ""
+    // Unlike help and the flyouts it takes the keyboard: Esc closes it, and
+    // typing or pasting goes into the key field, never into the notepad or
+    // the number behind it (a key pasted there would be saved with the
+    // notepad). Closing gives the keyboard back (Main.qml).
+    focus: true
+    readonly property alias keyTarget: keyField
+    // Ready for typing as soon as it shows, not only after its opening
+    // animation: what is typed meanwhile must not be lost or go elsewhere.
+    onAboutToShow: {
+        keyField.text = ""
+        keyField.forceActiveFocus()
+    }
     onClosed: keyField.text = ""
 
     background: Rectangle {
@@ -50,9 +61,13 @@ Popup {
             wrapMode: Text.WordWrap
             color: theme.muted
             font.pixelSize: Math.round(theme.fontSize * 0.95)
+            // Says no more than Ai::mask and Ai::clean do: digits are hidden,
+            // words are not.
             text: qsTr("Only when you leave a line calc did not understand, its wording goes to openrouter.ai. "
-                       + "Numbers are replaced by N1, N2 … and stay on this computer; calc calculates the "
-                       + "AI's reading itself. Providers based in China are never used. Model: %1")
+                       + "Every number written in digits is replaced by N1, N2 … first and stays on this computer; "
+                       + "words go as typed, numbers written as words too. A line with digits calc cannot replace "
+                       + "is not sent at all. Calc calculates the AI's reading itself. "
+                       + "Providers based in China are never used. Model: %1")
                   .arg(notepad.aiModel)
         }
 
