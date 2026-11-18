@@ -366,6 +366,14 @@ Qalc::Qalc() : d(new Private) {
     // The German "Pfund": 500 g. FreeText asks which pound is meant.
     if (Unit *gram = CALCULATOR->getUnit("g"))
         CALCULATOR->addUnit(new AliasUnit("Mass", "pfund_de", "", "", "Pfund (500 g)", gram, "500", 1, "", false, true));
+    // libqalculate's horsepower is 745.6999871… W, a slip in the seventh
+    // digit; the mechanical horsepower is 550 ft·lbf/s = 745.69987158227022 W
+    // exactly, as calc's converter has it.
+    if (Unit *hp = CALCULATOR->getUnit("hp"); hp && hp->subtype() == SUBTYPE_ALIAS_UNIT)
+        static_cast<AliasUnit *>(hp)->setExpression("745.69987158227022");
+
+    // "2 kg 500 g" is one amount only when both units are of one kind.
+    FreeText::setSameKind([this](const QString &a, const QString &b) { return sameKind(a, b); });
 
     EvaluationOptions &eo = d->eo;
     eo.approximation = APPROXIMATION_APPROXIMATE;
@@ -472,8 +480,73 @@ void Qalc::clearReference(int index) {
     }
 }
 
+bool Qalc::sameKind(const QString &a, const QString &b) {
+    const CNumericLocale cLocale;
+    QString message;
+    d->takeMessages(message);
+    MathStructure first, second;
+    CALCULATOR->parse(&first, a.toStdString(), d->eo.parse_options);
+    CALCULATOR->parse(&second, b.toStdString(), d->eo.parse_options);
+    std::set<Unit *> units;
+    collectUnits(first, units);
+    collectUnits(second, units);
+    bool money = false;
+    for (Unit *unit : units)
+        money = money || unit->isCurrency();
+    if (money) {
+        // Money of one currency only: "5 € 50 Cent" is 5.50 €, but
+        // "5 € 3 $" is no amount anybody writes.
+        std::set<Unit *> firstUnits, secondUnits;
+        collectUnits(first, firstUnits);
+        collectUnits(second, secondUnits);
+        if (firstUnits.size() != 1 || secondUnits.size() != 1 || !first.isUnit() || !second.isUnit())
+            return false;
+        bool rated = false, fixed = false;
+        const QString code = currencyOf(*firstUnits.begin(), d->rates, rated, fixed);
+        return !code.isEmpty() && code == currencyOf(*secondUnits.begin(), d->rates, rated, fixed);
+    }
+    static QHash<QString, bool> known;
+    const QString key = a + QLatin1Char('|') + b;
+    const auto found = known.constFind(key);
+    if (found != known.cend())
+        return *found;
+    // Of one kind when the ratio of the two has no unit left (kg / g = 1000).
+    MathStructure ratio;
+    // Without prefixes kept, or kg / g would stay as it is.
+    EvaluationOptions eo = d->eo;
+    eo.keep_prefixes = false;
+    const std::string expression = QStringLiteral("(%1)/(%2)").arg(a, b).toStdString();
+    const bool same = CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo) && !d->takeMessages(message)
+                      && ratio.isNumber() && ratio.number().isReal() && ratio.number().isPositive();
+    known.insert(key, same);
+    return same;
+}
+
 Qalc::Result Qalc::evaluate(const QString &english) {
     const CNumericLocale cLocale;
+    // "0,25 in %": the value in percent. Calculated as it is, so a name
+    // for the line holds 0.25, and shown times 100 with the sign.
+    static const QRegularExpression toPercent(QStringLiteral("^(.*\\S)\\s+to\\s*%$"));
+    const QRegularExpressionMatch percent = toPercent.match(english);
+    if (percent.hasMatch()) {
+        Result result = evaluate(percent.captured(1));
+        if (!result.ok)
+            return result;
+        if (result.hasUnit || !d->last.isNumber() || !d->last.number().isReal()) {
+            d->lastOk = false;
+            Result refused;
+            refused.error = QStringLiteral("Cannot convert to %");
+            return refused;
+        }
+        Number hundred = d->last.number();
+        hundred *= 100;
+        result.text = groupDigits(d->print(MathStructure(hundred), ShownPrecision, true)) + QStringLiteral(" %");
+        result.readAs += QStringLiteral(" → percent");
+        // A sign the number does not carry: no plain number to copy.
+        result.hasUnit = true;
+        result.number.clear();
+        return result;
+    }
     Result result;
     d->lastOk = false;
     QString message;

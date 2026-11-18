@@ -56,9 +56,14 @@ public:
 
     static Qalc &instance();
 
-    // Calculates one English expression. "to <unit>" at the end converts.
-    // Never takes longer than TimeoutMs.
+    // Calculates one English expression. "to <unit>" at the end converts;
+    // "to %" shows a value without a unit in percent ("0.25 to %" is
+    // "25 %"). Never takes longer than TimeoutMs.
     Result evaluate(const QString &english);
+
+    // True when two units as FreeText writes them ("kg", "g", "m^2") are of
+    // one kind; for money, when both are the same currency (EUR, eurocent).
+    bool sameKind(const QString &a, const QString &b);
 
     // The variable name of reference slot index, e.g. "zzcalcref3".
     static QString referenceName(int index);

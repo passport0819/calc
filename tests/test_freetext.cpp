@@ -240,6 +240,260 @@ private slots:
             QCOMPARE(map.value("message").toString(), QString("Cannot divide by zero"));
     }
 
+    // Audit round 1, how FreeText reads words: each row is typed, and the
+    // result calc must show. Controls (rows that worked before) stand beside
+    // the findings so the repairs change nothing else.
+    void readsEverydayForms_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-2: neighbouring amounts of one kind are added.
+            {"2 kg 500 g", "2.5 kg"},
+            {"2 Kilo 500 Gramm", "2.5 kg"},
+            {"2 l 500 ml", "2.5 L"},
+            {"1 Liter 250 Milliliter", "1.25 L"},
+            {"1 t 200 kg", "1,200 kg"},
+            {"1 GB 200 MB", "1.2 GB"},
+            {"3 kg 50 g + 1 kg", "4.05 kg"},
+            {"5 Euro 50 Cent", "5.50 €"},
+            {"1 h 30 min * 2", "180 min"},
+            {"1 m 80 cm", "1.8 m"},
+            {"1 h 30 min", "90 min"},
+            {"5 ft 11 in", "71 in"},
+            {"2 lb 3 oz", "35 oz"},
+            {"5 m 20 cm", "5.2 m"},
+            {"1 m 80 cm in cm", "180 cm"},
+            // NPDE-4: a root takes the whole amount after it.
+            {"Wurzel aus 16 m²", "4 m"},
+            {"Wurzel aus 25 Quadratmeter", "5 m"},
+            {"Kubikwurzel aus 27 m³", "3 m"},
+            {"√16 m²", "4 m"},
+            {"sqrt 16 m^2", "4 m"},
+            {"Wurzel aus 25 %", "0.5"},
+            {"√(16 m²)", "4 m"},
+            {"√16 + 9", "13"},
+            {"Wurzel aus 16", "4"},
+            // NPDE-5: a power after a percent squares the percentage.
+            {"10 % im Quadrat", "0.01"},
+            {"10 %²", "0.01"},
+            {"10 % hoch 2", "0.01"},
+            {"(10 %)²", "0.01"},
+            {"2 m hoch 2", "2 m²"},
+            {"4 m im Quadrat", "4 m²"},
+            {"340 + 19%", "404.6"},
+            // NPDE-7: "in %" converts a plain value to percent.
+            {"0,25 in %", "25 %"},
+            {"0,25 in Prozent", "25 %"},
+            {"1/8 in Prozent", "12.5 %"},
+            {"3/4 as %", "75 %"},
+            {"20 / 80 in %", "25 %"},
+            {"0,2 als Prozent", "20 %"},
+            {"0.5 to percent", "50 %"},
+            {"3/4 to %", "75 %"},
+            {"5 in", "5 in"},
+            {"5 in in cm", "12.7 cm"},
+            // NPDE-13, NPEN-20, NPU-7, AIF-10: everyday words and spellings.
+            {"20 qm * 15", "300 m²"},
+            {"20 m2", "20 m²"},
+            {"85 m2 * 11", "935 m²"},
+            {"5 m2 in cm2", "50,000 cm²"},
+            {"3 m3 in l", "3,000 L"},
+            {"1 km2 in m2", "1,000,000 m²"},
+            {"1 dm3 in L", "1 L"},
+            {"1 mm2 in cm2", "0.01 cm²"},
+            {"3 cbm in Liter", "3,000 L"},
+            {"1 ccm in ml", "1 mL"},
+            {"2 Bar in hPa", "2,000 hPa"},
+            {"5 Ltr", "5 L"},
+            {"1 Std.", "1 h"},
+            {"90 Min. in Std.", "1.5 h"},
+            {"30 Sek. in min", "0.5 min"},
+            {"1,5 Mio", "1,500,000"},
+            {"1,5 Mio. + 1", "1,500,001"},
+            {"2 Mrd / 80 Mio", "25"},
+            {"3 Tsd", "3,000"},
+            {"3 Tsd. * 2", "6,000"},
+            {"3 Millionen Euro", "3,000,000 €"},
+            {"1 Million + 1", "1,000,001"},
+            {"2 Milliarden", "2,000,000,000"},
+            {"1 Milliarde / 1 Tausend", "1,000,000"},
+            {"5 thousand", "5,000"},
+            {"2 million", "2,000,000"},
+            {"2 billion", "2,000,000,000"},
+            {"100 DM in Euro", "51.13 €"},
+            {"0,5 Promille von 1000", "0.5"},
+            {"5 ‰", "0.005"},
+            {"8 Bit in B", "1 B"},
+            {"5000 mAh * 3,7 V", "66,600 J"},
+            {"2 Ah in mAh", "2,000 mA·h"},
+            {"5 Dezimeter in cm", "50 cm"},
+            {"5 Mikrogramm in mg", "0.005 mg"},
+            {"5 Megawatt in kW", "5,000 kW"},
+            {"5 Gigawatt in MW", "5,000 MW"},
+            {"5 Millibar in Pa", "500 Pa"},
+            {"1 Pferdestärke in W", "735.49875 W"},
+            {"2 Pferdestärken in W", "1,470.9975 W"},
+            {"5 Newton", "5 N"},
+            {"5 N", "5 N"},
+            {"5 kg * 9,81 m/s² in N", "49.05 N"},
+            {"1 Zentner in kg", "50 kg"},
+            {"100 kg in Zentner", "2 zentner"},
+            {"1 Lichtjahr in km", "9,460,730,472,580.8 km"},
+            {"1 light year in km", "9,460,730,472,580.8 km"},
+            {"1 ly in km", "9,460,730,472,580.8 km"},
+            {"1 au in km", "149,597,870.7 km"},
+            {"1 acre in m^2", "4,046.8564224 m²"},
+            {"1 hp in W", "745.6998715822702 W"},
+            {"1 horsepower in kW", "0.7456998715822702 kW"},
+            {"1 cup in mL", "236.5882365 mL"},
+            {"1 tbsp in mL", "14.78676478125 mL"},
+            {"1 tsp in mL", "4.92892159375 mL"},
+            {"1 fl oz in mL", "29.5735295625 mL"},
+            {"1 pint in mL", "473.176473 mL"},
+            {"1 quart in L", "0.946352946 L"},
+            {"1 stone in kg", "6.35029318 kg"},
+            {"1 mmHg in hPa", "1.333223684210526 hPa"},
+            {"1 sq ft in m2", "0.09290304 m²"},
+            {"10 sqm", "10 m²"},
+            {"1 sqft in cm2", "929.0304 cm²"},
+            {"10 sq m * 2", "20 m²"},
+            {"1 PS in W", "735.49875 W"},
+            {"5 bar", "5 bar"},
+            // NPEN-13: English operator words.
+            {"10 divided by 2", "5"},
+            {"10 multiplied by 2", "20"},
+            {"3 times 4", "12"},
+            {"square root of 16", "4"},
+            {"5 squared", "25"},
+            {"5 cubed", "125"},
+            {"2 to the power of 3", "8"},
+            {"cube root of 27", "3"},
+            {"10 mod 3", "1"},
+            {"10 modulo 3", "1"},
+            {"-7 mod 3", "2"},
+            {"7 mod -3", "−2"},
+            {"5 kg to lb", "11.02311310924388 lb"},
+            // NPEN-7: a function without parentheses takes the power with it.
+            {"log 10^3", "3"},
+            {"log 10³", "3"},
+            {"log 100!", "157.9700036547158"},
+            {"sqrt 16^2", "16"},
+            {"sqrt 3!", "2.449489742783178"},
+            {"ln e^2", "2"},
+            {"√4²", "4"},
+            {"sin 30", "0.5"},
+            {"sin 30 °", "0.5"},
+            {"sin(30°)", "0.5"},
+            {"log 1000", "3"},
+            {"2 * -3", "−6"},
+            {"2^-1", "0.5"},
+            // NPEN-17: invisible characters pasted from the web are ignored.
+            {"5​+ 3", "8"},
+            {"﻿5 + 3", "8"},
+            {"5 +⁠ 3", "8"},
+            {"5­ + 3", "8"},
+            {"5 + ‌‍3", "8"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void readsEverydayForms() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: state %2, message %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("message").toString(), FreeText::translate(input).english)));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    // NPDE-2: a year and six months are a year and a half, whatever the
+    // year is printed as.
+    void yearsAndMonthsAdd() {
+        const QVariantMap map = line("1 Jahr 6 Monate");
+        QCOMPARE(map.value("state").toString(), QString("ok"));
+        QVERIFY2(map.value("result").toString().startsWith("1.5 "), qPrintable(map.value("result").toString()));
+        const QVariantMap months = line("1 Jahr 6 Monate in Monate");
+        QCOMPARE(months.value("result").toString(), QString("18 month"));
+    }
+
+    // Audit round 1: what must be refused rather than read as a number, and
+    // the words the message names.
+    void refusesUnclearForms_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("named");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-2: amounts of different kinds next to each other.
+            {"2 kg 3 m", "2 kg 3 m"},
+            {"1 h 5 kg", "1 h 5 kg"},
+            {"2 kg 500 g/m", "2 kg 500 g"},
+            // NPDE-3 / NPU-3: a bare number after an amount.
+            {"5 Euro 50", "Euro 50"},
+            {"5 € 50", "€ 50"},
+            {"1 € 99", "€ 99"},
+            {"2€50", "€50"},
+            {"1 m 80", "m 80"},
+            {"1 Meter 80", "Meter 80"},
+            {"2 kg 500", "kg 500"},
+            {"1 h 30", "h 30"},
+            {"1 Std 30", "Std 30"},
+            {"5 ft 11", "ft 11"},
+            {"5 m 20", "m 20"},
+            {"1 h 30 min 20", "min 20"},
+            // NPEN-4: a number right after a power or factorial.
+            {"7²3", "²3"},
+            {"2² 3", "² 3"},
+            {"10² 5 kg", "² 5"},
+            {"5 m² 3", "² 3"},
+            {"(2)² 3", "² 3"},
+            {"5 im Quadrat 3", "im Quadrat 3"},
+            {"3! 2", "! 2"},
+            // NPEN-22: two operators where one is meant.
+            {"5 / / 2", "/"},
+            {"5 * * 2", "*"},
+            {"5 ^ / 2", "/"},
+            // NPDE-7: a percent target needs a plain value.
+            {"5 m in %", ""},
+            // Multipliers only right after a number.
+            {"Mio + 5", "Mio"},
+            {"10 ^ 2 Mio", "Mio"},
+            // "Billion" is a thousand times more in German than in English.
+            {"2 Billion", "Billion"},
+            // NPEN-17: an emoji is named whole.
+            {"5 + 3 🙂", "🙂"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void refusesUnclearForms() {
+        QFETCH(QString, input);
+        QFETCH(QString, named);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "error",
+                 qPrintable(QString("%1: state %2, result %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("result").toString(), FreeText::translate(input).english)));
+        QVERIFY(map.value("result").toString().isEmpty());
+        if (!named.isEmpty())
+            QCOMPARE(map.value("message").toString(), QString("not understood: “%1”").arg(named));
+        else
+            QVERIFY(!map.value("message").toString().isEmpty());
+    }
+
+    // NPDE-7, NPEN-4: names of earlier lines.
+    void percentAndPowersWithNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Anteil = 20 / 80\nAnteil in %\nrent = 4\nrent² 2\nrent²");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("25 %"));
+        QCOMPARE(pad.lines().at(3).toMap().value("state").toString(), QString("error"));
+        QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("16"));
+        // A line shown in percent still holds its value for the lines below.
+        pad.setText("Anteil = 1/4 in %\nAnteil * 100");
+        QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("25 %"));
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("25"));
+    }
+
     // G47: a line that stops half-way shows the complete part, pale.
     void halfTypedLinesArePartial_data() {
         QTest::addColumn<QString>("input");
@@ -251,6 +505,8 @@ private slots:
         QTest::newRow("nach") << "5 kg nach" << "5 kg";
         QTest::newRow("percent of") << "19 % von" << "0.19";
         QTest::newRow("root") << "2 + Wurzel aus" << "2";
+        QTest::newRow("mod") << "10 mod" << "10";
+        QTest::newRow("square root of") << "2 + square root of" << "2";
         QTest::newRow("name") << "Miete =" << "";
     }
 

@@ -629,6 +629,32 @@ private slots:
         QVERIFY(near(valueOf(pad.lines().at(1).toMap().value("result").toString()), 150));
     }
 
+    // NPU-5: "SEK" in upper case is the Swedish krona, "sek" and "Sek."
+    // stay seconds. NPDE-2: amounts of two currencies are not added.
+    void sekInUpperCaseIsKrona() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("rates.json"),
+                  ecbJson("2026-11-11", QDateTime::currentDateTimeUtc(), QJsonObject{{"USD", 1.25}, {"SEK", 10}}));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), QJsonObject{{"afn", 80}}));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("x.json")),
+                        QUrl::fromLocalFile(dir.filePath("y.json")), QString());
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setText("100 SEK in EUR\n100 EUR in SEK\n100 SEK\n30 sek in min\n30 Sek. in min\n5 € 3 $\n5 € 50 Cent");
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        QCOMPARE(at(0).value("state").toString(), QString("ok"));
+        QVERIFY2(near(valueOf(at(0).value("result").toString()), 10), qPrintable(at(0).value("result").toString()));
+        QVERIFY2(at(0).value("result").toString().contains("€"), qPrintable(at(0).value("result").toString()));
+        QVERIFY2(near(valueOf(at(1).value("result").toString()), 1000), qPrintable(at(1).value("result").toString()));
+        QVERIFY2(at(1).value("result").toString().contains("SEK"), qPrintable(at(1).value("result").toString()));
+        QCOMPARE(at(2).value("result").toString(), QString("100 SEK"));
+        QCOMPARE(at(3).value("result").toString(), QString("0.5 min"));
+        QCOMPARE(at(4).value("result").toString(), QString("0.5 min"));
+        QCOMPARE(at(5).value("state").toString(), QString("error"));
+        QVERIFY(at(5).value("result").toString().isEmpty());
+        QCOMPARE(at(6).value("result").toString(), QString("5.50 €"));
+    }
+
     // The error names the currency without a rate, not "in".
     void missingRateNamesTheCurrency() {
         QTemporaryDir dir;

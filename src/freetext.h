@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include <QList>
 #include <QMap>
 #include <QSet>
@@ -59,6 +61,11 @@ public:
     // Qalc whenever rates are loaded. Codes typed in upper case are read
     // as currencies only when they are in this set.
     static void setCurrencyCodes(const QSet<QString> &codes);
+
+    // Whether two units, as FreeText writes them ("kg", "g", "EUR"), are
+    // of one kind, so that "2 kg 500 g" is one amount; set by Qalc. Without
+    // it, amounts next to each other are not understood.
+    static void setSameKind(std::function<bool(const QString &, const QString &)> check);
 
     // The English names FreeText can produce for units, functions and
     // constants, for the check that libqalculate knows every one of them.
