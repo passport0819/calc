@@ -33,9 +33,10 @@
 // small model at OpenRouter once it is finished (the cursor has left it),
 // with its numbers replaced by placeholders. The model's line is calculated
 // like a typed one; the map then has ai: true and aiLine (the line calc
-// understood, which aiReplacement() puts in place of the typed one). Answers are
-// kept by the masked line in $XDG_STATE_HOME/calc/ai-cache.json, so the same
-// wording is never sent twice. While the cursor is on such a line it stays
+// understood, which aiReplacement() puts in place of the typed one). Readings
+// are kept by the masked line in $XDG_STATE_HOME/calc/ai-cache.json (the
+// newest 2000), so the same wording is never sent twice; a model's "no
+// calculation" is kept for the session only. While the cursor is on such a line it stays
 // "not understood" with aiHint: true; nothing goes out while typing.
 // Every other AI outcome without a number (asking, no calculation, not
 // sent, reading failed, an error, no key) carries a short aiNote, which the
@@ -127,8 +128,9 @@ public:
     // Removes the key from the keyring.
     Q_INVOKABLE bool removeAiKey();
     // The replacement {start, end, text, cursor} that puts the line the AI
-    // found in place of what was typed; empty when the line has none.
-    Q_INVOKABLE QVariantMap aiReplacement(int line) const;
+    // found in place of what was typed; empty when the line has none. The
+    // line's "this time" answers go over to the replaced line.
+    Q_INVOKABLE QVariantMap aiReplacement(int line);
     // Where the key comes from and goes to: the keyring in the app
     // (AiKey), nothing unless set, so tests never touch the real keyring.
     void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store);
@@ -187,7 +189,7 @@ private:
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);
     void aiSendNext();
     void loadAiCache();
-    void saveAiCache() const;
+    void saveAiCache();
     void recalculate(int from);
     // The history: a line that was typed in goes there once it is left
     // with a result. lineLeft() is called after the lines are calculated
@@ -234,6 +236,7 @@ private:
     struct AiCached {
         bool understood = false;
         QString expression; // with placeholders
+        quint64 order = 0;  // when it was answered; a full cache keeps the newest
     };
     struct AiJob {
         QString key;
@@ -247,6 +250,7 @@ private:
     bool m_aiHasKey = false;
     QString m_aiCachePath;
     QHash<QString, AiCached> m_aiCache;   // masked line (+ names) -> answer
+    quint64 m_aiCacheOrder = 0;           // the order of the newest answer
     QHash<QString, QString> m_aiFailed;   // masked line -> why, this session only
     QList<AiJob> m_aiQueue;
     QString m_aiAsking;                   // key of the request under way

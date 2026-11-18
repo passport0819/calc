@@ -497,7 +497,22 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
             map["aiNote"] = QStringLiteral("AI: no calculation");
             return map;
         }
-        const QString aiLine = Ai::unmask(cached.expression, masked.numbers);
+        QString aiLine = Ai::unmask(cached.expression, masked.numbers);
+        // The answer's names: only those sent, each one sent; a typed minus
+        // kept (Ai::namesKept, Ai::signsKept).
+        QStringList known;
+        for (const Env &e : env)
+            known << e.name;
+        if (!aiLine.isEmpty()
+            && (!Ai::namesKept(cached.expression, names, known) || !Ai::signsKept(masked.text, cached.expression, names)))
+            aiLine.clear();
+        // Only an expression: calc's own label, name or comment in it would
+        // leave part of the answer uncalculated or name the line.
+        if (!aiLine.isEmpty()) {
+            const LineParts own = split(aiLine);
+            if (own.label || own.comment || !own.name.isEmpty() || own.exprStart != 0 || own.exprEnd != aiLine.size())
+                aiLine.clear();
+        }
         if (!aiLine.isEmpty()) {
             // With the "this time" answers given for the typed line.
             QVariantMap mended = evaluatePlain(index, prefix + aiLine, env, line);
@@ -514,9 +529,22 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
         return map;
     }
     if (m_aiFailed.contains(key)) {
-        map["message"] = plainMessage + QStringLiteral(" (%1)").arg(m_aiFailed.value(key));
         const QString why = m_aiFailed.value(key);
-        map["aiNote"] = why.startsWith(QLatin1String("AI")) ? why : QStringLiteral("AI: ") + why;
+        map["message"] = plainMessage + QStringLiteral(" (%1)").arg(why);
+        // The column gets the short form, the info bar the rest: "AI error
+        // 404: No endpoints found …" -> "AI error 404", "AI error: answer
+        // not in the agreed form: …" -> "AI error: answer not in the agreed form".
+        QString note = why.startsWith(QLatin1String("AI")) ? why : QStringLiteral("AI: ") + why;
+        static const QRegularExpression httpError(QStringLiteral("^AI error \\d+"));
+        const QRegularExpressionMatch http = httpError.match(note);
+        if (http.hasMatch()) {
+            note = http.captured();
+        } else {
+            const int colon = int(note.indexOf(QStringLiteral(": "), note.indexOf(QStringLiteral(": ")) + 2));
+            if (note.indexOf(QStringLiteral(": ")) >= 0 && colon > 0)
+                note = note.left(colon);
+        }
+        map["aiNote"] = note;
         return map;
     }
     if (index == m_cursorLine) {
@@ -905,14 +933,22 @@ bool Notepad::storeAiKey(const QString &key) {
     return true;
 }
 
-QVariantMap Notepad::aiReplacement(int line) const {
+QVariantMap Notepad::aiReplacement(int line) {
     if (line < 0 || line >= m_lines.size() || line >= m_lineTexts.size())
         return {};
     const QVariantMap map = m_lines.at(line).toMap();
     const QString aiLine = map.value("aiLine").toString();
     if (!map.value("ai").toBool() || aiLine.isEmpty())
         return {};
-    const LineParts parts = split(m_lineTexts.at(line));
+    const QString text = m_lineTexts.at(line);
+    const LineParts parts = split(text);
+    // The AI's line was calculated with the "this time" answers given for
+    // the sentence; they are kept by line text, so calc's own line takes
+    // them over and does not ask again.
+    const QString replaced = text.left(parts.exprStart) + aiLine + text.mid(parts.exprEnd);
+    const QMap<QString, QString> once = m_lineChoices.value(text);
+    for (auto it = once.cbegin(); it != once.cend(); ++it)
+        m_lineChoices[replaced].insert(it.key(), it.value());
     const int start = lineStart(line) + parts.exprStart;
     const int end = lineStart(line) + parts.exprEnd;
     return QVariantMap{{"start", start}, {"end", end}, {"text", aiLine}, {"cursor", start + int(aiLine.size())}};
@@ -956,11 +992,22 @@ void Notepad::aiAnswered(const QString &, const AiClient::Answer &answer) {
     m_aiAsking.clear();
     if (key.isEmpty())
         return;
-    if (answer.status == AiClient::Ok || answer.status == AiClient::NotUnderstood) {
-        m_aiCache.insert(key, AiCached{answer.status == AiClient::Ok, answer.expression});
+    if (answer.status == AiClient::Ok) {
+        m_aiCache.insert(key, AiCached{true, answer.expression, ++m_aiCacheOrder});
         saveAiCache();
+    } else if (answer.status == AiClient::NotUnderstood) {
+        // A model's "no calculation" holds for this session only: a decline
+        // now and then must not stick to the wording for good, and nothing
+        // on screen could take it back. It is not written to the file.
+        m_aiCache.insert(key, AiCached{false, QString(), ++m_aiCacheOrder});
     } else {
-        m_aiFailed.insert(key, AiClient::describe(answer.status));
+        // With its detail ("AI error 404: No endpoints found …", "no allowed
+        // providers"), so a wrong model name or a missing provider list can
+        // be understood.
+        QString why = answer.detail.isEmpty() ? AiClient::describe(answer.status) : answer.detail;
+        if (answer.status == AiClient::Failed && !why.startsWith(QLatin1String("AI")))
+            why = QStringLiteral("AI error: ") + why;
+        m_aiFailed.insert(key, why);
         if (answer.status == AiClient::NoKey || answer.status == AiClient::BadKey) {
             m_aiHasKey = answer.status != AiClient::NoKey && m_aiHasKey;
             emit aiChanged();
@@ -1041,18 +1088,34 @@ void Notepad::loadAiCache() {
     const QJsonObject entries = root.value("entries").toObject();
     for (auto it = entries.begin(); it != entries.end(); ++it) {
         const QJsonObject e = it.value().toObject();
-        if (e.value("understood").isBool())
-            m_aiCache.insert(it.key(), AiCached{e.value("understood").toBool(), e.value("expression").toString()});
+        // Only readings: a "no calculation" in an older file is dropped
+        // (it holds for one session).
+        if (e.value("understood").toBool(false) && !e.value("expression").toString().isEmpty()) {
+            // "order" counts the answers; files without it are the oldest.
+            const quint64 order = quint64(qMax(0.0, e.value("order").toDouble()));
+            m_aiCache.insert(it.key(), AiCached{true, e.value("expression").toString(), order});
+            m_aiCacheOrder = qMax(m_aiCacheOrder, order);
+        }
     }
 }
 
-void Notepad::saveAiCache() const {
+void Notepad::saveAiCache() {
+    // A full cache keeps the newest answers, in the file and here.
+    QList<QPair<quint64, QString>> byAge; // order, key
+    for (auto it = m_aiCache.cbegin(); it != m_aiCache.cend(); ++it)
+        if (it.value().understood)
+            byAge << qMakePair(it.value().order, it.key());
+    std::sort(byAge.begin(), byAge.end(), [](const QPair<quint64, QString> &a, const QPair<quint64, QString> &b) {
+        return a.first != b.first ? a.first > b.first : a.second < b.second;
+    });
+    for (int i = AiCacheSize; i < byAge.size(); ++i)
+        m_aiCache.remove(byAge.at(i).second);
     QJsonObject entries;
-    // QHash has no order; the newest are not known, so a full cache is
-    // simply cut. It only costs a second request for the dropped lines.
-    int n = 0;
-    for (auto it = m_aiCache.cbegin(); it != m_aiCache.cend() && n < AiCacheSize; ++it, ++n)
-        entries.insert(it.key(), QJsonObject{{"understood", it.value().understood}, {"expression", it.value().expression}});
+    for (int i = 0; i < byAge.size() && i < AiCacheSize; ++i) {
+        const AiCached &c = m_aiCache[byAge.at(i).second];
+        entries.insert(byAge.at(i).second,
+                       QJsonObject{{"understood", true}, {"expression", c.expression}, {"order", double(c.order)}});
+    }
     QDir().mkpath(QFileInfo(m_aiCachePath).absolutePath());
     QSaveFile file(m_aiCachePath);
     if (!file.open(QIODevice::WriteOnly))
