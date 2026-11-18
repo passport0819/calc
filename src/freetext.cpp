@@ -1,5 +1,7 @@
 #include "freetext.h"
 
+#include <algorithm>
+
 #include <QHash>
 #include <QRegularExpression>
 #include <QSet>
@@ -280,6 +282,8 @@ struct Token {
     QString english;  // what it becomes
     Kind kind = Kind::Unknown;
     bool space = false;
+    // Where the token starts in the input; -1 for one calc added.
+    int at = -1;
     // A character nobody sees (zero-width space, byte order mark, soft
     // hyphen), pasted from a web page: it separates like a space, but
     // counts as no space typed.
@@ -319,11 +323,13 @@ QList<Token> tokenize(const QString &input) {
     int i = 0;
     while (i < input.size()) {
         const QChar c = input.at(i);
+        const int at = i;
         if (c.isSpace()) {
             Token t;
             t.space = true;
             while (i < input.size() && input.at(i).isSpace())
                 t.text += input.at(i++);
+            t.at = at;
             tokens << t;
             continue;
         }
@@ -333,6 +339,7 @@ QList<Token> tokenize(const QString &input) {
             t.invisible = true;
             while (i < input.size() && isInvisible(input.at(i)))
                 t.text += input.at(i++);
+            t.at = at;
             tokens << t;
             continue;
         }
@@ -342,6 +349,7 @@ QList<Token> tokenize(const QString &input) {
             t.text = number.captured();
             t.kind = Kind::Number;
             i += t.text.size();
+            t.at = at;
             tokens << t;
             continue;
         }
@@ -355,6 +363,7 @@ QList<Token> tokenize(const QString &input) {
                 ++end;
             t.text = input.mid(i, end - i);
             i = end;
+            t.at = at;
             tokens << t;
             continue;
         }
@@ -375,6 +384,7 @@ QList<Token> tokenize(const QString &input) {
             t.text = c;
             ++i;
         }
+        t.at = at;
         tokens << t;
     }
     return tokens;
@@ -580,10 +590,33 @@ void FreeText::setSameKind(std::function<bool(const QString &, const QString &)>
 
 bool FreeText::isReserved(const QString &name) {
     const QString n = name.trimmed();
-    if (n.contains(QLatin1Char(' ')))
-        return false;
-    return symbols().contains(n) || words().contains(lower(n)) || lower(n) == QLatin1String("x")
-           || lower(n) == QLatin1String("von") || lower(n) == QLatin1String("of");
+    if (n.contains(QLatin1Char(' '))) {
+        // A name of several words takes over a line wherever its words
+        // stand together. It may not, when calc would read those words
+        // itself: all of them are calc's words ("per day", "in cm", "km h"),
+        // they are one of calc's phrases ("light year", "divided by"), or
+        // the name begins or ends with a word that joins it to what stands
+        // beside it ("Kosten in" in "Kosten in €", "in Berlin").
+        const QStringList parts = n.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (std::all_of(parts.cbegin(), parts.cend(), [](const QString &p) { return isReserved(p); }))
+            return true;
+        const Translation t = translate(n);
+        if (t.unknownWord.isEmpty() && t.questions.isEmpty())
+            return true;
+        auto joins = [](const QString &word) {
+            const QString w = lower(word);
+            if (w == QLatin1String("x") || w == QLatin1String("von") || w == QLatin1String("of"))
+                return true;
+            const auto it = words().constFind(w);
+            return it != words().cend()
+                   && (it->kind == Kind::Operator || it->kind == Kind::Candidate || it->kind == Kind::Prefix);
+        };
+        return joins(parts.constFirst()) || joins(parts.constLast());
+    }
+    // "kb", "Pfund": words that ask what they mean, in any case.
+    static const QSet<QString> asking = {"kb", "mb", "gb", "tb", "pfund", "pfd"};
+    return symbols().contains(n) || words().contains(lower(n)) || asking.contains(lower(n))
+           || lower(n) == QLatin1String("x") || lower(n) == QLatin1String("von") || lower(n) == QLatin1String("of");
 }
 
 QStringList FreeText::englishNames() {
@@ -882,6 +915,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         if (i == conversion) {
             t.kind = Kind::Convert;
             t.english = QStringLiteral("to");
+            out.conversionAt = t.at;
             continue;
         }
         if (conversion >= 0 && i > conversion) {
@@ -902,6 +936,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             // "5 kg in", "5 kg nach": the target is still to come.
             t.kind = Kind::Convert;
             t.english = QStringLiteral("to");
+            out.conversionAt = t.at;
         } else {
             t.kind = Kind::Unknown;
         }

@@ -155,7 +155,7 @@ private:
     // choicesLine: whose "this time" answers apply (the typed line when an
     // AI reading of it is calculated); line itself when empty.
     QVariantMap evaluatePlain(int index, const QString &line, const QList<Env> &env,
-                              const QString &choicesLine = QString());
+                              const QString &choicesLine = QString()) const;
     bool aiJobStillWanted(const QString &key) const;
     bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);

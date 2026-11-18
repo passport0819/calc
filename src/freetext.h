@@ -48,13 +48,20 @@ public:
         // The line ends half-way ("5 +", "5 kg in", "(3 + 4"); english holds
         // the complete part.
         bool partial = false;
+        // Where the conversion word ("in", "to", "→") starts in the input;
+        // -1 without a conversion.
+        int conversionAt = -1;
     };
 
     // choices: question key -> option id.
     static Translation translate(const QString &input, const QMap<QString, QString> &choices = {});
 
-    // True for a single word FreeText reads itself (a unit, function,
-    // operator or conversion word): such a word cannot name a line.
+    // True for a word FreeText reads itself (a unit, function, operator or
+    // conversion word, or "kb", "Pfund" that ask), spelled as calc reads
+    // it: such a word cannot name a line. A name of several words is
+    // reserved when all its words are calc's, when they are one of calc's
+    // phrases ("light year"), or when it begins or ends with a word that
+    // joins ("in", "per", "von").
     static bool isReserved(const QString &name);
 
     // The currency codes calc has rates for ("EUR", "USD", ...); set by

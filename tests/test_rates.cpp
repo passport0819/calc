@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include "calcengine.h"
 #include "converter.h"
 #include "notepad.h"
 #include "qalc.h"
@@ -253,6 +254,39 @@ private slots:
         map = pad.lines().constFirst().toMap();
         QCOMPARE(map.value("state").toString(), QString("ok"));
         QVERIFY(near(valueOf(map.value("result").toString()), 20));
+        // NPDE-11: answered always, the line says it is pound sterling.
+        pad.setText("10 Pfund in Euro\n2 Pfund");
+        pad.answer(1, "pfund", "GBP", true);
+        map = pad.lines().at(1).toMap();
+        QCOMPARE(map.value("result").toString(), QString("2 £"));
+        QCOMPARE(map.value("remembered").toList().constFirst().toMap().value("label").toString(),
+                 QString("Pfund is pound sterling (GBP)"));
+    }
+
+    // NPEN-2, NPEN-10 with money: a negative amount from the history reads
+    // back as itself, and a key that would leave a conversion calc cannot
+    // read does nothing.
+    void moneyReadsBackAndKeysStayReadable() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        CalcEngine calc;
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setCalculator(&calc);
+        QSignalSpy inserted(&pad, &Notepad::insertRequested);
+        pad.setText("1000 € - 2234,5 €");
+        const QVariantMap source = pad.lines().constFirst().toMap();
+        QCOMPARE(source.value("result").toString(), QString("−1,234.50 €"));
+        calc.addNotepadEntry("1000 € - 2234,5 €", source.value("result").toString(), source.value("number").toString());
+        QVERIFY(pad.insertHistory(0));
+        const QString text = inserted.constFirst().constFirst().toString();
+        pad.setText(text + "\n10 € + " + text);
+        QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("−1,234.50 €"));
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("−1,224.50 €"));
+        // ± works on a currency conversion; x² of money has no reading.
+        pad.setText("100 € in USD");
+        QVariantMap r = pad.applyKey("negate", 12);
+        QCOMPARE(r.value("text").toString(), QString("−(100 €)"));
+        QVERIFY(pad.applyKey("square", 12).isEmpty());
     }
 
     // G65: currency nonsense is never a number.

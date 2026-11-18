@@ -79,6 +79,12 @@ const QRegularExpression &assignmentPattern() {
     return re;
 }
 
+// A '=' at the end of what is calculated, typed out of a calculator's habit.
+const QRegularExpression &trailingEquals() {
+    static const QRegularExpression re(QStringLiteral("\\s*=\\s*$"));
+    return re;
+}
+
 LineParts split(const QString &line) {
     LineParts p;
     int end = line.size();
@@ -128,9 +134,14 @@ QString rememberedLabel(const QString &key, const QString &option) {
     if (key == QLatin1String("dot3"))
         return option == QLatin1String("decimal") ? QStringLiteral("x.xxx is a decimal point")
                                                    : QStringLiteral("x.xxx groups thousands");
-    if (key == QLatin1String("pfund"))
-        return option == QLatin1String("lb") ? QStringLiteral("Pfund is the pound (453.59 g)")
-                                             : QStringLiteral("Pfund is 500 g");
+    if (key == QLatin1String("pfund")) {
+        // One label for each of the three answers the question offers.
+        if (option == QLatin1String("lb"))
+            return QStringLiteral("Pfund is the pound (453.59 g)");
+        if (option == QLatin1String("GBP"))
+            return QStringLiteral("Pfund is pound sterling (GBP)");
+        return QStringLiteral("Pfund is 500 g");
+    }
     if (key.startsWith(QLatin1String("bits:")))
         return QStringLiteral("%1 means %2").arg(key.mid(5), option);
     return key;
@@ -152,6 +163,29 @@ bool wrapsWhole(const QString &expr, int open) {
             return i == expr.size() - 1;
     }
     return false;
+}
+
+// A result as calc shows it (history, memory), written so that the notepad
+// reads it back as the same number wherever it is put: without the
+// thousands commas, "1.e+18" (Windows' form) as "1e+18", the exponent's
+// "−" as "-" ("3e−20" would be 3 × e − 20), a "1.234" that would ask
+// whether the point groups thousands as "1.2340", and a negative amount in
+// parentheses, so that after "10 " its sign is no minus of 10.
+QString insertable(QString shown) {
+    shown = shown.trimmed();
+    shown.remove(QLatin1Char(','));
+    static const QRegularExpression pointBeforeExponent(QStringLiteral("(\\d)\\.(?=[eE])"));
+    shown.replace(pointBeforeExponent, QStringLiteral("\\1"));
+    static const QRegularExpression exponentMinus(QStringLiteral("([eE])\\x{2212}"));
+    shown.replace(exponentMinus, QStringLiteral("\\1-"));
+    // One to three digits, a point and exactly three: FreeText asks then.
+    static const QRegularExpression askingPoint(QStringLiteral("^[−-]?[1-9]\\d{0,2}\\.\\d{3}(?![\\d.])"));
+    const QRegularExpressionMatch asking = askingPoint.match(shown);
+    if (asking.hasMatch())
+        shown.insert(asking.capturedEnd(), QLatin1Char('0'));
+    if (shown.startsWith(QLatin1Char('-')) || shown.startsWith(QStringLiteral("−")))
+        shown = QStringLiteral("(−") + shown.mid(1) + QLatin1Char(')');
+    return shown;
 }
 
 bool isSimpleOperand(const QString &expr) {
@@ -345,7 +379,8 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     return map;
 }
 
-QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<Env> &env, const QString &choicesLine) {
+QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<Env> &env,
+                                   const QString &choicesLine) const {
     const QString choiceKey = choicesLine.isEmpty() ? line : choicesLine;
     QVariantMap map{{"state", "empty"}, {"result", QString()}, {"number", QString()}, {"readAs", QString()},
                     {"message", QString()}, {"name", QString()}, {"questions", QVariantList()},
@@ -356,14 +391,15 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
     if (!parts.name.isEmpty() && FreeText::isReserved(parts.name)) {
         // "in = 3" or "h = 8" would change what later lines mean.
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
+        map["message"] = parts.name.contains(QLatin1Char(' '))
+                             ? QStringLiteral("“%1” holds words calc reads itself; choose another name").arg(parts.name)
+                             : QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
         map["name"] = QString();
         return map;
     }
-    // "5 + 3 =": the '=' asks for the result calc shows anyway.
-    static const QRegularExpression trailingEquals(QStringLiteral("\\s*=\\s*$"));
-    if (parts.name.isEmpty())
-        expr.remove(trailingEquals);
+    // "5 + 3 =", "total = 5 + 3 =": the '=' asks for the result calc shows
+    // anyway. Only the last one goes; "a = 2 = 3" stays an error.
+    expr.remove(trailingEquals());
     if (expr.trimmed().isEmpty()) {
         if (parts.comment || parts.label)
             map["state"] = QStringLiteral("note");
@@ -387,7 +423,17 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
         const QRegularExpression pattern(
             QStringLiteral("(?<![\\p{L}\\p{Nd}_])%1(?![\\p{L}\\p{Nd}_])").arg(QRegularExpression::escape(e.name)),
             QRegularExpression::UseUnicodePropertiesOption | QRegularExpression::CaseInsensitiveOption);
-        if (!withReferences.contains(pattern))
+        // Names are used in any case, but a spelling that is one of calc's
+        // own words keeps its meaning: with "M = 5", "3 m" is three metres
+        // and "M * 2" is 10. (The name itself is never spelled like one;
+        // such a name is refused above.)
+        QList<QRegularExpressionMatch> uses;
+        for (QRegularExpressionMatchIterator it = pattern.globalMatch(withReferences); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            if (!FreeText::isReserved(match.captured()))
+                uses << match;
+        }
+        if (uses.isEmpty())
             continue;
         if (!e.valid) {
             map["state"] = QStringLiteral("error");
@@ -395,7 +441,9 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
             return map;
         }
         const QString placeholder = Qalc::referenceName(m_slotBase + e.slot);
-        withReferences.replace(pattern, QLatin1Char(' ') + placeholder + QLatin1Char(' '));
+        for (auto it = uses.crbegin(); it != uses.crend(); ++it)
+            withReferences.replace(it->capturedStart(), it->capturedLength(),
+                                   QLatin1Char(' ') + placeholder + QLatin1Char(' '));
         placeholders.insert(placeholder, e.name);
     }
 
@@ -526,7 +574,7 @@ bool Notepad::memoryKey(const QString &command, int index) {
         const QString text = m_calc->memoryText(index < 0 ? 0 : index);
         if (text.isEmpty())
             return false;
-        emit insertRequested(text);
+        emit insertRequested(insertable(text));
         return true;
     }
     const QString number = numberOf(m_cursorLine);
@@ -541,8 +589,7 @@ bool Notepad::insertHistory(int index) {
     const QVariantList history = m_calc->history();
     if (index < 0 || index >= history.size())
         return false;
-    QString result = history.at(index).toMap().value(QStringLiteral("result")).toString();
-    result.remove(QLatin1Char(','));
+    const QString result = insertable(history.at(index).toMap().value(QStringLiteral("result")).toString());
     if (result.isEmpty())
         return false;
     emit insertRequested(result);
@@ -924,10 +971,42 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
         return replace(end, end, QStringLiteral("\n"), end + 1);
 
     const LineParts parts = split(lineText);
+    int calculated = parts.exprEnd;
+    // "5 + 3 =": the keys work on the calculation before the '='.
+    const QRegularExpressionMatch equals =
+        trailingEquals().match(lineText.mid(parts.exprStart, calculated - parts.exprStart));
+    if (equals.hasMatch())
+        calculated = parts.exprStart + int(equals.capturedStart());
+    // "5 kg in lb": on the amount before the conversion word, which FreeText
+    // finds as it does when it reads the line.
+    const int conversionAt =
+        FreeText::translate(lineText.mid(parts.exprStart, calculated - parts.exprStart), choicesFor(lineText)).conversionAt;
+    if (conversionAt > 0) {
+        calculated = parts.exprStart + conversionAt;
+        while (calculated > parts.exprStart && lineText.at(calculated - 1).isSpace())
+            --calculated;
+    }
     const int exprStart = start + parts.exprStart;
-    const int exprEnd = start + parts.exprEnd;
+    const int exprEnd = start + calculated;
     const QString expr = m_text.mid(exprStart, exprEnd - exprStart);
-    auto wrap = [&](const QString &text) { return replace(exprStart, exprEnd, text, exprStart + int(text.size())); };
+    auto wrap = [&](const QString &text) {
+        const QVariantMap r = replace(exprStart, exprEnd, text, exprStart + int(text.size()));
+        if (conversionAt <= 0)
+            return r;
+        // A conversion line stays one calc can read: libqalculate converts
+        // into the target's powers itself ("(5 kg)² in lb" is in lb²), but
+        // "(3 kg)² in %" has no reading, and then the key does nothing.
+        QList<Env> env;
+        for (int i = 0; i < line && i < m_lines.size(); ++i) {
+            const QVariantMap map = m_lines.at(i).toMap();
+            if (!map.value("name").toString().isEmpty())
+                env << Env{map.value("name").toString(), i, usable(map)};
+        }
+        QString changed = lineText;
+        changed.replace(parts.exprStart, calculated - parts.exprStart, text);
+        const QVariantMap after = evaluatePlain(line, changed, env, lineText);
+        return after.value("state").toString() == QLatin1String("error") ? QVariantMap() : r;
+    };
 
     if (command == QLatin1String("negate")) {
         if (expr.isEmpty())
