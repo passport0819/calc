@@ -61,7 +61,10 @@ public:
 
     // Calculates one English expression. "to <unit>" at the end converts;
     // "to %" shows a value without a unit in percent ("0.25 to %" is
-    // "25 %"). Never takes longer than TimeoutMs.
+    // "25 %"). Never takes longer than TimeoutMs: everything libqalculate
+    // does for the line (calculating, converting, printing) comes out of
+    // it, and a line that does not finish in time is "Too complex", as is a
+    // result too large or too small to print in time (beyond 1e±1000000).
     Result evaluate(const QString &english);
 
     // True when two units as FreeText writes them ("kg", "g", "m^2") are of
@@ -88,6 +91,9 @@ public:
     // Returns the codes now active (EUR, the fixed ones, and every
     // currency of info that libqalculate knows).
     QSet<QString> loadRates(const QString &dir, const QHash<QString, RateInfo> &info);
+    // Counts the loadRates() calls: a result calculated before one may
+    // differ after it.
+    static int generation();
     // libqalculate's English name of a currency ("Afghan Afghani").
     QString currencyTitle(const QString &code) const;
     // The old euro currencies with fixed conversion rates (DEM, ATS, ...).

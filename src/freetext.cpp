@@ -580,12 +580,25 @@ void joinCurrencyNames(QList<Token> &tokens) {
 
 } // namespace
 
+namespace {
+int &readingGeneration() {
+    static int generation = 0;
+    return generation;
+}
+} // namespace
+
 void FreeText::setCurrencyCodes(const QSet<QString> &codes) {
     currencyCodeSet() = codes;
+    ++readingGeneration();
 }
 
 void FreeText::setSameKind(std::function<bool(const QString &, const QString &)> check) {
     sameKindCheck() = std::move(check);
+    ++readingGeneration();
+}
+
+int FreeText::generation() {
+    return readingGeneration();
 }
 
 bool FreeText::isReserved(const QString &name) {

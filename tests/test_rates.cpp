@@ -239,6 +239,48 @@ private slots:
         QVERIFY(!pad.lines().at(4).toMap().value("rates").toString().isEmpty());
     }
 
+    // NPEN-11: lines kept from before a change give exactly what a fresh
+    // notepad calculates, also with money, and new rates reach every line.
+    void keptMoneyLinesEqualFreshOnes() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        QStringList lines = {"Miete = 850 €", "Strom = 60 €", "Miete + Strom", "Miete × 12 in $", "Urlaub = 200 $",
+                             "Urlaub + Miete", "100 € in CHF", "5 CHF + 3", "Total = Miete + Urlaub", "Total in £"};
+        Notepad pad(dir.filePath("settings.json"));
+        auto check = [&](const QString &step) {
+            pad.edit(lines.join('\n'), 0);
+            Notepad fresh(dir.filePath("settings.json"));
+            fresh.restoreState(pad.saveState());
+            QCOMPARE(fresh.lines().size(), pad.lines().size());
+            for (int i = 0; i < pad.lines().size(); ++i)
+                QVERIFY2(pad.lines().at(i) == fresh.lines().at(i),
+                         qPrintable(QString("%1, line %2: %3 vs %4")
+                                        .arg(step)
+                                        .arg(i)
+                                        .arg(pad.lines().at(i).toMap().value("result").toString(),
+                                             fresh.lines().at(i).toMap().value("result").toString())));
+        };
+        check("start");
+        lines[0] = "Miete = 900 €";
+        check("rent changed");
+        lines[4] = "Urlaub = 300 $";
+        check("holiday changed");
+        lines.insert(0, "Urlaub = 1 €");
+        check("line inserted at the top");
+        // Other rates (the table loads them anew): a line calculated again
+        // uses them, also when its text and names did not change.
+        const QString before = pad.lines().at(4).toMap().value("result").toString();
+        QJsonObject other = ecbRates();
+        other.insert("USD", 2.0);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-13", QDateTime::currentDateTimeUtc(), other));
+        t.reset();
+        t.reset(new RateTable(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                              QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString()));
+        lines[0] = "Urlaub = 2 €"; // a line the dollar lines below do not use
+        check("new rates");
+        QVERIFY2(pad.lines().at(4).toMap().value("result").toString() != before, qPrintable(before));
+    }
+
     // "Pfund" asks, and pound sterling is one of the answers now.
     void pfundOffersSterling() {
         QTemporaryDir dir;

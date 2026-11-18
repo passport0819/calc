@@ -73,6 +73,9 @@ public:
     // of one kind, so that "2 kg 500 g" is one amount; set by Qalc. Without
     // it, amounts next to each other are not understood.
     static void setSameKind(std::function<bool(const QString &, const QString &)> check);
+    // Counts the changes made by the two setters above: a line read before
+    // a change may read differently after it.
+    static int generation();
 
     // The English names FreeText can produce for units, functions and
     // constants, for the check that libqalculate knows every one of them.

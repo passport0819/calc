@@ -1119,6 +1119,166 @@ private slots:
         }
     }
 
+    // ROB-1: the time limit holds for everything libqalculate does for a
+    // line, printing too. A result it would print digit for digit for up to
+    // a minute (6.8e+150514997) is "Too complex" at once, typed or restored
+    // at start; large results that print quickly keep their value.
+    void hugeResultsEndInTime() {
+        const QStringList huge = {"sqrt(2)^(10^9)", "3^(10^8) m in ft", "2^(10^8) kg", "7^(10^7)",
+                                  "sqrt(2)^(10^9) J * 5 h", "1e-2000000", "1e999999 m in mm"};
+        Notepad pad(m_dir.filePath("none.json"));
+        for (const QString &line : huge) {
+            QElapsedTimer timer;
+            timer.start();
+            pad.setText(line);
+            const qint64 ms = timer.elapsed();
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QVERIFY2(ms < 2000, qPrintable(QString("%1: %2 ms").arg(line).arg(ms)));
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QCOMPARE(map.value("message").toString(), QString("Too complex"));
+        }
+        QElapsedTimer timer;
+        timer.start();
+        Notepad restored(m_dir.filePath("none.json"));
+        restored.restoreState(QJsonObject{{"text", huge.join('\n')}});
+        QVERIFY2(timer.elapsed() < 2000 * huge.size(), qPrintable(QString::number(timer.elapsed())));
+        for (const QVariant &line : restored.lines())
+            QCOMPARE(line.toMap().value("message").toString(), QString("Too complex"));
+
+        const QList<QPair<QString, QString>> kept = {
+            {"2^1000", "1.071508607186267e+301"},
+            {"2^(10^5)", "9.990020930143845e+30102"},
+            {"3^(10^5) m in ft", "4.379827474509191e+47712 ft"},
+            {"1e999999", "1e+999999"},
+            {"1e500000 m", "1e+500000 m"},
+            {"1e999999 m in km", "1e+999996 km"},
+            {"1e-400", "1e−400"},
+        };
+        for (const auto &[line, result] : kept) {
+            pad.setText(line);
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QCOMPARE(map.value("state").toString(), QString("ok"));
+            QCOMPARE(map.value("result").toString(), result);
+        }
+    }
+
+    // NPEN-11: what is calculated in a line is refused beyond 2,000
+    // characters at once, instead of being read for seconds; a long
+    // comment is no calculation and stays a note.
+    void overlongLinesRefusedAtOnce() {
+        QStringList terms;
+        for (int i = 0; i < 10000; ++i)
+            terms << "1";
+        const QString sum = terms.join(" + ");
+        const QString nested = QString(5000, '(') + "1" + QString(5000, ')');
+        Notepad pad(m_dir.filePath("none.json"));
+        for (const QString &line : {sum, nested, "Summe = " + sum}) {
+            QElapsedTimer timer;
+            timer.start();
+            pad.setText(line);
+            const qint64 ms = timer.elapsed();
+            QVERIFY2(ms < 1000, qPrintable(QString::number(ms)));
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QCOMPARE(map.value("message").toString(), QString("Too long: more than 2,000 characters"));
+        }
+        // The keys do nothing harmful on such a line either.
+        QElapsedTimer keys;
+        keys.start();
+        pad.applyKey("negate", int(pad.text().size()));
+        QVERIFY2(keys.elapsed() < 1000, qPrintable(QString::number(keys.elapsed())));
+
+        // Below the limit a line is calculated as always.
+        pad.setText(terms.mid(0, 500).join(" + ")); // 1,997 characters
+        QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("500"));
+        pad.setText(QString(999, '(') + "1" + QString(999, ')'));
+        QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("1"));
+        pad.setText("# " + QString(3000, 'x'));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+    }
+
+    // UIQ-5 / NPEN-11: a long notepad full of names is calculated once in
+    // well under a second or two, and typing in its first line calculates
+    // that line and the lines that use its name, not every line below it.
+    // Before: 200 named and 200 plain lines took about 11 s to load and as
+    // long again for every key typed in line 1.
+    void longNotepadsStayFast() {
+        QStringList lines;
+        for (int i = 0; i < 100; ++i)
+            lines << QString("Posten%1 = %1,50 €").arg(i) << QString("Summe%1 = Posten%1 × 2").arg(i);
+        for (int i = 0; i < 200; ++i)
+            lines << "12 + 7 * 3";
+        Notepad pad(m_dir.filePath("none.json"));
+        QElapsedTimer timer;
+        timer.start();
+        pad.edit(lines.join('\n'), 0);
+        const qint64 load = timer.elapsed();
+        QCOMPARE(pad.lines().size(), 400);
+        QCOMPARE(pad.lines().at(199).toMap().value("result").toString(), QString("199 €"));
+        QCOMPARE(pad.lines().at(399).toMap().value("result").toString(), QString("33"));
+
+        qint64 slowest = 0;
+        for (int key = 1; key <= 5; ++key) {
+            lines[0] = QString("Posten0 = %1,50 €").arg(key);
+            timer.restart();
+            pad.edit(lines.join('\n'), int(lines.at(0).size()));
+            slowest = qMax(slowest, timer.elapsed());
+            QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("%1 €").arg(2 * key + 1));
+        }
+        qInfo("400 lines: loaded in %lld ms, a key in line 1 at most %lld ms", load, slowest);
+        QVERIFY2(load < 3000, qPrintable(QString::number(load)));
+        QVERIFY2(slowest < 500, qPrintable(QString::number(slowest)));
+    }
+
+    // NPEN-11: lines kept from before give exactly what a fresh notepad
+    // calculates, through edits that change names, values and answers.
+    void keptLinesEqualFreshOnes() {
+        QStringList lines = {"a = 5", "b = a × 2", "a = 7", "a + b", "c = a +", "c × 3", "1,000 + 1", "Rent = 850",
+                             "Rent × 12", "rent + a", "Bad = 1/0", "Bad + 1", "# note", "Label: 3 + 4", "kaputt blabla",
+                             "x y = 3", "x y × 2", "x × 2", "2 kg 500 g", "Total = Rent + b", "Total in %"};
+        const QString settings = m_dir.filePath("kept.json");
+        QFile::remove(settings);
+        Notepad pad(settings);
+        auto check = [&](const QString &step) {
+            pad.edit(lines.join('\n'), 0);
+            Notepad fresh(settings);
+            fresh.restoreState(pad.saveState());
+            QCOMPARE(fresh.lines().size(), pad.lines().size());
+            for (int i = 0; i < pad.lines().size(); ++i)
+                QVERIFY2(pad.lines().at(i) == fresh.lines().at(i),
+                         qPrintable(QString("%1, line %2 “%3”: %4 vs %5")
+                                        .arg(step)
+                                        .arg(i)
+                                        .arg(lines.value(i), pad.lines().at(i).toMap().value("result").toString(),
+                                             fresh.lines().at(i).toMap().value("result").toString())));
+        };
+        check("start");
+        lines[0] = "a = 6";
+        check("value changed");
+        lines[2] = "a = 7 +";
+        check("redefinition broken");
+        lines[2] = "A = 8";
+        check("redefinition in capitals");
+        lines.insert(0, "Rent = 1");
+        check("line inserted at the top");
+        lines.removeAt(0);
+        check("line removed at the top");
+        lines[7] = "Rent = 900";
+        check("name used further down changed");
+        lines.insert(9, "rent = 2");
+        check("name redefined in between");
+        lines[15] = "x = 4";
+        check("shorter name instead of the longer");
+        pad.answer(6, "comma3", "thousands", false);
+        check("question answered this time");
+        lines[6] = "2,000 + 1";
+        check("question line changed");
+        lines.swapItemsAt(0, 1);
+        check("lines swapped");
+        lines[0] = "b = 1";
+        check("first line renamed");
+    }
+
     // G57: fast enough to calculate while typing.
     void fastEnoughWhileTyping() {
         QStringList inputs;

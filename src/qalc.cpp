@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <QDir>
+#include <QElapsedTimer>
 
 #include <QRegularExpression>
 #include <QCoreApplication>
@@ -345,6 +346,40 @@ PrintOptions printOptions(bool unicode, bool longNames, int precision) {
     return po;
 }
 
+// The largest binary exponent of a number, real and imaginary part, about
+// log2 |n|; 0 for zero, infinity and undefined.
+long binaryExponent(const Number &n) {
+    long most = 0;
+    if (n.isUndefined())
+        return 0;
+    if (n.isFloatingPoint()) {
+        for (const mpfr_t *f : {&n.internalLowerFloat(), &n.internalUpperFloat()})
+            if (mpfr_regular_p(*f))
+                most = std::max(most, std::labs(long(mpfr_get_exp(*f))));
+    } else if (!n.isInfinite(true)) {
+        const mpq_t &q = n.internalRational();
+        if (mpq_sgn(q) != 0)
+            most = std::labs(long(mpz_sizeinbase(mpq_numref(q), 2)) - long(mpz_sizeinbase(mpq_denref(q), 2)));
+    }
+    if (const Number *imaginary = n.internalImaginary())
+        most = std::max(most, binaryExponent(*imaginary));
+    return most;
+}
+
+// A number in m too large (or too small) to be printed in time: libqalculate
+// prints 6.8e+150514997 by working out 10^150514997 digit for digit, which
+// takes up to a minute and cannot be stopped. A decimal exponent of a
+// million (3,321,929 in binary) prints in a few milliseconds.
+bool beyondPrinting(const MathStructure &m) {
+    constexpr long Limit = 3321929; // 10^1,000,000 ≈ 2^3,321,928.1
+    if (m.isNumber())
+        return binaryExponent(m.number()) > Limit;
+    for (size_t i = 0; i < m.size(); ++i)
+        if (beyondPrinting(m[i]))
+            return true;
+    return false;
+}
+
 } // namespace
 
 // A currency raised to a power other than 1 or -1 somewhere in m.
@@ -416,6 +451,47 @@ struct Qalc::Private {
     bool lastOk = false;
     Unit *wattHour = nullptr;
 
+    // The time limit of one line: everything libqalculate does for it
+    // (calculating, converting, printing) comes out of TimeoutMs, counted
+    // from the start of evaluate(). timedOut: something was stopped, or
+    // found no time left; the line is then "Too complex".
+    QElapsedTimer clock;
+    bool timedOut = false;
+
+    void startClock() {
+        clock.start();
+        timedOut = false;
+    }
+    int remaining() const { return TimeoutMs - int(clock.elapsed()); }
+
+    // Runs work under libqalculate's control with the time that is left;
+    // false when it was stopped. (libqalculate reads 0 as "no limit", so
+    // no time left means it does not run at all.)
+    template <typename Work> bool controlled(Work work) {
+        const int ms = remaining();
+        if (ms < 1) {
+            timedOut = true;
+            return false;
+        }
+        CALCULATOR->startControl(ms);
+        work();
+        const bool stopped = CALCULATOR->aborted();
+        CALCULATOR->stopControl();
+        timedOut = timedOut || stopped;
+        return !stopped;
+    }
+
+    // CALCULATOR->calculate() with the time that is left.
+    bool calculate(MathStructure &out, const std::string &expression, const EvaluationOptions &eo,
+                   MathStructure *parsed = nullptr, MathStructure *target = nullptr) {
+        const int ms = remaining();
+        if (ms < 1 || !CALCULATOR->calculate(&out, expression, ms, eo, parsed, target)) {
+            timedOut = true;
+            return false;
+        }
+        return true;
+    }
+
     // Prints with the given number of significant digits. autoPrefixes:
     // libqalculate picks each unit's prefix (500 mm); otherwise the units
     // keep the prefixes they carry (0.5 m).
@@ -424,9 +500,12 @@ struct Qalc::Private {
         PrintOptions po = printOptions(unicode, longNames, precision);
         po.use_unit_prefixes = autoPrefixes;
         CALCULATOR->setPrecision(precision);
-        if (format)
-            m.format(po);
-        const std::string text = m.print(po);
+        std::string text;
+        controlled([&] {
+            if (format)
+                m.format(po);
+            text = m.print(po);
+        });
         CALCULATOR->setPrecision(EvalPrecision);
         return fromStd(text);
     }
@@ -603,8 +682,20 @@ const QStringList &Qalc::fixedEuroCurrencies() {
     return codes;
 }
 
+namespace {
+int &ratesGeneration() {
+    static int generation = 0;
+    return generation;
+}
+} // namespace
+
+int Qalc::generation() {
+    return ratesGeneration();
+}
+
 QSet<QString> Qalc::loadRates(const QString &dir, const QHash<QString, RateInfo> &info) {
     const CNumericLocale cLocale;
+    ++ratesGeneration();
     ratesDirectory() = dir;
     applyRatesDirectory();
     if (!info.isEmpty())
@@ -746,6 +837,12 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         Number hundred = d->last.number();
         hundred *= 100;
         result.text = groupDigits(d->print(MathStructure(hundred), ShownPrecision, true)) + QStringLiteral(" %");
+        if (d->timedOut) {
+            d->lastOk = false;
+            Result refused;
+            refused.error = QStringLiteral("Too complex");
+            return refused;
+        }
         result.readAs += QStringLiteral(" → percent");
         // A sign the number does not carry: no plain number to copy.
         result.hasUnit = true;
@@ -754,17 +851,24 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     }
     Result result;
     d->lastOk = false;
+    d->startClock();
     QString message;
     d->takeMessages(message); // drops anything left from before
     message.clear();
 
+    // Every way out after this point that has run out of time says so.
+    const Result tooComplex = [] {
+        Result r;
+        r.error = QStringLiteral("Too complex");
+        return r;
+    }();
+
     MathStructure value, parsed, target;
     EvaluationOptions eo = d->eo;
     const std::string expression = english.toStdString();
-    if (!CALCULATOR->calculate(&value, expression, TimeoutMs, eo, &parsed, &target)) {
+    if (!d->calculate(value, expression, eo, &parsed, &target)) {
         d->takeMessages(message);
-        result.error = QStringLiteral("Too complex");
-        return result;
+        return tooComplex;
     }
     if (d->takeMessages(message)) {
         if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
@@ -778,8 +882,11 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             result.error = QStringLiteral("not understood");
         return result;
     }
-    if (zeroPowersToOne(value))
-        value.eval(eo);
+    // A number nobody could print in time, typed or worked out.
+    if (beyondPrinting(value) || beyondPrinting(parsed) || beyondPrinting(target))
+        return tooComplex;
+    if (zeroPowersToOne(value) && !d->controlled([&] { value.eval(eo); }))
+        return tooComplex;
 
     std::set<Unit *> inputUnits;
     collectUnits(parsed, inputUnits);
@@ -829,12 +936,14 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     if (mixed) {
         eo.keep_prefixes = false;
         MathStructure again;
-        if (CALCULATOR->calculate(&again, expression, TimeoutMs, eo) && !d->takeMessages(message)) {
+        if (d->calculate(again, expression, eo) && !d->takeMessages(message)) {
             zeroPowersToOne(again);
             value = again;
-            value.eval(eo);
+            d->controlled([&] { value.eval(eo); });
         }
         d->takeMessages(message);
+        if (d->timedOut)
+            return tooComplex;
     }
 
     std::set<Unit *> resultUnits;
@@ -852,7 +961,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 if (unitOnly.isMultiplication() && unitOnly.size() > 1 && unitOnly[0].isOne())
                     unitOnly.delChild(1, true);
                 result.error = QStringLiteral("Cannot convert to %1").arg(d->print(unitOnly, ShownPrecision, true, false, false));
-                return result;
+                return d->timedOut ? tooComplex : result;
             }
         }
     } else {
@@ -893,7 +1002,9 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 for (Unit *unit : {typedUnit == watt && wattHours ? d->wattHour : nullptr, typedUnit}) {
                     if (!unit)
                         continue;
-                    MathStructure converted = CALCULATOR->convert(value, unit, eo);
+                    MathStructure converted;
+                    if (!d->controlled([&] { converted = CALCULATOR->convert(value, unit, eo); }))
+                        return tooComplex;
                     if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
                         qInfo("qalc: %s: as %s: %s (from %s)", qPrintable(english), unit->referenceName().c_str(),
                               qPrintable(d->print(converted, ShownPrecision, true, false, false)),
@@ -913,13 +1024,17 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         if (foreign && !retyped) {
             eo.auto_post_conversion = POST_CONVERSION_OPTIMAL;
             MathStructure again;
-            if (CALCULATOR->calculate(&again, expression, TimeoutMs, eo) && !d->takeMessages(message))
+            if (d->calculate(again, expression, eo) && !d->takeMessages(message))
                 value = again;
             eo.auto_post_conversion = POST_CONVERSION_NONE;
+            if (d->timedOut)
+                return tooComplex;
         }
         // A temperature changed by kelvins, in the scale it was typed in.
         if (scales.size() == 1 && kelvinToo) {
-            MathStructure converted = CALCULATOR->convert(value, scales[0], eo);
+            MathStructure converted;
+            if (!d->controlled([&] { converted = CALCULATOR->convert(value, scales[0], eo); }))
+                return tooComplex;
             if (isAmountOf(converted, scales[0]) && !d->takeMessages(message)) {
                 value = converted;
                 retyped = true;
@@ -948,6 +1063,10 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         }
     }
 
+    // A conversion can carry a value beyond printing too (1e999999 ly in pm).
+    if (beyondPrinting(value))
+        return tooComplex;
+
     QString why;
     if (!isPlain(value, why)) {
         if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
@@ -970,7 +1089,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         const int first = rank(value[0]), second = rank(value[1]);
         const bool swap = first >= 0 && second >= 0 && second < first;
         result.error = QStringLiteral("Cannot add %1 and %2").arg(d->show(value[swap ? 1 : 0]), d->show(value[swap ? 0 : 1]));
-        return result;
+        return d->timedOut ? tooComplex : result;
     }
 
     // Money squared (5 € × 3 $, 5 € ^ 2) or a product of two currencies
@@ -998,11 +1117,13 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         if (size.isLessThan(Number(1, 1, -20))) {
             CALCULATOR->setPrecision(2 * EvalPrecision);
             MathStructure finer;
-            const bool calculated = CALCULATOR->calculate(&finer, expression, TimeoutMs, eo) && !d->takeMessages(message);
+            const bool calculated = d->calculate(finer, expression, eo) && !d->takeMessages(message);
             CALCULATOR->setPrecision(EvalPrecision);
             d->takeMessages(message);
-            if (calculated && zeroPowersToOne(finer))
-                finer.eval(eo);
+            if (d->timedOut)
+                return tooComplex;
+            if (calculated && zeroPowersToOne(finer) && !d->controlled([&] { finer.eval(eo); }))
+                return tooComplex;
             if (calculated && finer.isNumber() && finer.number().isReal()) {
                 Number finerSize = finer.number();
                 finerSize.abs();
@@ -1070,6 +1191,9 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         readAs.replace(word, spaced);
     }
     result.readAs = Private::displayNames(readAs);
+    // Printing ran out of time: no half-printed result.
+    if (d->timedOut)
+        return tooComplex;
     d->last = value;
     d->lastTyped = targetUnits.empty() ? parsed : target;
     d->lastOk = true;
