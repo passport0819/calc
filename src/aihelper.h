@@ -36,14 +36,27 @@ Masked mask(const QString &line);
 
 // True when the masked line and the names hold no digit of the user any
 // more: none glued to a word ("A4711", "Q3"), none in another script
-// ("１２３"), no typed "N1" that would pass for a placeholder. A line that
+// ("１２３"), no other number sign ("½", "⁶", "①", "Ⅻ"; "²" and "³" are
+// unit exponents and stay), no typed "N1" that would pass for a
+// placeholder. Units spelled with a digit ("m2", "km2", "CO2") are wording. A line that
 // is not clean is never sent.
 bool clean(const Masked &masked, const QStringList &names = {});
 
 // Puts the numbers back into a model's expression. Fails (empty result,
 // *error set) when a placeholder is missing or one is used that was never
-// sent: the model has lost or invented a number.
+// sent: the model has lost or invented a number; also for a comment or a
+// name ("#", "//", "="), a percent divided by 100 twice and money divided
+// by a year.
 QString unmask(const QString &expression, const QStringList &numbers, QString *error = nullptr);
+
+// True when every number typed with a minus before it ("Kontostand -500",
+// "−5 Grad", masked "-N1" with no operand before the minus) is negated or
+// subtracted in the model's expression too; names are the earlier lines'
+// names the line uses (an operand before a minus like a number).
+bool signsKept(const QString &maskedLine, const QString &expression, const QStringList &names, QString *error = nullptr);
+// True when the model's expression uses every name sent with the line
+// (sent) and no other name of the notepad (known).
+bool namesKept(const QString &expression, const QStringList &sent, const QStringList &known, QString *error = nullptr);
 
 // The instructions for the model: the line syntax calc reads, the JSON form
 // of the answer and examples.

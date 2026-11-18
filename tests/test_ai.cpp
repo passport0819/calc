@@ -11,6 +11,7 @@
 #include <QTcpSocket>
 
 #include "aihelper.h"
+#include "freetext.h"
 #include "notepad.h"
 #include "ratetable.h"
 #include "fakeserver.h"
@@ -153,6 +154,38 @@ private slots:
         QTest::newRow("arabic-indic") << "٣٠٠ Euro mal 2" << QStringList{} << false;
         QTest::newRow("typed placeholder") << "Konto N7 plus 5" << QStringList{} << false;
         QTest::newRow("name with digit") << "Konto2 für ein halbes Jahr" << QStringList{"Konto2"} << false;
+        // Number signs that are not digits are numbers all the same (ROB-6,
+        // AIF-7); only ² and ³ stay, as exponents of units.
+        QTest::newRow("half") << "½ Liter Milch für drei Leute" << QStringList{} << false;
+        QTest::newRow("quarter cake") << "¼ Kuchen pro Person" << QStringList{} << false;
+        QTest::newRow("three quarters") << "¾ Liter Milch in ml" << QStringList{} << false;
+        QTest::newRow("third") << "⅓ von 300" << QStringList{} << false;
+        QTest::newRow("superscript six") << "10⁶ Euro in Dollar" << QStringList{} << false;
+        QTest::newRow("superscript one") << "10¹ Euro in Dollar" << QStringList{} << false;
+        QTest::newRow("subscript") << "CO₂ Ausstoß 5 kg mal 3" << QStringList{} << false;
+        QTest::newRow("circled") << "① plus ②" << QStringList{} << false;
+        QTest::newRow("parenthesised") << "⑴ plus 2" << QStringList{} << false;
+        QTest::newRow("roman") << "Ⅻ Stunden in Minuten" << QStringList{} << false;
+        QTest::newRow("name with half") << "Anteil½ für ein halbes Jahr" << QStringList{"Anteil½"} << false;
+        QTest::newRow("square metres") << "Wohnung 85 m² zu 11 Euro pro m²" << QStringList{} << true;
+        QTest::newRow("cubic metres") << "Raum 20 m³ Luft mal 3" << QStringList{} << true;
+        // Units written with a digit hide no number of the user (AIF-10).
+        QTest::newRow("m2") << "Wohnung 85 m2 zu 11 Euro pro m2" << QStringList{} << true;
+        QTest::newRow("m3") << "Raum 20 m3 Luft" << QStringList{} << true;
+        QTest::newRow("glued m2") << "Wohnung 85m2 zu 11 Euro" << QStringList{} << true;
+        QTest::newRow("units in any case") << "5 KM2 und 3 Cm3 und 2 mm2 und 4 MM3 und 1 dm2 und 7 dm3 und 2 cm2"
+                                           << QStringList{} << true;
+        QTest::newRow("km2") << "Fläche 12 km2 in ha" << QStringList{} << true;
+        QTest::newRow("CO2") << "CO2 Ausstoß 5 kg mal 3" << QStringList{} << true;
+        QTest::newRow("co2") << "co2 Ausstoß 5 kg mal 3" << QStringList{} << true;
+        QTest::newRow("m4") << "Raum 20 m4 Luft" << QStringList{} << false;
+        QTest::newRow("km3") << "Raum 20 km3 Luft" << QStringList{} << false;
+        QTest::newRow("m22") << "Raum 20 m22 Luft" << QStringList{} << false;
+        QTest::newRow("Am2") << "Raum 20 Am2 Luft" << QStringList{} << false;
+        QTest::newRow("m2 glued after") << "Raum 20 m2x Luft" << QStringList{} << false;
+        QTest::newRow("CO22") << "CO22 Ausstoß 5 kg" << QStringList{} << false;
+        QTest::newRow("m2 glued to a number") << "Code 4m2 mal 5" << QStringList{} << true;
+        QTest::newRow("name m2") << "m2 für ein halbes Jahr" << QStringList{"Raum2"} << false;
     }
 
     void cleanRefusesHiddenDigits() {
@@ -177,6 +210,175 @@ private slots:
         QCOMPARE(Ai::unmask("N1 * 0.5", {"4"}), QString("4 * 0.5"));
         QCOMPARE(Ai::unmask("log10(N1)", {"1000"}), QString("log10(1000)"));
         QCOMPARE(Ai::unmask("N1 m^2 * 2", {"4"}), QString("4 m^2 * 2"));
+    }
+
+    // A comment or a name in the answer: calc would calculate only the
+    // part before the comment, or give the sentence a name later lines use
+    // (ROB-2, ROB-3).
+    void unmaskRefusesCommentsAndNames() {
+        for (const QString &bad : {QString("N1 EUR # * (1 + N2%)"), QString("N1 EUR // N2%"), QString("N1 m #N2"),
+                                   QString("Miete = Miete * N1 + N2"), QString("x = N1 * N2"), QString("N1 * N2 == N2")}) {
+            QString error;
+            QVERIFY2(Ai::unmask(bad, {"100", "19"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
+            QVERIFY2(!error.isEmpty(), qPrintable(bad));
+        }
+        QCOMPARE(Ai::unmask("N1 EUR * (1 + N2%)", {"100", "19"}), QString("100 EUR * (1 + 19%)"));
+        QCOMPARE(Ai::unmask("N1 m / N2", {"100", "19"}), QString("100 m / 19"));
+        QCOMPARE(Ai::unmask("Miete * N1 + N2", {"6", "5"}), QString("Miete * 6 + 5"));
+    }
+
+    // A percent already is a hundredth; any other division by 100 of the
+    // same product is a second one (AIF-1).
+    void unmaskRefusesEveryPercentDividedTwice() {
+        const QList<QPair<QString, QStringList>> twice{
+            {"N2 / 100 * N1% * N3 / 12", {"3", "12000", "5"}},
+            {"N1% * N2 / 100", {"20", "50"}},
+            {"N2 * N1 % / 12 * N3 / 100", {"3", "12000", "5"}},
+            {"N2 * N1 percent / 100", {"20", "50"}},
+            {"N2 * N1 pct / 100", {"20", "50"}},
+            {"N2 * N1 Prozent / 100", {"20", "50"}},
+            {"N2 * N1% / (100 + N1)", {"19", "240"}},
+            {"(N2 - N1) / N1 * 100%", {"7", "8"}},
+            {"(N2 - N1) / N1 * 100 %", {"7", "8"}},
+            {"(N1 + N2 * N1%) / 100", {"7", "8"}},
+            {"N1 / 100 * -N2%", {"7", "8"}},
+            {"N2 EUR * N1% / 100", {"7", "12,50"}},
+            {"(N2 * N1%)/100", {"7", "12,50"}},
+        };
+        for (const auto &c : twice) {
+            QString error;
+            QVERIFY2(Ai::unmask(c.first, c.second, &error).isEmpty(), qPrintable(c.first + " was accepted"));
+            QVERIFY2(error.contains("twice"), qPrintable(c.first + ": " + error));
+        }
+        // A percent and a hundredth of something else, and the forms of the
+        // test list, stay.
+        QCOMPARE(Ai::unmask("N1 * N2% + N3 / 100", {"50", "20", "7"}), QString("50 * 20% + 7 / 100"));
+        QCOMPARE(Ai::unmask("N2 * N1% / 1000", {"7", "5"}), QString("5 * 7% / 1000"));
+        QCOMPARE(Ai::unmask("N1 - N1 / (1 + N2%)", {"238", "19"}), QString("238 - 238 / (1 + 19%)"));
+        QCOMPARE(Ai::unmask("(N2 - N1) / N1 * 100", {"7", "8"}), QString("(8 - 7) / 7 * 100"));
+        QCOMPARE(Ai::unmask("N1 / 100 * N2", {"7", "8"}), QString("7 / 100 * 8"));
+        QCOMPARE(Ai::unmask("N1 * (1 - N2%) * (1 - N3%)", {"240", "10", "5"}), QString("240 * (1 - 10%) * (1 - 5%)"));
+    }
+
+    // Money divided by a year is refused, a quantity per time that the line
+    // asks for is not (AIF-3).
+    void unmaskRefusesOnlyMoneyPerYear() {
+        for (const QString &bad : {QString("N2 EUR * N1% / 1 year"), QString("N2 EUR * N1% / year"),
+                                   QString("N2 EUR * N1% per year"), QString("N2 * N1% USD / (1 year)"),
+                                   QString("N2 € * N1% / years"), QString("N2 EUR / 1 year * N1%")}) {
+            QString error;
+            QVERIFY2(Ai::unmask(bad, {"3", "12000"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
+            QVERIFY2(error.contains("time unit"), qPrintable(bad + ": " + error));
+        }
+        QCOMPARE(Ai::unmask("N1 km / 1 week * N2 week", {"10", "4"}), QString("10 km / 1 week * 4 week"));
+        QCOMPARE(Ai::unmask("N1 EUR / 1 month * 1 year", {"3000"}), QString("3000 EUR / 1 month * 1 year"));
+        QCOMPARE(Ai::unmask("N1 EUR / 1 year to EUR/month", {"36000"}), QString("36000 EUR / 1 year to EUR/month"));
+        QCOMPARE(Ai::unmask("N1 EUR / 1 year * N2 month", {"36000", "4"}), QString("36000 EUR / 1 year * 4 month"));
+        QCOMPARE(Ai::unmask("N1 EUR/month * N2 year", {"29,99", "2"}), QString("29,99 EUR/month * 2 year"));
+        QCOMPARE(Ai::unmask("N1 km / (N2 min) to km/h", {"10", "52"}), QString("10 km / (52 min) to km/h"));
+    }
+
+    // A minus typed right before a number belongs to it: the answer must
+    // keep it (AIF-4).
+    void signsKeptRefusesALostMinus() {
+        QCOMPARE(Ai::mask("Kontostand -500 Euro plus 200 Euro Eingang").text, QString("Kontostand -N1 Euro plus N2 Euro Eingang"));
+        const QList<QPair<QString, QString>> lost{
+            {"Kontostand -N1 Euro plus N2 Euro Eingang", "N1 EUR + N2 EUR"},
+            {"Temperatur −N1 Grad Celsius in Fahrenheit", "N1 °C to °F"},
+            {"-N1 plus N2", "N2 + N1"},
+            {"-N1 m mal N2", "(N1 m) * N2 - N1"},
+            {"Pegel N1 m, dann -N2 m", "N1 m + N2 m"},
+        };
+        for (const auto &c : lost) {
+            QString error;
+            QVERIFY2(!Ai::signsKept(c.first, c.second, {}, &error), qPrintable(c.first + " -> " + c.second));
+            QVERIFY2(error.contains("minus"), qPrintable(error));
+        }
+        const QList<QPair<QString, QString>> kept{
+            {"Kontostand -N1 Euro plus N2 Euro Eingang", "-N1 EUR + N2 EUR"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang", "N2 EUR - N1 EUR"},
+            {"Temperatur −N1 Grad Celsius in Fahrenheit", "−N1 °C to °F"},
+            {"Temperatur −N1 Grad Celsius in Fahrenheit", "-(N1) °C to °F"},
+            {"-N1 m mal N2", "(-N1 m) * N2"},
+            // A minus between two numbers is an operator or a range, not a sign.
+            {"von N1-N2 Euro", "N1 - N2"},
+            {"von N1-N2 Euro", "(N1 + N2) / 2"},
+            {"(N1 + N2) -N3", "N1 + N2 + N3"},
+            {"N1% -N2", "N2 * N1%"},
+            {"Miete -N1", "Miete + N1"}, // with the name Miete, as below
+            {"N1 Euro plus N2 Euro", "N1 EUR + N2 EUR"},
+        };
+        for (const auto &c : kept) {
+            QString error;
+            QVERIFY2(Ai::signsKept(c.first, c.second, {"Miete"}, &error), qPrintable(c.first + " -> " + c.second + ": " + error));
+        }
+        // Without the name, "Miete" is wording and the minus a sign.
+        QVERIFY(!Ai::signsKept("Miete -N1", "Miete + N1", {}));
+    }
+
+    // The names of the answer: only those sent, and every one sent (AIF-2).
+    void namesKeptRefusesForeignAndLostNames() {
+        const QStringList known{"Miete", "Strom", "Miete Juni"};
+        QString error;
+        QVERIFY(!Ai::namesKept("Strom * 12", {"Miete"}, known, &error));
+        QVERIFY2(error.contains("Strom"), qPrintable(error));
+        QVERIFY(!Ai::namesKept("Miete * 12", {"Miete", "Strom"}, known, &error));
+        QVERIFY2(error.contains("Strom"), qPrintable(error));
+        QVERIFY(!Ai::namesKept("N1 * 12", {"Miete"}, known, &error));
+        QVERIFY(Ai::namesKept("Miete * 12", {"Miete"}, known, &error));
+        QVERIFY(Ai::namesKept("miete * 12", {"Miete"}, known, &error)); // names are read in any case
+        QVERIFY(Ai::namesKept("(Miete + Strom) * 12", {"Miete", "Strom"}, known, &error));
+        // "Miete Juni" is one name; the line used both, so both went out.
+        QVERIFY(Ai::namesKept("Miete Juni * 2", {"Miete", "Miete Juni"}, known, &error));
+        QVERIFY(Ai::namesKept("Miete Juni * 2", {"Miete Juni"}, known, &error));
+        QVERIFY(!Ai::namesKept("Miete * 2", {"Miete Juni"}, known, &error));
+        QVERIFY(Ai::namesKept("N1 kg * 2", {}, known, &error));
+        QVERIFY(Ai::namesKept("N1 kg * Strompreis", {}, known, &error)); // not a name, only like one
+    }
+
+    // Every expected calculation of the test lists, with its numbers as
+    // placeholders, passes every check: the checks refuse slips, never the
+    // right reading.
+    void everyExpectedCalculationPassesTheChecks() {
+        static const QSet<QString> constants{"0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "24",
+                                             "30", "52", "60", "100", "365", "1000", "1024", "3600"};
+        QStringList expressions;
+        for (const char *list : {"/tests/ai/sentences.tsv", "/tests/ai/g89-sentences.tsv"}) {
+            QFile file(QStringLiteral(CALC_SOURCE_DIR) + list);
+            QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+            for (const QString &l : QString::fromUtf8(file.readAll()).split('\n')) {
+                const QStringList c = l.split('\t');
+                if (!l.startsWith('#') && c.size() > 3 && !c.at(3).trimmed().isEmpty())
+                    expressions << c.at(3).trimmed();
+            }
+        }
+        QFile forms(QStringLiteral(CALC_SOURCE_DIR "/tests/ai/convert-forms.tsv"));
+        QVERIFY(forms.open(QIODevice::ReadOnly | QIODevice::Text));
+        for (const QString &l : QString::fromUtf8(forms.readAll()).split('\n')) {
+            const QStringList c = l.split('\t');
+            if (l.trimmed().isEmpty() || l.startsWith('#') || c.size() < 3)
+                continue;
+            expressions << Ai::assemble(c.at(1), c.at(2), c.value(3), {});
+        }
+        QVERIFY(expressions.size() > 250);
+        for (const QString &expected : std::as_const(expressions)) {
+            // The numbers become placeholders, the constants stay as the
+            // model may write them.
+            QString expression = expected;
+            QStringList numbers;
+            const QList<QPair<int, int>> spans = FreeText::numberSpans(expected);
+            for (int i = int(spans.size()) - 1; i >= 0; --i) {
+                const QString n = expected.mid(spans.at(i).first, spans.at(i).second);
+                if (!constants.contains(n)) {
+                    numbers.prepend(n);
+                    expression.replace(spans.at(i).first, spans.at(i).second, QStringLiteral("N#"));
+                }
+            }
+            for (int k = 1; expression.contains("N#"); ++k)
+                expression.replace(expression.indexOf("N#"), 2, QStringLiteral("N%1").arg(k));
+            QString error;
+            QVERIFY2(!Ai::unmask(expression, numbers, &error).isEmpty(), qPrintable(expected + " -> " + expression + ": " + error));
+        }
     }
 
     void parseReplyAcceptsOnlyTheAgreedForm() {
@@ -967,6 +1169,282 @@ private slots:
         QVERIFY(pad.removeAiKey());
         QCOMPARE(stored.last(), QString());
         QVERIFY(!pad.aiHasKey());
+    }
+
+    // A comment in the answer would hide a number from the calculation, a
+    // name in it would change what later lines mean (ROB-2, ROB-3).
+    void answersWithCommentsOrNamesAreRefused() {
+        for (const QString &answer : {QString("N1 m # * (1 + N2%)"), QString("N1 m // N2%")}) {
+            QFile::remove(m_dir.filePath("ai-cache.json"));
+            Setup s(m_dir.path(), 200, says(answer));
+            s.pad.setText("Preis 100 Meter plus 19 Prozent Zuschlag\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QVERIFY(s.line(0)["result"].toString().isEmpty());
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("Miete = Miete * N1"));
+            s.pad.setText("Miete = 500\nMiete für 6 Monate\nMiete + 100\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(1)["state"].toString(), QString("error"));
+            QCOMPARE(s.line(1)["aiNote"].toString(), QString("AI reading failed"));
+            QVERIFY(s.line(1)["name"].toString().isEmpty());
+            QCOMPARE(s.line(2)["result"].toString(), QString("600"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            // A label the model writes would only be wording; it is refused all the same.
+            Setup s(m_dir.path(), 200, says("Preis: N1 m * (1 + N2%)"));
+            s.pad.setText("Preis 100 Meter plus 19 Prozent Zuschlag\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            // The typed line's own label and comment stay around the answer.
+            Setup s(m_dir.path(), 200, says("N1 m * (1 + N2%)"));
+            s.pad.setText("Zaun: Preis 100 Meter plus 19 Prozent Zuschlag # Garten\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            QCOMPARE(s.line(0)["result"].toString(), QString("119 m"));
+        }
+    }
+
+    // Only the names sent with the line may be in the answer, and each one
+    // sent must be (AIF-2).
+    void answersUseExactlyTheSentNames() {
+        {
+            Setup s(m_dir.path(), 200, says("Strom * 12"));
+            s.pad.setText("Miete = 850\nStrom = 60\nMiete für ein Jahr bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("error"));
+            QCOMPARE(s.sent(), QString("Miete für ein Jahr bitte\n(names: Miete)"));
+            QVERIFY(s.line(2)["result"].toString().isEmpty());
+            QCOMPARE(s.line(2)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("Miete * 12"));
+            s.pad.setText("Miete = 850\nStrom = 60\nMiete und Strom für ein Jahr bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("error"));
+            QCOMPARE(s.line(2)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("Miete * 12"));
+            s.pad.setText("Miete = 850\nStrom = 60\nMiete für ein Jahr bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("ok"));
+            QCOMPARE(s.line(2)["result"].toString(), QString("10,200"));
+        }
+    }
+
+    // A minus typed before a number that the answer drops gives no number
+    // (AIF-4).
+    void aLostMinusGivesNoNumber() {
+        {
+            Setup s(m_dir.path(), 200, says("N1 m + N2 m"));
+            s.pad.setText("Pegel -5 Meter plus 2 Meter bitte\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QCOMPARE(s.sent(), QString("Pegel -N1 Meter plus N2 Meter bitte"));
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("-N1 m + N2 m"));
+            s.pad.setText("Pegel -5 Meter plus 2 Meter bitte\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            QCOMPARE(s.line(0)["aiLine"].toString(), QString("-5 m + 2 m"));
+        }
+    }
+
+    // AI ✓ puts calc's own line in place of the sentence with the answers
+    // given for it (AIF-5).
+    void theReplacedLineKeepsItsAnswers() {
+        Setup s(m_dir.path(), 200, says("N1 EUR * 6"));
+        const QString text = "Miete: 1.000 Euro für ein halbes Jahr # Juni\n5 + 3";
+        s.pad.setText(text);
+        s.pad.setCursorLine(1);
+        QCOMPARE(s.line(0)["state"].toString(), QString("question"));
+        s.pad.answer(0, "dot3", "thousands", false);
+        QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+        QVERIFY(s.line(0)["ai"].toBool());
+        const QString result = s.line(0)["result"].toString();
+        QVERIFY2(result.startsWith("6,000"), qPrintable(result));
+        const QVariantMap r = s.pad.aiReplacement(0);
+        QCOMPARE(r["text"].toString(), QString("1.000 EUR * 6"));
+        const QString replaced = text.left(r["start"].toInt()) + r["text"].toString() + text.mid(r["end"].toInt());
+        QCOMPARE(replaced.section('\n', 0, 0), QString("Miete: 1.000 EUR * 6 # Juni"));
+        s.pad.edit(replaced, r["cursor"].toInt());
+        QCOMPARE(s.line(0)["state"].toString(), QString("ok"));
+        QCOMPARE(s.line(0)["result"].toString(), result);
+        QVERIFY(!s.line(0)["ai"].toBool()); // calc's own line now
+        QCOMPARE(s.line(1)["result"].toString(), QString("8"));
+    }
+
+    // A model's "no calculation" holds for this session only; readings
+    // are kept (AIF-6).
+    void aDeclineIsNotKeptAcrossSessions() {
+        {
+            Setup s(m_dir.path(), 200, completion(R"({"understood": false, "expression": ""})"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["aiNote"].toString(), QString("AI: no calculation"));
+            // Not asked again in this session.
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n7 Prozent Mehrwertsteuer auf 300\n");
+            s.pad.setCursorLine(2);
+            QCOMPARE(s.line(1)["aiNote"].toString(), QString("AI: no calculation"));
+            QTest::qWait(200);
+            QCOMPARE(s.server.requests, 1);
+        }
+        QFile cache(m_dir.filePath("ai-cache.json"));
+        if (cache.open(QIODevice::ReadOnly)) {
+            QVERIFY(!cache.readAll().contains("Mehrwertsteuer"));
+            cache.close();
+        }
+        {
+            // The next session asks again.
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["result"].toString(), QString("45.6"));
+            QCOMPARE(s.server.requests, 1);
+        }
+        // A decline in an older file is dropped when it is read, a reading kept.
+        {
+            QFile file(m_dir.filePath("ai-cache.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(QJsonObject{{"version", 1}, {"model", Ai::defaultModel()},
+                                                 {"entries", QJsonObject{{"Trinkgeld N1 Prozent auf N2 Euro",
+                                                                          QJsonObject{{"understood", false}, {"expression", ""}}},
+                                                                         {"N1 Prozent Mehrwertsteuer auf N2",
+                                                                          QJsonObject{{"understood", true}, {"expression", "N2 * N1%"}}}}}})
+                           .toJson());
+        }
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("7 Prozent Mehrwertsteuer auf 300\nTrinkgeld 10 Prozent auf 50 Euro\n");
+            s.pad.setCursorLine(2);
+            QCOMPARE(s.line(0)["result"].toString(), QString("21")); // from the file
+            QTRY_COMPARE(s.line(1)["result"].toString(), QString("5"));
+            QCOMPARE(s.server.requests, 1);
+            QCOMPARE(s.sent(), QString("Trinkgeld N1 Prozent auf N2 Euro"));
+        }
+        QFile file(m_dir.filePath("ai-cache.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject entries = QJsonDocument::fromJson(file.readAll()).object()["entries"].toObject();
+        QCOMPARE(entries.size(), 2);
+        QVERIFY(entries["Trinkgeld N1 Prozent auf N2 Euro"].toObject()["understood"].toBool());
+    }
+
+    // A failure says why in a short form (AIF-8).
+    void failuresKeepTheirDetail() {
+        {
+            Setup s(m_dir.path(), 404, R"({"error": {"message": "No endpoints found that support the parameters"}})");
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(0)["message"].toString().contains("(AI error 404: No endpoints found"),
+                     qPrintable(s.line(0)["message"].toString()));
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI error 404"));
+        }
+        {
+            FakeServer server(200, says("N2 * N1%"));
+            AiClient client(server.url());
+            Notepad pad(m_dir.filePath("settings.json"));
+            pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+            pad.setAi(&client);
+            Ai::Options o = client.options();
+            o.providers.clear();
+            client.setOptions(o);
+            pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            pad.setCursorLine(1);
+            QTRY_COMPARE(pad.lines().value(0).toMap()["state"].toString(), QString("error"));
+            const QVariantMap line = pad.lines().value(0).toMap();
+            QVERIFY2(line["message"].toString().contains("no allowed providers"), qPrintable(line["message"].toString()));
+            QVERIFY2(line["aiNote"].toString().contains("no allowed providers"), qPrintable(line["aiNote"].toString()));
+            QCOMPARE(server.requests, 0);
+        }
+        {
+            Setup s(m_dir.path(), 200, completion("45.6"));
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(0)["message"].toString().contains("AI error: answer"), qPrintable(s.line(0)["message"].toString()));
+        }
+    }
+
+    // A full cache keeps the newest answers (AIF-9).
+    void aFullCacheKeepsTheNewest() {
+        {
+            QJsonObject entries;
+            for (int i = 0; i < 4000; ++i)
+                entries.insert(QStringLiteral("Alter Satz N1 Nummer %1").arg(QString(QChar(i % 26 + 97)) + QChar(i / 26 % 26 + 97) + QChar(i / 676 + 97)),
+                               QJsonObject{{"understood", true}, {"expression", "N1"}});
+            QFile file(m_dir.filePath("ai-cache.json"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QJsonDocument(QJsonObject{{"version", 1}, {"model", Ai::defaultModel()}, {"entries", entries}}).toJson());
+        }
+        const QStringList words{"alpha", "beta", "gamma", "delta", "epsilon", "zeta"};
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            QString text;
+            for (const QString &w : words)
+                text += QStringLiteral("Frage %1 19 Prozent auf 240\n").arg(w);
+            s.pad.setText(text);
+            s.pad.setCursorLine(int(words.size()));
+            QTRY_COMPARE(s.server.requests, int(words.size()));
+            QTRY_COMPARE(s.line(int(words.size()) - 1)["state"].toString(), QString("ok"));
+        }
+        QFile file(m_dir.filePath("ai-cache.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QJsonObject entries = QJsonDocument::fromJson(file.readAll()).object()["entries"].toObject();
+        QCOMPARE(entries.size(), 2000);
+        for (const QString &w : words)
+            QVERIFY2(entries.contains(QStringLiteral("Frage %1 N1 Prozent auf N2").arg(w)), qPrintable(w));
+        // A second session keeps them too: the order is in the file.
+        {
+            Setup s(m_dir.path(), 200, says("N2 * N1%"));
+            s.pad.setText("Frage omega 19 Prozent auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+        }
+        QFile again(m_dir.filePath("ai-cache.json"));
+        QVERIFY(again.open(QIODevice::ReadOnly));
+        const QJsonObject later = QJsonDocument::fromJson(again.readAll()).object()["entries"].toObject();
+        QCOMPARE(later.size(), 2000);
+        for (const QString &w : words + QStringList{"omega"})
+            QVERIFY2(later.contains(QStringLiteral("Frage %1 N1 Prozent auf N2").arg(w)), qPrintable(w));
+    }
+
+    // Number signs calc cannot hide keep the line at home, unit spellings
+    // with a digit do not (ROB-6, AIF-7, AIF-10).
+    void numberSignsStayAndUnitsGoOut() {
+        {
+            Setup s(m_dir.path(), 200, says("N1 * 0.5"));
+            s.pad.setText("½ von 300\n① plus 2\nⅫ mal 3\n10⁶ Meter in km bitte\n");
+            s.pad.setCursorLine(4);
+            QTest::qWait(300);
+            QCOMPARE(s.server.requests, 0);
+            for (int i = 0; i < 4; ++i) {
+                QCOMPARE(s.line(i)["state"].toString(), QString("error"));
+                QVERIFY2(s.line(i)["aiNote"].toString() == QString("not sent to the AI"),
+                         qPrintable(QString::number(i) + " " + s.line(i)["message"].toString()));
+            }
+        }
+        {
+            Setup s(m_dir.path(), 200, says("N1 m^2 * N2 EUR/m^2"));
+            s.pad.setText("Wohnung 85 m2 zu 11 Euro pro m2\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.server.requests, 1);
+            QCOMPARE(s.sent(), QString("Wohnung N1 m2 zu N2 Euro pro m2"));
+        }
     }
 
     void switchedOffNothingGoesOut() {
