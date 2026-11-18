@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QTextStream>
 #include <QTimer>
 
 #include <algorithm>
@@ -79,6 +80,12 @@ const QRegularExpression &assignmentPattern() {
     return re;
 }
 
+// A '=' at the end of what is calculated, typed out of a calculator's habit.
+const QRegularExpression &trailingEquals() {
+    static const QRegularExpression re(QStringLiteral("\\s*=\\s*$"));
+    return re;
+}
+
 LineParts split(const QString &line) {
     LineParts p;
     int end = line.size();
@@ -128,9 +135,14 @@ QString rememberedLabel(const QString &key, const QString &option) {
     if (key == QLatin1String("dot3"))
         return option == QLatin1String("decimal") ? QStringLiteral("x.xxx is a decimal point")
                                                    : QStringLiteral("x.xxx groups thousands");
-    if (key == QLatin1String("pfund"))
-        return option == QLatin1String("lb") ? QStringLiteral("Pfund is the pound (453.59 g)")
-                                             : QStringLiteral("Pfund is 500 g");
+    if (key == QLatin1String("pfund")) {
+        // One label for each of the three answers the question offers.
+        if (option == QLatin1String("lb"))
+            return QStringLiteral("Pfund is the pound (453.59 g)");
+        if (option == QLatin1String("GBP"))
+            return QStringLiteral("Pfund is pound sterling (GBP)");
+        return QStringLiteral("Pfund is 500 g");
+    }
     if (key.startsWith(QLatin1String("bits:")))
         return QStringLiteral("%1 means %2").arg(key.mid(5), option);
     return key;
@@ -152,6 +164,79 @@ bool wrapsWhole(const QString &expr, int open) {
             return i == expr.size() - 1;
     }
     return false;
+}
+
+// A result as calc shows it (history, memory), written so that the notepad
+// reads it back as the same number wherever it is put: without the
+// thousands commas, "1.e+18" (Windows' form) as "1e+18", the exponent's
+// "−" as "-" ("3e−20" would be 3 × e − 20), a "1.234" that would ask
+// whether the point groups thousands as "1.2340", and a negative amount in
+// parentheses, so that after "10 " its sign is no minus of 10.
+QString insertable(QString shown) {
+    shown = shown.trimmed();
+    shown.remove(QLatin1Char(','));
+    static const QRegularExpression pointBeforeExponent(QStringLiteral("(\\d)\\.(?=[eE])"));
+    shown.replace(pointBeforeExponent, QStringLiteral("\\1"));
+    static const QRegularExpression exponentMinus(QStringLiteral("([eE])\\x{2212}"));
+    shown.replace(exponentMinus, QStringLiteral("\\1-"));
+    // One to three digits, a point and exactly three: FreeText asks then.
+    static const QRegularExpression askingPoint(QStringLiteral("^[−-]?[1-9]\\d{0,2}\\.\\d{3}(?![\\d.])"));
+    const QRegularExpressionMatch asking = askingPoint.match(shown);
+    if (asking.hasMatch())
+        shown.insert(asking.capturedEnd(), QLatin1Char('0'));
+    if (shown.startsWith(QLatin1Char('-')) || shown.startsWith(QStringLiteral("−")))
+        shown = QStringLiteral("(−") + shown.mid(1) + QLatin1Char(')');
+    return shown;
+}
+
+// What is calculated in one line is refused beyond this many characters:
+// reading 10,000 terms ("1 + 1 + …", a pasted column) takes libqalculate
+// seconds, and 5,000 nested parentheses as long, while the window waits.
+constexpr int MaxExpressionLength = 2000;
+
+// A letter, a decimal digit or '_' (the characters of a name), as one
+// code point at i; length: its UTF-16 length.
+bool wordCharAt(const QString &text, int i, int &length) {
+    char32_t c = text.at(i).unicode();
+    length = 1;
+    if (QChar::isHighSurrogate(c) && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
+        c = QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
+        length = 2;
+    }
+    return c == U'_' || QChar::isLetter(c) || QChar::category(c) == QChar::Number_DecimalDigit;
+}
+
+// The words of a text as {start, end}: runs of letters, digits and '_'.
+QList<QPair<int, int>> wordsOf(const QString &text) {
+    QList<QPair<int, int>> words;
+    int i = 0;
+    while (i < text.size()) {
+        int length = 1;
+        if (!wordCharAt(text, i, length)) {
+            i += length;
+            continue;
+        }
+        const int start = i;
+        while (i < text.size() && wordCharAt(text, i, length))
+            i += length;
+        words << qMakePair(start, i);
+    }
+    return words;
+}
+
+// Every run of up to maxWords words in a row, one space between each, as
+// {start, end}: where a name may stand.
+template <typename Visit> void phrasesOf(const QString &text, int maxWords, Visit visit) {
+    const QList<QPair<int, int>> words = wordsOf(text);
+    for (int first = 0; first < words.size(); ++first) {
+        for (int last = first; last < words.size() && last - first < maxWords; ++last) {
+            if (last > first && words.at(last).first != words.at(last - 1).second + 1)
+                break;
+            if (last > first && text.at(words.at(last - 1).second) != QLatin1Char(' '))
+                break;
+            visit(words.at(first).first, words.at(last).second);
+        }
+    }
 }
 
 bool isSimpleOperand(const QString &expr) {
@@ -266,22 +351,132 @@ QMap<QString, QString> Notepad::choicesFor(const QString &line) const {
     return choices;
 }
 
-QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<Env> &env) {
+void Notepad::Names::add(const Env &e) {
+    const QString key = e.name.toLower();
+    latest.insert(key, int(env.size()));
+    all[key] << int(env.size());
+    maxWords = qMax(maxWords, int(e.name.count(QLatin1Char(' '))) + 1);
+    env << e;
+}
+
+Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) const {
+    Resolved r;
+    r.text = expr;
+    if (names.env.isEmpty())
+        return r;
+    // Where each name stands in the line, by its last definition.
+    struct Use {
+        int start;
+        int end;
+    };
+    QHash<int, QList<Use>> uses; // index in names.env -> where, left to right
+    phrasesOf(expr, names.maxWords, [&](int start, int end) {
+        const auto found = names.latest.constFind(expr.mid(start, end - start).toLower());
+        if (found != names.latest.cend())
+            uses[*found] << Use{start, end};
+    });
+    if (uses.isEmpty())
+        return r;
+    // The longest names first, and of two as long the one defined later,
+    // so "Miete Mai" is one name and not "Miete" followed by a word.
+    QList<int> order = uses.keys();
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
+        const qsizetype la = names.env.at(a).name.size(), lb = names.env.at(b).name.size();
+        return la != lb ? la > lb : a > b;
+    });
+    QList<Use> taken;
+    QHash<int, int> slotAt; // start of a replaced use -> slot
+    auto overlapsTaken = [&taken](const Use &u) {
+        return std::any_of(taken.cbegin(), taken.cend(), [&u](const Use &t) { return u.start < t.end && t.start < u.end; });
+    };
+    for (const int at : std::as_const(order)) {
+        const Env &e = names.env.at(at);
+        // Names are used in any case, but a spelling that is one of calc's
+        // own words keeps its meaning: with "M = 5", "3 m" is three metres
+        // and "M * 2" is 10. (The name itself is never spelled like one;
+        // such a name is refused in evaluatePlain.)
+        QList<Use> used;
+        int after = 0;
+        for (const Use &u : uses.value(at)) {
+            // One use ends where the next may begin; what a longer name
+            // took is no longer there.
+            if (u.start < after || overlapsTaken(u))
+                continue;
+            after = u.end;
+            if (!FreeText::isReserved(expr.mid(u.start, u.end - u.start)))
+                used << u;
+        }
+        if (used.isEmpty())
+            continue;
+        if (!e.valid) {
+            r.unusable = e.name;
+            return r;
+        }
+        const int slot = m_slotBase + e.slot;
+        for (const Use &u : std::as_const(used)) {
+            taken << u;
+            slotAt.insert(u.start, slot);
+        }
+        r.placeholders.insert(Qalc::referenceName(slot), e.name);
+        r.used << slot;
+    }
+    // From the right, so the places to the left stay where they are.
+    std::sort(taken.begin(), taken.end(), [](const Use &a, const Use &b) { return a.start > b.start; });
+    for (const Use &u : std::as_const(taken))
+        r.text.replace(u.start, u.end - u.start,
+                       QLatin1Char(' ') + Qalc::referenceName(slotAt.value(u.start)) + QLatin1Char(' '));
+    return r;
+}
+
+QString Notepad::reuseKey(int index, const QString &line, const Names &names) const {
+    // The part evaluatePlain calculates, found the same way.
+    const LineParts parts = split(line);
+    QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
+    expr.remove(trailingEquals());
+    const Resolved r = expr.size() > MaxExpressionLength ? Resolved() : resolve(expr, names);
+    QString key;
+    QTextStream out(&key);
+    // The unit separator between the parts, a character nobody types.
+    const QChar sep(0x1f);
+    out << line << sep << (index == m_cursorLine) << sep << (m_ai && m_aiEnabled) << sep << Qalc::generation() << sep
+        << FreeText::generation() << sep;
+    // A line with a name stores its value in the slot of its own place.
+    if (!parts.name.isEmpty())
+        out << index;
+    out << sep << r.text << sep << r.unusable << sep;
+    for (const int slot : r.used)
+        out << slot << '=' << m_slotVersions.value(slot) << ' ';
+    const QMap<QString, QString> choices = choicesFor(line);
+    for (auto it = choices.cbegin(); it != choices.cend(); ++it)
+        out << sep << it.key() << '=' << it.value();
+    out.flush();
+    return key;
+}
+
+QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &env, bool *viaAi) {
     QVariantMap map = evaluatePlain(index, line, env);
+    if (viaAi)
+        *viaAi = false;
     if (!m_ai || !m_aiEnabled || !aiCanHelp(map))
         return map;
+    if (viaAi)
+        *viaAi = true;
 
     const LineParts parts = split(line);
     const QString prefix = line.left(parts.exprStart);
     const QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
     // Only the names of earlier lines that this line uses go out, never
-    // their values.
+    // their values: every definition whose name stands in the line, in
+    // the order of the lines.
+    QList<int> defined;
+    phrasesOf(expr, env.maxWords, [&](int start, int end) {
+        defined << env.all.value(expr.mid(start, end - start).toLower());
+    });
+    std::sort(defined.begin(), defined.end());
     QStringList names;
-    for (const Env &e : env) {
-        const QRegularExpression used(
-            QStringLiteral("(?<![\\p{L}\\p{Nd}_])%1(?![\\p{L}\\p{Nd}_])").arg(QRegularExpression::escape(e.name)),
-            QRegularExpression::UseUnicodePropertiesOption | QRegularExpression::CaseInsensitiveOption);
-        if (e.valid && !names.contains(e.name) && expr.contains(used))
+    for (const int at : std::as_const(defined)) {
+        const Env &e = env.env.at(at);
+        if (e.valid && !names.contains(e.name))
             names << e.name;
     }
     const Ai::Masked masked = Ai::mask(expr.trimmed());
@@ -345,7 +540,8 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const QList<En
     return map;
 }
 
-QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<Env> &env, const QString &choicesLine) {
+QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &env,
+                                   const QString &choicesLine) const {
     const QString choiceKey = choicesLine.isEmpty() ? line : choicesLine;
     QVariantMap map{{"state", "empty"}, {"result", QString()}, {"number", QString()}, {"readAs", QString()},
                     {"message", QString()}, {"name", QString()}, {"questions", QVariantList()},
@@ -356,14 +552,15 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
     if (!parts.name.isEmpty() && FreeText::isReserved(parts.name)) {
         // "in = 3" or "h = 8" would change what later lines mean.
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
+        map["message"] = parts.name.contains(QLatin1Char(' '))
+                             ? QStringLiteral("“%1” holds words calc reads itself; choose another name").arg(parts.name)
+                             : QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
         map["name"] = QString();
         return map;
     }
-    // "5 + 3 =": the '=' asks for the result calc shows anyway.
-    static const QRegularExpression trailingEquals(QStringLiteral("\\s*=\\s*$"));
-    if (parts.name.isEmpty())
-        expr.remove(trailingEquals);
+    // "5 + 3 =", "total = 5 + 3 =": the '=' asks for the result calc shows
+    // anyway. Only the last one goes; "a = 2 = 3" stays an error.
+    expr.remove(trailingEquals());
     if (expr.trimmed().isEmpty()) {
         if (parts.comment || parts.label)
             map["state"] = QStringLiteral("note");
@@ -372,32 +569,21 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
         return map;
     }
 
-    // Names of earlier lines, the longest first, become references.
-    // The latest definition of a name first, then the longest names first.
-    QList<Env> names(env.crbegin(), env.crend());
-    std::stable_sort(names.begin(), names.end(),
-                     [](const Env &a, const Env &b) { return a.name.size() > b.name.size(); });
-    QHash<QString, QString> placeholders; // placeholder -> name as defined
-    QString withReferences = expr;
-    QSet<QString> seen;
-    for (const Env &e : std::as_const(names)) {
-        if (seen.contains(e.name.toLower()))
-            continue; // a later definition of the same name already won
-        seen.insert(e.name.toLower());
-        const QRegularExpression pattern(
-            QStringLiteral("(?<![\\p{L}\\p{Nd}_])%1(?![\\p{L}\\p{Nd}_])").arg(QRegularExpression::escape(e.name)),
-            QRegularExpression::UseUnicodePropertiesOption | QRegularExpression::CaseInsensitiveOption);
-        if (!withReferences.contains(pattern))
-            continue;
-        if (!e.valid) {
-            map["state"] = QStringLiteral("error");
-            map["message"] = QStringLiteral("“%1” has no result").arg(e.name);
-            return map;
-        }
-        const QString placeholder = Qalc::referenceName(m_slotBase + e.slot);
-        withReferences.replace(pattern, QLatin1Char(' ') + placeholder + QLatin1Char(' '));
-        placeholders.insert(placeholder, e.name);
+    if (expr.size() > MaxExpressionLength) {
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("Too long: more than %1 characters").arg(QLocale(QLocale::English).toString(MaxExpressionLength));
+        return map;
     }
+
+    // Names of earlier lines become references.
+    const Resolved resolved = resolve(expr, env);
+    if (!resolved.unusable.isEmpty()) {
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("“%1” has no result").arg(resolved.unusable);
+        return map;
+    }
+    const QString &withReferences = resolved.text;
+    const QHash<QString, QString> &placeholders = resolved.placeholders;
 
     const QMap<QString, QString> choices = choicesFor(choiceKey);
     const FreeText::Translation t = FreeText::translate(withReferences, choices);
@@ -471,30 +657,66 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const QList<E
 
 void Notepad::recalculate(int from) {
     from = qBound(0, from, int(m_lines.size()));
+    // The results below from, by what they were calculated from: a line
+    // whose key comes up again keeps its result instead of being
+    // calculated again (typing in line 1 of a long notepad calculates
+    // line 1 and the lines that use its name, not every line below it).
+    struct Earlier {
+        QVariant map;
+        quint64 version;
+    };
+    QHash<QString, Earlier> earlier;
+    for (int i = from; i < m_lines.size() && i < m_calculated.size(); ++i)
+        if (!m_calculated.at(i).key.isEmpty())
+            earlier.insert(m_calculated.at(i).key, Earlier{m_lines.at(i), m_calculated.at(i).version});
     while (m_lines.size() > from)
         m_lines.removeLast();
+    while (m_calculated.size() > from)
+        m_calculated.removeLast();
     if (m_lineTexts.isEmpty())
         m_lineTexts << QString();
 
-    QList<Env> env;
+    Names names;
     for (int i = 0; i < from; ++i) {
         const QVariantMap map = m_lines.at(i).toMap();
         const QString name = map.value("name").toString();
         if (!name.isEmpty())
-            env << Env{name, i, usable(map)};
+            names.add(Env{name, i, usable(map)});
     }
     for (int i = from; i < m_lineTexts.size(); ++i) {
-        const QVariantMap map = evaluateLine(i, m_lineTexts.at(i), env);
+        const QString &text = m_lineTexts.at(i);
+        const int slot = m_slotBase + i;
+        QString key = reuseKey(i, text, names);
+        QVariantMap map;
+        bool reused = false;
+        const auto found = earlier.constFind(key);
+        // A line with a name is taken over only while its slot still holds
+        // the value it stored there.
+        if (found != earlier.cend()) {
+            map = found->map.toMap();
+            reused = map.value("name").toString().isEmpty() || m_slotVersions.value(slot) == found->version;
+        }
+        if (!reused) {
+            bool viaAi = false;
+            map = evaluateLine(i, text, names, &viaAi);
+            // An AI answer can come or change at any time.
+            if (viaAi)
+                key.clear();
+        }
         const QString name = map.value("name").toString();
         const bool valid = usable(map);
         if (!name.isEmpty()) {
-            if (valid)
-                Qalc::instance().storeLastAs(m_slotBase + i);
-            else
-                Qalc::instance().clearReference(m_slotBase + i);
-            env << Env{name, i, valid};
+            if (!reused) {
+                if (valid)
+                    Qalc::instance().storeLastAs(slot);
+                else
+                    Qalc::instance().clearReference(slot);
+                m_slotVersions.insert(slot, ++m_nextVersion);
+            }
+            names.add(Env{name, i, valid});
         }
         m_lines << map;
+        m_calculated << Calculated{key, name.isEmpty() ? 0 : m_slotVersions.value(slot)};
     }
     if (m_cursorLine >= m_lines.size()) {
         m_cursorLine = qMax(0, int(m_lines.size()) - 1);
@@ -526,7 +748,7 @@ bool Notepad::memoryKey(const QString &command, int index) {
         const QString text = m_calc->memoryText(index < 0 ? 0 : index);
         if (text.isEmpty())
             return false;
-        emit insertRequested(text);
+        emit insertRequested(insertable(text));
         return true;
     }
     const QString number = numberOf(m_cursorLine);
@@ -541,8 +763,7 @@ bool Notepad::insertHistory(int index) {
     const QVariantList history = m_calc->history();
     if (index < 0 || index >= history.size())
         return false;
-    QString result = history.at(index).toMap().value(QStringLiteral("result")).toString();
-    result.remove(QLatin1Char(','));
+    const QString result = insertable(history.at(index).toMap().value(QStringLiteral("result")).toString());
     if (result.isEmpty())
         return false;
     emit insertRequested(result);
@@ -924,10 +1145,45 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
         return replace(end, end, QStringLiteral("\n"), end + 1);
 
     const LineParts parts = split(lineText);
+    int calculated = parts.exprEnd;
+    // "5 + 3 =": the keys work on the calculation before the '='.
+    const QRegularExpressionMatch equals =
+        trailingEquals().match(lineText.mid(parts.exprStart, calculated - parts.exprStart));
+    if (equals.hasMatch())
+        calculated = parts.exprStart + int(equals.capturedStart());
+    // "5 kg in lb": on the amount before the conversion word, which FreeText
+    // finds as it does when it reads the line.
+    // (Not in a line too long to be calculated at all.)
+    const int conversionAt =
+        calculated - parts.exprStart > MaxExpressionLength
+            ? -1
+            : FreeText::translate(lineText.mid(parts.exprStart, calculated - parts.exprStart), choicesFor(lineText)).conversionAt;
+    if (conversionAt > 0) {
+        calculated = parts.exprStart + conversionAt;
+        while (calculated > parts.exprStart && lineText.at(calculated - 1).isSpace())
+            --calculated;
+    }
     const int exprStart = start + parts.exprStart;
-    const int exprEnd = start + parts.exprEnd;
+    const int exprEnd = start + calculated;
     const QString expr = m_text.mid(exprStart, exprEnd - exprStart);
-    auto wrap = [&](const QString &text) { return replace(exprStart, exprEnd, text, exprStart + int(text.size())); };
+    auto wrap = [&](const QString &text) {
+        const QVariantMap r = replace(exprStart, exprEnd, text, exprStart + int(text.size()));
+        if (conversionAt <= 0)
+            return r;
+        // A conversion line stays one calc can read: libqalculate converts
+        // into the target's powers itself ("(5 kg)² in lb" is in lb²), but
+        // "(3 kg)² in %" has no reading, and then the key does nothing.
+        Names env;
+        for (int i = 0; i < line && i < m_lines.size(); ++i) {
+            const QVariantMap map = m_lines.at(i).toMap();
+            if (!map.value("name").toString().isEmpty())
+                env.add(Env{map.value("name").toString(), i, usable(map)});
+        }
+        QString changed = lineText;
+        changed.replace(parts.exprStart, calculated - parts.exprStart, text);
+        const QVariantMap after = evaluatePlain(line, changed, env, lineText);
+        return after.value("state").toString() == QLatin1String("error") ? QVariantMap() : r;
+    };
 
     if (command == QLatin1String("negate")) {
         if (expr.isEmpty())

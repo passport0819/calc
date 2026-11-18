@@ -1,10 +1,12 @@
 #include <QtTest>
 
 #include <QElapsedTimer>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 
 #include <algorithm>
 
+#include "calcengine.h"
 #include "freetext.h"
 #include "notepad.h"
 #include "qalc.h"
@@ -44,6 +46,204 @@ private slots:
                     unknown << part;
         }
         QVERIFY2(unknown.isEmpty(), qPrintable(unknown.join(", ")));
+    }
+
+    // NPDE-10, NPU-9: no name of libqalculate's own reaches the screen. Every
+    // unit FreeText can produce, in amounts that call for a prefix, shown as
+    // a result and as "read as".
+    void unitNamesAreReadable() {
+        Qalc &qalc = Qalc::instance();
+        // a_j, kcal_th, pfund_de; NauticalMile; kilobit, millibar in a result.
+        static const QRegularExpression internal(QStringLiteral("_|[a-z]{3}[A-Z]"));
+        static const QRegularExpression longPrefix(
+            QStringLiteral("\\b(yotta|zetta|exa|peta|tera|giga|mega|kilo|hecto|deca|deci|centi|milli|micro|nano|pico|femto)[a-z]"));
+        QStringList bad;
+        for (const QString &name : FreeText::englishNames()) {
+            for (const char *amount : {"1", "1000", "0.001", "1000000"}) {
+                const QString english = QString("%1 %2").arg(QLatin1String(amount), name);
+                const Qalc::Result r = qalc.evaluate(english);
+                if (qEnvironmentVariableIsSet("CALC_SHOW_UNITS"))
+                    qInfo("%s  =>  %s  (read as %s) %s", qPrintable(english), qPrintable(r.text), qPrintable(r.readAs),
+                          qPrintable(r.error));
+                if (!r.ok)
+                    continue;
+                if (r.text.contains(internal) || r.text.contains(longPrefix) || r.text.contains("eurocent"))
+                    bad << english + " -> " + r.text;
+                if (r.readAs.contains(internal))
+                    bad << english + " -> read as " + r.readAs;
+            }
+        }
+        QVERIFY2(bad.isEmpty(), qPrintable(bad.join("\n")));
+    }
+
+    // Audit round 1, what comes out as the result: each row is typed, and
+    // the result calc must show. Controls stand beside the findings.
+    void resultsComeOutRight_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-9, NPU-1: units of one kind cancel.
+            {"10 kg / 500 g", "20"},
+            {"2 m / 50 cm", "4"},
+            {"4 GB / 2 MB", "2,000"},
+            {"1 km / 1 m", "1,000"},
+            {"2 L / 250 mL", "8"},
+            {"2,99 €/kg * 500 g", "1.50 €"},
+            {"3 € pro kg * 250 g", "0.75 €"},
+            {"1.20 m x 80 cm", "0.96 m²"},
+            {"6 m² / 200 cm", "3 m"},
+            {"5 km / 1 km", "5"},
+            {"60 € / h * 45 min", "45 €"},
+            // NPU-4, NPDE-9: watt-hours come back as watt-hours.
+            {"3500 kWh", "3,500 kWh"},
+            {"1 kWh + 1000 Wh", "2 kWh"},
+            {"2 kWh * 0,30", "0.6 kWh"},
+            {"2 kWh * 0,30 €/kWh", "0.60 €"},
+            {"2 kW * 3 h", "6 kWh"},
+            {"5 Wattstunden", "5 Wh"},
+            {"500 W * 2 h", "1,000 Wh"},
+            {"3500 kWh / 12", "291.6666666666667 kWh"},
+            {"5000 mAh * 3,7 V", "66,600 J"},
+            {"1 Kilowattstunde in Joule", "3,600,000 J"},
+            // NPU-8: one typed prefix stays.
+            {"0.5 m", "0.5 m"},
+            {"0,25 L", "0.25 L"},
+            {"5000 m", "5,000 m"},
+            {"2 km", "2 km"},
+            {"100 km/h * 2,5 h + 50 km", "300 km"},
+            {"500 mL + 1 L", "1.5 L"},
+            {"7,4 L / 100 km * 250 km", "18.5 L"},
+            // NPU-6: temperatures.
+            {"20 °C + 5 K", "25 °C"},
+            {"20 °C + 5 °C", "25 °C"},
+            {"20 °C - 5 K", "15 °C"},
+            {"100 °C in °F", "212 °F"},
+            // NPDE-10, NPU-9: readable unit names.
+            {"2 Jahre", "2 year"},
+            {"350 kcal", "350 kcal"},
+            {"2 kcal in cal", "2,000 cal"},
+            {"1 Euro in Cent", "100 ct"},
+            {"1 MB in Mbit", "8 Mbit"},
+            {"1 hPa in mbar", "1 mbar"},
+            {"5 nmi", "5 nmi"},
+            // NPEN-6: numeric noise is 0, an honest tiny value stays.
+            {"sin(180)", "0"},
+            {"cos(90)", "0"},
+            {"sin(360)", "0"},
+            {"tan(180)", "0"},
+            {"√2 × √2 − 2", "0"},
+            {"cos(60) - 0.5", "0"},
+            {"tan(45) - 1", "0"},
+            {"1e-80 * 2", "2e−80"},
+            {"1 / 1e60", "1e−60"},
+            {"sin(1e-60)", "1.74532925199433e−62"},
+            {"sin(30)", "0.5"},
+            // NPEN-9: 0^0 is 1.
+            {"0^0", "1"},
+            {"0 hoch 0", "1"},
+            {"0^0 + 1", "2"},
+            {"0^2", "0"},
+            // NPEN-21, NPU-10: at most 16 significant digits.
+            {"10^16 + 1", "1e+16"},
+            {"2^63", "9.223372036854776e+18"},
+            {"99999999999999999", "1e+17"},
+            {"9999999999999999", "9,999,999,999,999,999"},
+            {"1234567890123456", "1,234,567,890,123,456"},
+            {"5 km^1000000", "5 km^1000000"},
+            {"2^100", "1.267650600228229e+30"},
+            // NPU-11: a negative amount of money carries the minus sign.
+            {"5 € - 10,50 €", "−5.50 €"},
+            {"-5 kg", "−5 kg"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void resultsComeOutRight() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: state %2, message %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("message").toString(), FreeText::translate(input).english)));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    // Audit round 1: what has no right number is refused, with these words.
+    void refusedWithReason_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("message");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-1, NPEN-5, NPU-2: nothing to convert from.
+            {"1000 in g", "Cannot convert: no unit to convert from"},
+            {"3 nach Stunden", "Cannot convert: no unit to convert from"},
+            {"1 in °F", "Cannot convert: no unit to convert from"},
+            {"2 in ml", "Cannot convert: no unit to convert from"},
+            {"12 in cm", "Cannot convert: no unit to convert from"},
+            {"100 to km", "Cannot convert: no unit to convert from"},
+            {"(20 + 5) to °F", "Cannot convert: no unit to convert from"},
+            {"(60 + 30) in min", "Cannot convert: no unit to convert from"},
+            {"10 / 2 to km", "Cannot convert: no unit to convert from"},
+            {"100 as lb", "Cannot convert: no unit to convert from"},
+            {"5 in in", "Cannot convert: no unit to convert from"},
+            // NPDE-8, NPEN-8: what cannot be added.
+            {"5 € + 1", "Cannot add 5 € and 1"},
+            {"1.50 € + 1", "Cannot add 1.50 € and 1"},
+            {"5 kg + 2", "Cannot add 5 kg and 2"},
+            {"5 kg + 3 m", "Cannot add 5 kg and 3 m"},
+            {"m + 1", "Cannot add 1 m and 1"},
+            // NPU-6: two temperature scales.
+            {"100 °F - 20 °C", "Cannot add °F and °C"},
+            {"20 °C + 10 °F", "Cannot add °C and °F"},
+            // NPEN-14, NPU-12: the unit alone.
+            {"5 kg in m", "Cannot convert to m"},
+            {"5 kg to km/h", "Cannot convert to km/h"},
+            {"3 Stunden in kg", "Cannot convert to kg"},
+            // NPEN-15: the words of Scientific mode.
+            {"0/0", "Result is undefined"},
+            {"1/0", "Cannot divide by zero"},
+            {"tan(90)", "Invalid input"},
+            {"sqrt(-1)", "Invalid input"},
+            {"ln(0)", "Invalid input"},
+            {"ln(-1)", "Invalid input"},
+            {"log(0)", "Invalid input"},
+            {"9^9^9", "Overflow"},
+            {"10^10^10", "Overflow"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void refusedWithReason() {
+        QFETCH(QString, input);
+        QFETCH(QString, message);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "error",
+                 qPrintable(QString("%1: state %2, result %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("result").toString(), FreeText::translate(input).english)));
+        QVERIFY(map.value("result").toString().isEmpty());
+        QCOMPARE(map.value("message").toString(), message);
+    }
+
+    // NPDE-9, NPDE-1, NPEN-8: names of earlier lines behave like the same
+    // amounts typed in the line.
+    void referencesKeepTheirUnits() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Strecke = 420 km\nVerbrauch = 6,5 l/100 km\nStrecke * Verbrauch\n420 km * 6,5 l/100 km");
+        QCOMPARE(pad.lines().at(2).toMap().value("result").toString(), QString("27.3 L"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("27.3 L"));
+        pad.setText("rent = 850\nrent in lb\nZahl = 500\nZahl in kg\nrent * 2");
+        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Cannot convert: no unit to convert from"));
+        QCOMPARE(pad.lines().at(3).toMap().value("message").toString(), QString("Cannot convert: no unit to convert from"));
+        QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("1,700"));
+        pad.setText("miete = 850 €\nmiete + 100\ntotal = miete + 50\nmiete in €\nmiete * 2");
+        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Cannot add 850 € and 100"));
+        QCOMPARE(pad.lines().at(2).toMap().value("state").toString(), QString("error"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("850 €"));
+        QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("1,700 €"));
+        pad.setText("Strecke = 5 km\nStrecke in m\nWeg = 0,5 m\nWeg");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("5,000 m"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("0.5 m"));
     }
 
     // G46: what is typed, and the result calc shows.
@@ -127,7 +327,7 @@ private slots:
             {"1 Kilowattstunde in Joule", "3,600,000 J"},
             {"1 GiB in MiB", "1,024 MiB"},
             {"3600 J in kWh", "0.001 kW·h"},
-            {"2 kWh * 0,30", "2,160,000 J"},
+            {"2 kWh * 0,30", "0.6 kWh"},
             {"1 Gigabyte in Megabyte", "1,000 MB"},
             {"100 km/h * 2 h", "200 km"},
             {"100 km pro Stunde in m/s", "27.77777777777778 m/s"},
@@ -240,6 +440,260 @@ private slots:
             QCOMPARE(map.value("message").toString(), QString("Cannot divide by zero"));
     }
 
+    // Audit round 1, how FreeText reads words: each row is typed, and the
+    // result calc must show. Controls (rows that worked before) stand beside
+    // the findings so the repairs change nothing else.
+    void readsEverydayForms_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-2: neighbouring amounts of one kind are added.
+            {"2 kg 500 g", "2.5 kg"},
+            {"2 Kilo 500 Gramm", "2.5 kg"},
+            {"2 l 500 ml", "2.5 L"},
+            {"1 Liter 250 Milliliter", "1.25 L"},
+            {"1 t 200 kg", "1,200 kg"},
+            {"1 GB 200 MB", "1.2 GB"},
+            {"3 kg 50 g + 1 kg", "4.05 kg"},
+            {"5 Euro 50 Cent", "5.50 €"},
+            {"1 h 30 min * 2", "180 min"},
+            {"1 m 80 cm", "1.8 m"},
+            {"1 h 30 min", "90 min"},
+            {"5 ft 11 in", "71 in"},
+            {"2 lb 3 oz", "35 oz"},
+            {"5 m 20 cm", "5.2 m"},
+            {"1 m 80 cm in cm", "180 cm"},
+            // NPDE-4: a root takes the whole amount after it.
+            {"Wurzel aus 16 m²", "4 m"},
+            {"Wurzel aus 25 Quadratmeter", "5 m"},
+            {"Kubikwurzel aus 27 m³", "3 m"},
+            {"√16 m²", "4 m"},
+            {"sqrt 16 m^2", "4 m"},
+            {"Wurzel aus 25 %", "0.5"},
+            {"√(16 m²)", "4 m"},
+            {"√16 + 9", "13"},
+            {"Wurzel aus 16", "4"},
+            // NPDE-5: a power after a percent squares the percentage.
+            {"10 % im Quadrat", "0.01"},
+            {"10 %²", "0.01"},
+            {"10 % hoch 2", "0.01"},
+            {"(10 %)²", "0.01"},
+            {"2 m hoch 2", "2 m²"},
+            {"4 m im Quadrat", "4 m²"},
+            {"340 + 19%", "404.6"},
+            // NPDE-7: "in %" converts a plain value to percent.
+            {"0,25 in %", "25 %"},
+            {"0,25 in Prozent", "25 %"},
+            {"1/8 in Prozent", "12.5 %"},
+            {"3/4 as %", "75 %"},
+            {"20 / 80 in %", "25 %"},
+            {"0,2 als Prozent", "20 %"},
+            {"0.5 to percent", "50 %"},
+            {"3/4 to %", "75 %"},
+            {"5 in", "5 in"},
+            {"5 in in cm", "12.7 cm"},
+            // NPDE-13, NPEN-20, NPU-7, AIF-10: everyday words and spellings.
+            {"20 qm * 15", "300 m²"},
+            {"20 m2", "20 m²"},
+            {"85 m2 * 11", "935 m²"},
+            {"5 m2 in cm2", "50,000 cm²"},
+            {"3 m3 in l", "3,000 L"},
+            {"1 km2 in m2", "1,000,000 m²"},
+            {"1 dm3 in L", "1 L"},
+            {"1 mm2 in cm2", "0.01 cm²"},
+            {"3 cbm in Liter", "3,000 L"},
+            {"1 ccm in ml", "1 mL"},
+            {"2 Bar in hPa", "2,000 hPa"},
+            {"5 Ltr", "5 L"},
+            {"1 Std.", "1 h"},
+            {"90 Min. in Std.", "1.5 h"},
+            {"30 Sek. in min", "0.5 min"},
+            {"1,5 Mio", "1,500,000"},
+            {"1,5 Mio. + 1", "1,500,001"},
+            {"2 Mrd / 80 Mio", "25"},
+            {"3 Tsd", "3,000"},
+            {"3 Tsd. * 2", "6,000"},
+            {"3 Millionen Euro", "3,000,000 €"},
+            {"1 Million + 1", "1,000,001"},
+            {"2 Milliarden", "2,000,000,000"},
+            {"1 Milliarde / 1 Tausend", "1,000,000"},
+            {"5 thousand", "5,000"},
+            {"2 million", "2,000,000"},
+            {"2 billion", "2,000,000,000"},
+            {"100 DM in Euro", "51.13 €"},
+            {"0,5 Promille von 1000", "0.5"},
+            {"5 ‰", "0.005"},
+            {"8 Bit in B", "1 B"},
+            {"5000 mAh * 3,7 V", "66,600 J"},
+            {"2 Ah in mAh", "2,000 mA·h"},
+            {"5 Dezimeter in cm", "50 cm"},
+            {"5 Mikrogramm in mg", "0.005 mg"},
+            {"5 Megawatt in kW", "5,000 kW"},
+            {"5 Gigawatt in MW", "5,000 MW"},
+            {"5 Millibar in Pa", "500 Pa"},
+            {"1 Pferdestärke in W", "735.49875 W"},
+            {"2 Pferdestärken in W", "1,470.9975 W"},
+            {"5 Newton", "5 N"},
+            {"5 N", "5 N"},
+            {"5 kg * 9,81 m/s² in N", "49.05 N"},
+            {"1 Zentner in kg", "50 kg"},
+            {"100 kg in Zentner", "2 zentner"},
+            {"1 Lichtjahr in km", "9,460,730,472,580.8 km"},
+            {"1 light year in km", "9,460,730,472,580.8 km"},
+            {"1 ly in km", "9,460,730,472,580.8 km"},
+            {"1 au in km", "149,597,870.7 km"},
+            {"1 acre in m^2", "4,046.8564224 m²"},
+            {"1 hp in W", "745.6998715822702 W"},
+            {"1 horsepower in kW", "0.7456998715822702 kW"},
+            {"1 cup in mL", "236.5882365 mL"},
+            {"1 tbsp in mL", "14.78676478125 mL"},
+            {"1 tsp in mL", "4.92892159375 mL"},
+            {"1 fl oz in mL", "29.5735295625 mL"},
+            {"1 pint in mL", "473.176473 mL"},
+            {"1 quart in L", "0.946352946 L"},
+            {"1 stone in kg", "6.35029318 kg"},
+            {"1 mmHg in hPa", "1.333223684210526 hPa"},
+            {"1 sq ft in m2", "0.09290304 m²"},
+            {"10 sqm", "10 m²"},
+            {"1 sqft in cm2", "929.0304 cm²"},
+            {"10 sq m * 2", "20 m²"},
+            {"1 PS in W", "735.49875 W"},
+            {"5 bar", "5 bar"},
+            // NPEN-13: English operator words.
+            {"10 divided by 2", "5"},
+            {"10 multiplied by 2", "20"},
+            {"3 times 4", "12"},
+            {"square root of 16", "4"},
+            {"5 squared", "25"},
+            {"5 cubed", "125"},
+            {"2 to the power of 3", "8"},
+            {"cube root of 27", "3"},
+            {"10 mod 3", "1"},
+            {"10 modulo 3", "1"},
+            {"-7 mod 3", "2"},
+            {"7 mod -3", "−2"},
+            {"5 kg to lb", "11.02311310924388 lb"},
+            // NPEN-7: a function without parentheses takes the power with it.
+            {"log 10^3", "3"},
+            {"log 10³", "3"},
+            {"log 100!", "157.9700036547158"},
+            {"sqrt 16^2", "16"},
+            {"sqrt 3!", "2.449489742783178"},
+            {"ln e^2", "2"},
+            {"√4²", "4"},
+            {"sin 30", "0.5"},
+            {"sin 30 °", "0.5"},
+            {"sin(30°)", "0.5"},
+            {"log 1000", "3"},
+            {"2 * -3", "−6"},
+            {"2^-1", "0.5"},
+            // NPEN-17: invisible characters pasted from the web are ignored.
+            {"5​+ 3", "8"},
+            {"﻿5 + 3", "8"},
+            {"5 +⁠ 3", "8"},
+            {"5­ + 3", "8"},
+            {"5 + ‌‍3", "8"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void readsEverydayForms() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: state %2, message %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("message").toString(), FreeText::translate(input).english)));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    // NPDE-2: a year and six months are a year and a half, whatever the
+    // year is printed as.
+    void yearsAndMonthsAdd() {
+        const QVariantMap map = line("1 Jahr 6 Monate");
+        QCOMPARE(map.value("state").toString(), QString("ok"));
+        QVERIFY2(map.value("result").toString().startsWith("1.5 "), qPrintable(map.value("result").toString()));
+        const QVariantMap months = line("1 Jahr 6 Monate in Monate");
+        QCOMPARE(months.value("result").toString(), QString("18 month"));
+    }
+
+    // Audit round 1: what must be refused rather than read as a number, and
+    // the words the message names.
+    void refusesUnclearForms_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("named");
+        const QList<QPair<const char *, const char *>> cases = {
+            // NPDE-2: amounts of different kinds next to each other.
+            {"2 kg 3 m", "2 kg 3 m"},
+            {"1 h 5 kg", "1 h 5 kg"},
+            {"2 kg 500 g/m", "2 kg 500 g"},
+            // NPDE-3 / NPU-3: a bare number after an amount.
+            {"5 Euro 50", "Euro 50"},
+            {"5 € 50", "€ 50"},
+            {"1 € 99", "€ 99"},
+            {"2€50", "€50"},
+            {"1 m 80", "m 80"},
+            {"1 Meter 80", "Meter 80"},
+            {"2 kg 500", "kg 500"},
+            {"1 h 30", "h 30"},
+            {"1 Std 30", "Std 30"},
+            {"5 ft 11", "ft 11"},
+            {"5 m 20", "m 20"},
+            {"1 h 30 min 20", "min 20"},
+            // NPEN-4: a number right after a power or factorial.
+            {"7²3", "²3"},
+            {"2² 3", "² 3"},
+            {"10² 5 kg", "² 5"},
+            {"5 m² 3", "² 3"},
+            {"(2)² 3", "² 3"},
+            {"5 im Quadrat 3", "im Quadrat 3"},
+            {"3! 2", "! 2"},
+            // NPEN-22: two operators where one is meant.
+            {"5 / / 2", "/"},
+            {"5 * * 2", "*"},
+            {"5 ^ / 2", "/"},
+            // NPDE-7: a percent target needs a plain value.
+            {"5 m in %", ""},
+            // Multipliers only right after a number.
+            {"Mio + 5", "Mio"},
+            {"10 ^ 2 Mio", "Mio"},
+            // "Billion" is a thousand times more in German than in English.
+            {"2 Billion", "Billion"},
+            // NPEN-17: an emoji is named whole.
+            {"5 + 3 🙂", "🙂"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void refusesUnclearForms() {
+        QFETCH(QString, input);
+        QFETCH(QString, named);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "error",
+                 qPrintable(QString("%1: state %2, result %3, english %4").arg(input, map.value("state").toString(),
+                     map.value("result").toString(), FreeText::translate(input).english)));
+        QVERIFY(map.value("result").toString().isEmpty());
+        if (!named.isEmpty())
+            QCOMPARE(map.value("message").toString(), QString("not understood: “%1”").arg(named));
+        else
+            QVERIFY(!map.value("message").toString().isEmpty());
+    }
+
+    // NPDE-7, NPEN-4: names of earlier lines.
+    void percentAndPowersWithNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Anteil = 20 / 80\nAnteil in %\nrent = 4\nrent² 2\nrent²");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("25 %"));
+        QCOMPARE(pad.lines().at(3).toMap().value("state").toString(), QString("error"));
+        QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("16"));
+        // A line shown in percent still holds its value for the lines below.
+        pad.setText("Anteil = 1/4 in %\nAnteil * 100");
+        QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("25 %"));
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("25"));
+    }
+
     // G47: a line that stops half-way shows the complete part, pale.
     void halfTypedLinesArePartial_data() {
         QTest::addColumn<QString>("input");
@@ -251,6 +705,8 @@ private slots:
         QTest::newRow("nach") << "5 kg nach" << "5 kg";
         QTest::newRow("percent of") << "19 % von" << "0.19";
         QTest::newRow("root") << "2 + Wurzel aus" << "2";
+        QTest::newRow("mod") << "10 mod" << "10";
+        QTest::newRow("square root of") << "2 + square root of" << "2";
         QTest::newRow("name") << "Miete =" << "";
     }
 
@@ -461,6 +917,366 @@ private slots:
         apply("C", 1);
         QCOMPARE(pad.text(), QString());
         QVERIFY(pad.applyKey("back", 0).isEmpty());
+    }
+
+    // NPEN-10: on a conversion line the keys work on the amount before the
+    // conversion word, on a line ending in '=' on the calculation before
+    // it; the line stays one calc reads.
+    void keysOnConversionsAndEquals() {
+        Notepad pad(m_dir.filePath("none.json"));
+        // The key at the end of the line; the text after it and its result.
+        auto key = [&](const QString &text, const QString &command) {
+            pad.setText(text);
+            const QVariantMap r = pad.applyKey(command, int(text.size()));
+            if (r.isEmpty())
+                return QPair<QString, QString>(text, QStringLiteral("(nothing)"));
+            QString changed = text;
+            changed.replace(r.value("start").toInt(), r.value("end").toInt() - r.value("start").toInt(), r.value("text").toString());
+            pad.setText(changed);
+            const QVariantMap map = pad.lines().constLast().toMap();
+            return QPair<QString, QString>(changed, map.value("state").toString() == "ok" ? map.value("result").toString()
+                                                                                         : map.value("message").toString());
+        };
+        using P = QPair<QString, QString>;
+        QCOMPARE(key("5 kg in lb", "negate"), P("−(5 kg) in lb", "−11.02311310924388 lb"));
+        QCOMPARE(key("−(5 kg) in lb", "negate"), P("5 kg in lb", "11.02311310924388 lb"));
+        QCOMPARE(key("5 kg in lb", "square"), P("(5 kg)² in lb", "121.5090226191843 lb²"));
+        QCOMPARE(key("5 kg in lb", "inverse"), P("1 ÷ (5 kg) in lb", "0.090718474 lb^−1"));
+        QCOMPARE(key("100 m² in cm²", "sqrt"), P("√(100 m²) in cm²", "1,000 cm"));
+        QCOMPARE(key("5 in in cm", "negate"), P("−(5 in) in cm", "−12.7 cm"));
+        QCOMPARE(key("0,25 in %", "negate"), P("−0,25 in %", "−25 %"));
+        QCOMPARE(key("Weg = 5 km to m", "negate"), P("Weg = −(5 km) to m", "−5,000 m"));
+        QCOMPARE(key("5 + 3 =", "negate"), P("−(5 + 3) =", "−8"));
+        QCOMPARE(key("5 + 3 =", "square"), P("(5 + 3)² =", "64"));
+        QCOMPARE(key("5 + 3 =", "inverse"), P("1 ÷ (5 + 3) =", "0.125"));
+        QCOMPARE(key("16 =", "sqrt"), P("√16 =", "4"));
+        QCOMPARE(key("total = 5 + 3 =", "negate"), P("total = −(5 + 3) =", "−8"));
+        // A key that would leave a line calc cannot read does nothing.
+        QCOMPARE(key("3 kg in %", "square"), P("3 kg in %", "(nothing)"));
+        // Controls: lines without a conversion or '=' as before.
+        QCOMPARE(key("5 kg", "negate"), P("−(5 kg)", "−5 kg"));
+        QCOMPARE(key("12 + 3", "negate"), P("−(12 + 3)", "−15"));
+        QCOMPARE(key("Miete in Berlin = 5\nMiete in Berlin × 2", "negate").first,
+                 QString("Miete in Berlin = 5\n−(Miete in Berlin × 2)"));
+    }
+
+    // NPEN-1: a name that differs from a unit only in case is still a name
+    // where it is typed in its own spelling, and the unit stays the unit.
+    void namesKeepUnitsTheirMeaning() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("w = 3\n2 W\nG = 2\n500 g in kg\nT = 9\n2 t in kg\nM = 5\n3 m\nS = 10\n30 s\nLb = 3\n2 lb\n"
+                    "M * 2\nw * 2\nS + T");
+        QStringList results;
+        for (const QVariant &l : pad.lines())
+            results << l.toMap().value("result").toString();
+        QCOMPARE(results, QStringList({"3", "2 W", "2", "0.5 kg", "9", "2,000 kg", "5", "3 m", "10", "30 s", "3",
+                                       "2 lb", "10", "6", "19"}));
+        // Names spelled like a word calc reads, in any case where the word
+        // is read in any case, are refused as before.
+        for (const char *name : {"m", "kg", "W", "in", "Meter", "kb", "Kb", "MB", "Pfund", "pfd"}) {
+            pad.setText(QString("%1 = 3").arg(name));
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QVERIFY2(map.value("state").toString() == "error", name);
+            QVERIFY2(map.value("message").toString().contains("calc reads itself"), name);
+        }
+        // "kb" asks again, the name could not take it.
+        pad.setText("kb = 3\n2 kb");
+        QCOMPARE(pad.lines().at(1).toMap().value("state").toString(), QString("question"));
+        // A name whose line failed does not stop the unit below.
+        pad.setText("w = 3 Brot\n2 W\nw * 2");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("2 W"));
+        QCOMPARE(pad.lines().at(2).toMap().value("state").toString(), QString("error"));
+        // "read as" names the name, not the unit.
+        pad.setText("M = 5\nM * 2 m");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("10 m"));
+        QVERIFY(pad.lines().at(1).toMap().value("readAs").toString().startsWith("M "));
+    }
+
+    // NPEN-12: a name of several words cannot take over calc's own words.
+    void namesOfSeveralWords() {
+        Notepad pad(m_dir.filePath("none.json"));
+        for (const char *name : {"per day", "in cm", "to m", "km h", "light year", "divided by", "Kosten in",
+                                 "in Berlin", "Anteil von", "Pfund Sterling"}) {
+            pad.setText(QString("%1 = 3").arg(name));
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QVERIFY2(map.value("state").toString() == "error", name);
+            QVERIFY2(map.value("message").toString().contains("calc reads itself"), name);
+            QVERIFY2(map.value("name").toString().isEmpty(), name);
+        }
+        pad.setText("per day = 3\n50 km per day\nin cm = 7\n5 m in cm\nkm h = 10\n100 km h");
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("50 km/d"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("500 cm"));
+        QVERIFY(!pad.lines().at(5).toMap().value("result").toString().startsWith("1,000"));
+        // Names of several words with a word of their own stay names.
+        pad.setText("Nebenkosten pro Monat = 120\nMiete in Berlin = 900\nZins in Prozent = 3\n"
+                    "Nebenkosten pro Monat + Miete in Berlin + Zins in Prozent");
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("1,023"));
+    }
+
+    // NPEN-16: a trailing '=' is ignored after a name too; "a = b = c"
+    // stays an error.
+    void namedLineEndingInEquals() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("total = 5 + 3 =\ntotal × 2\n5 + 3 =\na = 2 = 3\nb = 5 + 3 = 8");
+        QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("8"));
+        QCOMPARE(pad.lines().at(0).toMap().value("name").toString(), QString("total"));
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("16"));
+        QCOMPARE(pad.lines().at(2).toMap().value("result").toString(), QString("8"));
+        QCOMPARE(pad.lines().at(3).toMap().value("state").toString(), QString("error"));
+        QCOMPARE(pad.lines().at(4).toMap().value("state").toString(), QString("error"));
+        pad.setText("total =");
+        QCOMPARE(pad.lines().at(0).toMap().value("state").toString(), QString("partial"));
+    }
+
+    // NPEN-2: what calc puts into the notepad from the history or the
+    // memory is read back as the same number.
+    void historyAndMemoryReadBack() {
+        CalcEngine calc;
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setCalculator(&calc);
+        QSignalSpy inserted(&pad, &Notepad::insertRequested);
+        // History entries from notepad lines: the result, inserted alone and
+        // after "10 + ", "2 × " and "10 ".
+        for (const char *input : {"1e-20 * 3", "2^-80", "-(2^-80)", "2^80", "10^18", "5 - 8", "1/3", "-1/3",
+                                  "1234/1000", "1234.5 - 2000", "1e-20 kg * 3", "5 kg - 7 kg", "-2^-80 m",
+                                  "1234e-23", "2 kg 500 g", "100 km/h"}) {
+            pad.setText(QString::fromUtf8(input));
+            const QVariantMap source = pad.lines().constFirst().toMap();
+            QVERIFY2(source.value("state").toString() == "ok", input);
+            const QString result = source.value("result").toString();
+            calc.addNotepadEntry(QString::fromUtf8(input), result, source.value("number").toString());
+            inserted.clear();
+            QVERIFY(pad.insertHistory(0));
+            QCOMPARE(inserted.size(), 1);
+            const QString text = inserted.constFirst().constFirst().toString();
+            pad.setText(text + "\n10 + " + text + "\n2 × " + text + "\n" + text + " − " + text);
+            const QVariantMap alone = pad.lines().at(0).toMap();
+            QVERIFY2(alone.value("state").toString() == "ok" && alone.value("result").toString() == result,
+                     qPrintable(QString("%1 -> %2 inserted as %3 -> %4 %5").arg(input, result, text,
+                         alone.value("result").toString(), alone.value("message").toString())));
+            if (!source.value("hasUnit").toBool()) {
+                // Against the same text through a name: its sign stays its own.
+                pad.setText(QString("v = %1\n10 + v\n2 × v").arg(text) + "\n10 + " + text
+                            + "\n2 × " + text);
+                QCOMPARE(pad.lines().at(3).toMap().value("result").toString(),
+                         pad.lines().at(1).toMap().value("result").toString());
+                QCOMPARE(pad.lines().at(4).toMap().value("result").toString(),
+                         pad.lines().at(2).toMap().value("result").toString());
+            }
+        }
+        // History entries of the Standard mode and its memory, in Windows'
+        // forms ("1.e+18", "-5").
+        auto keys = [&](const QStringList &presses) {
+            calc.press("C");
+            for (const QString &p : presses)
+                calc.press(p);
+        };
+        const QList<QPair<QStringList, QString>> memory = {
+            {{"1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "square", "="}, "1e+18"},
+            {{"1", "/", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "=", "square"}, "1e−20"},
+            {{"1", "/", "1", "0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "=", "square", "negate"}, "−1e−20"},
+            {{"5", "negate", "="}, "−5"},
+            {{"1", "2", "3", "4", "5", "6", "7", "8", "negate", "="}, "−12,345,678"},
+            {{"1", ".", "2", "3", "4", "="}, "1.234"},
+        };
+        for (const auto &m : memory) {
+            keys(m.first);
+            calc.memoryAction("MS");
+            inserted.clear();
+            QVERIFY(pad.memoryKey("MR", 0));
+            const QString text = inserted.constFirst().constFirst().toString();
+            pad.setText(text + "\n10 + " + text);
+            QVERIFY2(pad.lines().at(0).toMap().value("result").toString() == m.second,
+                     qPrintable(QString("%1 inserted as %2 -> %3 %4").arg(calc.memoryText(0), text,
+                         pad.lines().at(0).toMap().value("result").toString(),
+                         pad.lines().at(0).toMap().value("message").toString())));
+            calc.memoryAction("MC");
+        }
+        keys({"5", "negate", "-", "3", "="});
+        inserted.clear();
+        QVERIFY(pad.insertHistory(0));
+        QCOMPARE(calc.history().constFirst().toMap().value("result").toString(), QString("-8"));
+        pad.setText("10 + " + inserted.constFirst().constFirst().toString());
+        QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("2"));
+    }
+
+    // NPDE-11: the remembered answer to "Pfund" names the answer chosen.
+    void rememberedPfundNamesTheAnswer() {
+        const QList<QPair<QString, QString>> answers = {
+            {"lb", "Pfund is the pound (453.59 g)"},
+            {"pfund_de", "Pfund is 500 g"},
+            {"GBP", "Pfund is pound sterling (GBP)"},
+        };
+        for (const auto &a : answers) {
+            const QString settings = m_dir.filePath("pfund-" + a.first + ".json");
+            QFile::remove(settings);
+            Notepad pad(settings);
+            pad.setText("2 Pfund\n3 Pfund");
+            pad.answer(0, "pfund", a.first, true);
+            const QVariantList remembered = pad.lines().at(1).toMap().value("remembered").toList();
+            QCOMPARE(remembered.size(), 1);
+            QCOMPARE(remembered.constFirst().toMap().value("label").toString(), a.second);
+        }
+    }
+
+    // ROB-1: the time limit holds for everything libqalculate does for a
+    // line, printing too. A result it would print digit for digit for up to
+    // a minute (6.8e+150514997) is "Too complex" at once, typed or restored
+    // at start; large results that print quickly keep their value.
+    void hugeResultsEndInTime() {
+        const QStringList huge = {"sqrt(2)^(10^9)", "3^(10^8) m in ft", "2^(10^8) kg", "7^(10^7)",
+                                  "sqrt(2)^(10^9) J * 5 h", "1e-2000000", "1e999999 m in mm"};
+        Notepad pad(m_dir.filePath("none.json"));
+        for (const QString &line : huge) {
+            QElapsedTimer timer;
+            timer.start();
+            pad.setText(line);
+            const qint64 ms = timer.elapsed();
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QVERIFY2(ms < 2000, qPrintable(QString("%1: %2 ms").arg(line).arg(ms)));
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QCOMPARE(map.value("message").toString(), QString("Too complex"));
+        }
+        QElapsedTimer timer;
+        timer.start();
+        Notepad restored(m_dir.filePath("none.json"));
+        restored.restoreState(QJsonObject{{"text", huge.join('\n')}});
+        QVERIFY2(timer.elapsed() < 2000 * huge.size(), qPrintable(QString::number(timer.elapsed())));
+        for (const QVariant &line : restored.lines())
+            QCOMPARE(line.toMap().value("message").toString(), QString("Too complex"));
+
+        const QList<QPair<QString, QString>> kept = {
+            {"2^1000", "1.071508607186267e+301"},
+            {"2^(10^5)", "9.990020930143845e+30102"},
+            {"3^(10^5) m in ft", "4.379827474509191e+47712 ft"},
+            {"1e999999", "1e+999999"},
+            {"1e500000 m", "1e+500000 m"},
+            {"1e999999 m in km", "1e+999996 km"},
+            {"1e-400", "1e−400"},
+        };
+        for (const auto &[line, result] : kept) {
+            pad.setText(line);
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QCOMPARE(map.value("state").toString(), QString("ok"));
+            QCOMPARE(map.value("result").toString(), result);
+        }
+    }
+
+    // NPEN-11: what is calculated in a line is refused beyond 2,000
+    // characters at once, instead of being read for seconds; a long
+    // comment is no calculation and stays a note.
+    void overlongLinesRefusedAtOnce() {
+        QStringList terms;
+        for (int i = 0; i < 10000; ++i)
+            terms << "1";
+        const QString sum = terms.join(" + ");
+        const QString nested = QString(5000, '(') + "1" + QString(5000, ')');
+        Notepad pad(m_dir.filePath("none.json"));
+        for (const QString &line : {sum, nested, "Summe = " + sum}) {
+            QElapsedTimer timer;
+            timer.start();
+            pad.setText(line);
+            const qint64 ms = timer.elapsed();
+            QVERIFY2(ms < 1000, qPrintable(QString::number(ms)));
+            const QVariantMap map = pad.lines().constFirst().toMap();
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QCOMPARE(map.value("message").toString(), QString("Too long: more than 2,000 characters"));
+        }
+        // The keys do nothing harmful on such a line either.
+        QElapsedTimer keys;
+        keys.start();
+        pad.applyKey("negate", int(pad.text().size()));
+        QVERIFY2(keys.elapsed() < 1000, qPrintable(QString::number(keys.elapsed())));
+
+        // Below the limit a line is calculated as always.
+        pad.setText(terms.mid(0, 500).join(" + ")); // 1,997 characters
+        QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("500"));
+        pad.setText(QString(999, '(') + "1" + QString(999, ')'));
+        QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("1"));
+        pad.setText("# " + QString(3000, 'x'));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+    }
+
+    // UIQ-5 / NPEN-11: a long notepad full of names is calculated once in
+    // well under a second or two, and typing in its first line calculates
+    // that line and the lines that use its name, not every line below it.
+    // Before: 200 named and 200 plain lines took about 11 s to load and as
+    // long again for every key typed in line 1.
+    void longNotepadsStayFast() {
+        QStringList lines;
+        for (int i = 0; i < 100; ++i)
+            lines << QString("Posten%1 = %1,50 €").arg(i) << QString("Summe%1 = Posten%1 × 2").arg(i);
+        for (int i = 0; i < 200; ++i)
+            lines << "12 + 7 * 3";
+        Notepad pad(m_dir.filePath("none.json"));
+        QElapsedTimer timer;
+        timer.start();
+        pad.edit(lines.join('\n'), 0);
+        const qint64 load = timer.elapsed();
+        QCOMPARE(pad.lines().size(), 400);
+        QCOMPARE(pad.lines().at(199).toMap().value("result").toString(), QString("199 €"));
+        QCOMPARE(pad.lines().at(399).toMap().value("result").toString(), QString("33"));
+
+        qint64 slowest = 0;
+        for (int key = 1; key <= 5; ++key) {
+            lines[0] = QString("Posten0 = %1,50 €").arg(key);
+            timer.restart();
+            pad.edit(lines.join('\n'), int(lines.at(0).size()));
+            slowest = qMax(slowest, timer.elapsed());
+            QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("%1 €").arg(2 * key + 1));
+        }
+        qInfo("400 lines: loaded in %lld ms, a key in line 1 at most %lld ms", load, slowest);
+        QVERIFY2(load < 3000, qPrintable(QString::number(load)));
+        QVERIFY2(slowest < 500, qPrintable(QString::number(slowest)));
+    }
+
+    // NPEN-11: lines kept from before give exactly what a fresh notepad
+    // calculates, through edits that change names, values and answers.
+    void keptLinesEqualFreshOnes() {
+        QStringList lines = {"a = 5", "b = a × 2", "a = 7", "a + b", "c = a +", "c × 3", "1,000 + 1", "Rent = 850",
+                             "Rent × 12", "rent + a", "Bad = 1/0", "Bad + 1", "# note", "Label: 3 + 4", "kaputt blabla",
+                             "x y = 3", "x y × 2", "x × 2", "2 kg 500 g", "Total = Rent + b", "Total in %"};
+        const QString settings = m_dir.filePath("kept.json");
+        QFile::remove(settings);
+        Notepad pad(settings);
+        auto check = [&](const QString &step) {
+            pad.edit(lines.join('\n'), 0);
+            Notepad fresh(settings);
+            fresh.restoreState(pad.saveState());
+            QCOMPARE(fresh.lines().size(), pad.lines().size());
+            for (int i = 0; i < pad.lines().size(); ++i)
+                QVERIFY2(pad.lines().at(i) == fresh.lines().at(i),
+                         qPrintable(QString("%1, line %2 “%3”: %4 vs %5")
+                                        .arg(step)
+                                        .arg(i)
+                                        .arg(lines.value(i), pad.lines().at(i).toMap().value("result").toString(),
+                                             fresh.lines().at(i).toMap().value("result").toString())));
+        };
+        check("start");
+        lines[0] = "a = 6";
+        check("value changed");
+        lines[2] = "a = 7 +";
+        check("redefinition broken");
+        lines[2] = "A = 8";
+        check("redefinition in capitals");
+        lines.insert(0, "Rent = 1");
+        check("line inserted at the top");
+        lines.removeAt(0);
+        check("line removed at the top");
+        lines[7] = "Rent = 900";
+        check("name used further down changed");
+        lines.insert(9, "rent = 2");
+        check("name redefined in between");
+        lines[15] = "x = 4";
+        check("shorter name instead of the longer");
+        pad.answer(6, "comma3", "thousands", false);
+        check("question answered this time");
+        lines[6] = "2,000 + 1";
+        check("question line changed");
+        lines.swapItemsAt(0, 1);
+        check("lines swapped");
+        lines[0] = "b = 1";
+        check("first line renamed");
     }
 
     // G57: fast enough to calculate while typing.

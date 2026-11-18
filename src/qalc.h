@@ -10,8 +10,10 @@
 // into calc. It evaluates the English expressions that FreeText produces
 // from what the user typed into the Standard notepad, and refuses anything
 // that libqalculate would turn into quiet nonsense: an error or warning while
-// reading, a function or name left over in the result, a complex number, or
-// a conversion whose target unit is missing from the result.
+// reading, a function or name left over in the result, a complex number, a
+// sum of amounts that cannot be added ("5 € + 1", "20 °C + 10 °F"), the
+// conversion of a value without a unit ("1000 in g"), or a conversion whose
+// target unit is missing from the result.
 //
 // libqalculate keeps one global calculator; Qalc creates it on first use,
 // loads only the definitions that ship with the library (never the user's
@@ -36,7 +38,8 @@ public:
         // How libqalculate read the expression, in English with full unit
         // names ("5 kilograms → pounds").
         QString readAs;
-        // Why there is no result ("Cannot divide by zero", "not understood").
+        // Why there is no result ("Cannot divide by zero", "Invalid input",
+        // "Cannot convert to m", "not understood").
         QString error;
         bool hasUnit = false;
         // The currencies a rate was needed for ("USD"), and the date and
@@ -56,9 +59,17 @@ public:
 
     static Qalc &instance();
 
-    // Calculates one English expression. "to <unit>" at the end converts.
-    // Never takes longer than TimeoutMs.
+    // Calculates one English expression. "to <unit>" at the end converts;
+    // "to %" shows a value without a unit in percent ("0.25 to %" is
+    // "25 %"). Never takes longer than TimeoutMs: everything libqalculate
+    // does for the line (calculating, converting, printing) comes out of
+    // it, and a line that does not finish in time is "Too complex", as is a
+    // result too large or too small to print in time (beyond 1e±1000000).
     Result evaluate(const QString &english);
+
+    // True when two units as FreeText writes them ("kg", "g", "m^2") are of
+    // one kind; for money, when both are the same currency (EUR, eurocent).
+    bool sameKind(const QString &a, const QString &b);
 
     // The variable name of reference slot index, e.g. "zzcalcref3".
     static QString referenceName(int index);
@@ -80,6 +91,9 @@ public:
     // Returns the codes now active (EUR, the fixed ones, and every
     // currency of info that libqalculate knows).
     QSet<QString> loadRates(const QString &dir, const QHash<QString, RateInfo> &info);
+    // Counts the loadRates() calls: a result calculated before one may
+    // differ after it.
+    static int generation();
     // libqalculate's English name of a currency ("Afghan Afghani").
     QString currencyTitle(const QString &code) const;
     // The old euro currencies with fixed conversion rates (DEM, ATS, ...).

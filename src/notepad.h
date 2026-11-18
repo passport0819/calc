@@ -151,11 +151,37 @@ private:
         int slot;
         bool valid;
     };
-    QVariantMap evaluateLine(int index, const QString &line, const QList<Env> &env);
+    // The names of the lines above one line, for looking up the words of
+    // that line: built once per recalculation and grown line by line, so a
+    // line costs one pass over its words, however many names there are.
+    struct Names {
+        QList<Env> env;                    // in the order of the lines
+        QHash<QString, int> latest;        // lower-case name -> its last definition in env
+        QHash<QString, QList<int>> all;    // lower-case name -> every definition in env
+        int maxWords = 0;                  // the most words a name has
+        void add(const Env &e);
+    };
+    // A line's names replaced by the references calc calculates with.
+    struct Resolved {
+        QString text;                          // the expression with the references
+        QHash<QString, QString> placeholders;  // reference -> name as defined
+        QString unusable;                      // a name used that has no result
+        QList<int> used;                       // the reference slots used
+    };
+    Resolved resolve(const QString &expr, const Names &names) const;
+    // What a line's result is calculated from, as one text: the line, the
+    // references it uses with the versions of their values, its answers,
+    // the cursor, the AI switch and the rates. Two lines with the same key
+    // have the same result (except where the AI took part, which
+    // recalculate() never takes over).
+    QString reuseKey(int index, const QString &line, const Names &names) const;
+    // viaAi: the AI fallback took part, so the result may change without
+    // anything in the key changing.
+    QVariantMap evaluateLine(int index, const QString &line, const Names &names, bool *viaAi = nullptr);
     // choicesLine: whose "this time" answers apply (the typed line when an
     // AI reading of it is calculated); line itself when empty.
-    QVariantMap evaluatePlain(int index, const QString &line, const QList<Env> &env,
-                              const QString &choicesLine = QString());
+    QVariantMap evaluatePlain(int index, const QString &line, const Names &names,
+                              const QString &choicesLine = QString()) const;
     bool aiJobStillWanted(const QString &key) const;
     bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);
@@ -177,6 +203,20 @@ private:
     QString m_text;
     QStringList m_lineTexts;
     QVariantList m_lines;
+    // Beside each line of m_lines: the key it was calculated under (see
+    // reuseKey) and, for a line with a name, the version of its reference
+    // slot after it was stored. A recalculation takes over the result of a
+    // line whose key is unchanged instead of calculating it again.
+    struct Calculated {
+        QString key;
+        quint64 version = 0;
+    };
+    QList<Calculated> m_calculated;
+    // Reference slot -> version of the value in it, counted up every time
+    // a line stores or empties it; a line that uses the slot is
+    // calculated again when the version changed.
+    QHash<int, quint64> m_slotVersions;
+    quint64 m_nextVersion = 0;
     int m_cursorLine = 0;
     int m_slotBase = 0;
     QString m_settingsPath;

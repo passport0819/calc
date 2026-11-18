@@ -9,6 +9,7 @@
 #include <vector>
 
 #include <QDir>
+#include <QElapsedTimer>
 
 #include <QRegularExpression>
 #include <QCoreApplication>
@@ -51,6 +52,24 @@ constexpr int NumberPrecision = 32;
 
 QString fromStd(const std::string &s) { return QString::fromStdString(s); }
 
+// What each notepad reference was typed as ("6.5 L / 100 km"), where its
+// value has lost the units typed (libqalculate keeps L / km as m²). The
+// unit a result comes back in is chosen from these, so a line that uses
+// the name reads like the same amounts typed into it.
+std::map<const Variable *, MathStructure> &typedForms() {
+    static std::map<const Variable *, MathStructure> forms;
+    return forms;
+}
+
+// What a variable stands for when units are chosen: its typed form, or its
+// value when there is none.
+const MathStructure *typedFormOf(const MathStructure &m) {
+    if (!m.isVariable() || !m.variable()->isKnown())
+        return nullptr;
+    const auto found = typedForms().find(m.variable());
+    return found != typedForms().end() ? &found->second : &static_cast<KnownVariable *>(m.variable())->get();
+}
+
 // Every unit in a structure, including those inside the values of variables
 // (a notepad reference to "5 km" brings km with it).
 void collectUnits(const MathStructure &m, std::set<Unit *> &units) {
@@ -62,12 +81,12 @@ void collectUnits(const MathStructure &m, std::set<Unit *> &units) {
         collectUnits(m[i], units);
 }
 
-// The units of a structure in the order they appear, each once.
+// The units of a structure in the order they were typed, each once.
 void unitsInOrder(const MathStructure &m, std::vector<Unit *> &units) {
     if (m.isUnit() && std::find(units.begin(), units.end(), m.unit()) == units.end())
         units.push_back(m.unit());
-    if (m.isVariable() && m.variable()->isKnown())
-        unitsInOrder(static_cast<KnownVariable *>(m.variable())->get(), units);
+    if (const MathStructure *form = typedFormOf(m))
+        unitsInOrder(*form, units);
     for (size_t i = 0; i < m.size(); ++i)
         unitsInOrder(m[i], units);
 }
@@ -83,10 +102,89 @@ Prefix *prefixOf(const MathStructure &unit) {
 void typedPrefixes(const MathStructure &m, std::map<Unit *, std::set<Prefix *>> &prefixes) {
     if (m.isUnit())
         prefixes[m.unit()].insert(prefixOf(m));
-    if (m.isVariable() && m.variable()->isKnown())
-        typedPrefixes(static_cast<KnownVariable *>(m.variable())->get(), prefixes);
+    if (const MathStructure *form = typedFormOf(m))
+        typedPrefixes(*form, prefixes);
     for (size_t i = 0; i < m.size(); ++i)
         typedPrefixes(m[i], prefixes);
+}
+
+// True when one unit appears with two prefixes in a calculated value:
+// "0.02 kg/g" out of 10 kg / 500 g, "km·m²". libqalculate keeps typed
+// prefixes, so such a value has not been cancelled or added yet.
+bool mixedPrefixes(const MathStructure &value) {
+    std::map<Unit *, std::set<Prefix *>> prefixes;
+    typedPrefixes(value, prefixes);
+    for (const auto &unit : prefixes)
+        if (unit.second.size() > 1)
+            return true;
+    return false;
+}
+
+// An absolute temperature scale (°C, °F, °R): one of kelvin's kind other
+// than kelvin itself, which also stands for a difference.
+bool isTemperatureScale(Unit *unit) {
+    static Unit *const kelvin = CALCULATOR->getUnit("K");
+    return kelvin && unit != kelvin && unit->baseUnit() == kelvin;
+}
+
+// The temperature scales the terms of each sum in m were typed in, in
+// typing order. Two of them in one sum have no meaning ("100 °F − 20 °C"
+// mixes an absolute value with an offset); one scale with kelvin is a
+// temperature changed by a difference ("20 °C + 5 K" = 25 °C).
+void scalesInSums(const MathStructure &m, std::vector<Unit *> &scales, bool &kelvinToo) {
+    if (const MathStructure *form = typedFormOf(m))
+        scalesInSums(*form, scales, kelvinToo);
+    if (m.isAddition()) {
+        std::vector<Unit *> units;
+        unitsInOrder(m, units);
+        std::vector<Unit *> here;
+        bool kelvin = false;
+        for (Unit *unit : units) {
+            if (isTemperatureScale(unit))
+                here.push_back(unit);
+            else if (unit == CALCULATOR->getUnit("K"))
+                kelvin = true;
+        }
+        if (here.size() > 1 || (here.size() == 1 && kelvin)) {
+            for (Unit *unit : here)
+                if (std::find(scales.begin(), scales.end(), unit) == scales.end())
+                    scales.push_back(unit);
+            kelvinToo = kelvinToo || kelvin;
+        }
+    }
+    for (size_t i = 0; i < m.size(); ++i)
+        scalesInSums(m[i], scales, kelvinToo);
+}
+
+// libqalculate leaves 0⁰ as it is; calc's Scientific mode and Windows
+// give 1. True when one was replaced.
+bool zeroPowersToOne(MathStructure &m) {
+    bool changed = false;
+    for (size_t i = 0; i < m.size(); ++i)
+        changed = zeroPowersToOne(m[i]) || changed;
+    if (m.isPower() && m.size() == 2 && m[0].isZero() && m[1].isZero()) {
+        m.set(1, 1, 0);
+        changed = true;
+    }
+    return changed;
+}
+
+// 0 / 0 left as 0 × 0⁻¹: undefined rather than a division by zero.
+bool zeroByZero(const MathStructure &m) {
+    if (m.isMultiplication()) {
+        bool zero = false, byZero = false;
+        for (size_t i = 0; i < m.size(); ++i) {
+            zero = zero || m[i].isZero();
+            byZero = byZero || (m[i].isPower() && m[i].size() == 2 && m[i][0].isZero() && m[i][1].isNumber()
+                                && m[i][1].number().isNegative());
+        }
+        if (zero && byZero)
+            return true;
+    }
+    for (size_t i = 0; i < m.size(); ++i)
+        if (zeroByZero(m[i]))
+            return true;
+    return false;
 }
 
 // An amount of a unit (300000 m) shown with the largest typed prefix that
@@ -146,7 +244,12 @@ bool isPlain(const MathStructure &m, QString &why) {
             why = QStringLiteral("Invalid input");
             return false;
         }
-        if (n.isInfinite() || n.isUndefined()) {
+        // ln 0 is −∞: no number, as for a logarithm of a negative one.
+        if (n.isInfinite()) {
+            why = QStringLiteral("Invalid input");
+            return false;
+        }
+        if (n.isUndefined()) {
             why = QStringLiteral("Result is undefined");
             return false;
         }
@@ -164,6 +267,12 @@ bool isPlain(const MathStructure &m, QString &why) {
             if (!isPlain(m[i], why))
                 return false;
         return true;
+    case STRUCT_FUNCTION:
+        // A function libqalculate could not calculate for a plain number:
+        // tan 90°, outside of what the function is defined for.
+        if (why.isEmpty())
+            why = QStringLiteral("Invalid input");
+        return false;
     default:
         if (why.isEmpty())
             why = QStringLiteral("not understood");
@@ -172,7 +281,7 @@ bool isPlain(const MathStructure &m, QString &why) {
 }
 
 // Groups the integer digits of every number in a printed result with ','
-// like calc's display; decimals and exponents stay as they are. Also writes
+// like calc's display; decimals, exponents and powers stay as they are. Also writes
 // the exponent the way calc's other modes do ("1e30" -> "1e+30").
 QString groupDigits(const QString &text) {
     QString out;
@@ -190,7 +299,8 @@ QString groupDigits(const QString &text) {
             ++end;
         const QString run = text.mid(i, end - i);
         const QChar before = i > 0 ? text.at(i - 1) : QChar();
-        const bool decimals = before == QLatin1Char('.');
+        // A power's exponent is no amount: "km^1000000".
+        const bool decimals = before == QLatin1Char('.') || before == QLatin1Char('^');
         const bool exponent = (before == QLatin1Char('e') || before == QLatin1Char('-') || before == QLatin1Char('+'))
                               && i >= 2 && (text.at(i - 2).isDigit() || text.at(i - 2) == QLatin1Char('e'));
         if (decimals || exponent || run.size() <= 3) {
@@ -210,8 +320,14 @@ QString groupDigits(const QString &text) {
     return out;
 }
 
-PrintOptions printOptions(bool unicode, bool longNames) {
+PrintOptions printOptions(bool unicode, bool longNames, int precision) {
     PrintOptions po;
+    // libqalculate writes a whole number out in full up to 19 digits,
+    // beyond the precision; calc shows 16 significant digits, so a larger
+    // one switches to e-notation like every other result (1e+16).
+    po.min_exp = precision;
+    // Names with an underscore read as words: "fl oz", "nautical mile".
+    po.hide_underscore_spaces = true;
     po.use_unicode_signs = unicode;
     po.abbreviate_names = !longNames;
     po.spacious = true;
@@ -228,6 +344,40 @@ PrintOptions printOptions(bool unicode, bool longNames) {
     po.short_multiplication = false;
     po.excessive_parenthesis = false;
     return po;
+}
+
+// The largest binary exponent of a number, real and imaginary part, about
+// log2 |n|; 0 for zero, infinity and undefined.
+long binaryExponent(const Number &n) {
+    long most = 0;
+    if (n.isUndefined())
+        return 0;
+    if (n.isFloatingPoint()) {
+        for (const mpfr_t *f : {&n.internalLowerFloat(), &n.internalUpperFloat()})
+            if (mpfr_regular_p(*f))
+                most = std::max(most, std::labs(long(mpfr_get_exp(*f))));
+    } else if (!n.isInfinite(true)) {
+        const mpq_t &q = n.internalRational();
+        if (mpq_sgn(q) != 0)
+            most = std::labs(long(mpz_sizeinbase(mpq_numref(q), 2)) - long(mpz_sizeinbase(mpq_denref(q), 2)));
+    }
+    if (const Number *imaginary = n.internalImaginary())
+        most = std::max(most, binaryExponent(*imaginary));
+    return most;
+}
+
+// A number in m too large (or too small) to be printed in time: libqalculate
+// prints 6.8e+150514997 by working out 10^150514997 digit for digit, which
+// takes up to a minute and cannot be stopped. A decimal exponent of a
+// million (3,321,929 in binary) prints in a few milliseconds.
+bool beyondPrinting(const MathStructure &m) {
+    constexpr long Limit = 3321929; // 10^1,000,000 ≈ 2^3,321,928.1
+    if (m.isNumber())
+        return binaryExponent(m.number()) > Limit;
+    for (size_t i = 0; i < m.size(); ++i)
+        if (beyondPrinting(m[i]))
+            return true;
+    return false;
 }
 
 } // namespace
@@ -296,17 +446,100 @@ struct Qalc::Private {
     QHash<QString, Qalc::RateInfo> rates;
     QHash<int, KnownVariable *> references;
     MathStructure last;
+    // What the last line was typed as (its target when it converts).
+    MathStructure lastTyped;
     bool lastOk = false;
+    Unit *wattHour = nullptr;
 
-    // Prints with the given number of significant digits.
-    QString print(MathStructure m, int precision, bool unicode, bool longNames = false, bool format = true) {
-        const PrintOptions po = printOptions(unicode, longNames);
+    // The time limit of one line: everything libqalculate does for it
+    // (calculating, converting, printing) comes out of TimeoutMs, counted
+    // from the start of evaluate(). timedOut: something was stopped, or
+    // found no time left; the line is then "Too complex".
+    QElapsedTimer clock;
+    bool timedOut = false;
+
+    void startClock() {
+        clock.start();
+        timedOut = false;
+    }
+    int remaining() const { return TimeoutMs - int(clock.elapsed()); }
+
+    // Runs work under libqalculate's control with the time that is left;
+    // false when it was stopped. (libqalculate reads 0 as "no limit", so
+    // no time left means it does not run at all.)
+    template <typename Work> bool controlled(Work work) {
+        const int ms = remaining();
+        if (ms < 1) {
+            timedOut = true;
+            return false;
+        }
+        CALCULATOR->startControl(ms);
+        work();
+        const bool stopped = CALCULATOR->aborted();
+        CALCULATOR->stopControl();
+        timedOut = timedOut || stopped;
+        return !stopped;
+    }
+
+    // CALCULATOR->calculate() with the time that is left.
+    bool calculate(MathStructure &out, const std::string &expression, const EvaluationOptions &eo,
+                   MathStructure *parsed = nullptr, MathStructure *target = nullptr) {
+        const int ms = remaining();
+        if (ms < 1 || !CALCULATOR->calculate(&out, expression, ms, eo, parsed, target)) {
+            timedOut = true;
+            return false;
+        }
+        return true;
+    }
+
+    // Prints with the given number of significant digits. autoPrefixes:
+    // libqalculate picks each unit's prefix (500 mm); otherwise the units
+    // keep the prefixes they carry (0.5 m).
+    QString print(MathStructure m, int precision, bool unicode, bool longNames = false, bool format = true,
+                  bool autoPrefixes = true) {
+        PrintOptions po = printOptions(unicode, longNames, precision);
+        po.use_unit_prefixes = autoPrefixes;
         CALCULATOR->setPrecision(precision);
-        if (format)
-            m.format(po);
-        const std::string text = m.print(po);
+        std::string text;
+        controlled([&] {
+            if (format)
+                m.format(po);
+            text = m.print(po);
+        });
         CALCULATOR->setPrecision(EvalPrecision);
         return fromStd(text);
+    }
+
+    // A value as the notepad shows it: digits grouped, and an amount of one
+    // currency rounded like the converter rounds it, so both show the same
+    // ("1,047,533.09 AOA"); libqalculate's own rounding of currencies varies
+    // from 0 to 4 decimals.
+    QString show(const MathStructure &value, bool autoPrefixes = true) {
+        QString text = groupDigits(print(value, ShownPrecision, true, false, true, autoPrefixes));
+        if (value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isUnit()
+            && value[1].unit()->isCurrency()) {
+            bool parsed = false;
+            const Real number = Real::parse(print(value[0], EvalPrecision, false, false, false), &parsed);
+            QString shown = parsed ? Converter::formatAmount(number, fromStd(value[1].unit()->referenceName())) : QString();
+            // An amount too small for cents keeps all its digits (0.00002 €).
+            if (!shown.isEmpty()) {
+                // The converter writes '-'; every other result has '−'.
+                if (shown.startsWith(QLatin1Char('-')))
+                    shown.replace(0, 1, QChar(0x2212));
+                text = shown + QLatin1Char(' ') + fromStd(value[1].unit()->print(false, true, true));
+            }
+        }
+        return displayNames(text);
+    }
+
+    // Names libqalculate has no symbol for: the euro cent (its own name is
+    // "eurocent") and calc's German Pfund.
+    static QString displayNames(QString text) {
+        static const QRegularExpression cent(QStringLiteral("\\beurocents?\\b"));
+        static const QRegularExpression pfund(QStringLiteral("\\bpfund[_ ]de\\b"));
+        text.replace(cent, QStringLiteral("ct"));
+        text.replace(pfund, QStringLiteral("Pfund"));
+        return text;
     }
 
     // Collects the messages of the last call; true when one of them means
@@ -366,6 +599,60 @@ Qalc::Qalc() : d(new Private) {
     // The German "Pfund": 500 g. FreeText asks which pound is meant.
     if (Unit *gram = CALCULATOR->getUnit("g"))
         CALCULATOR->addUnit(new AliasUnit("Mass", "pfund_de", "", "", "Pfund (500 g)", gram, "500", 1, "", false, true));
+    // libqalculate has no watt-hour; calc shows an amount of energy typed
+    // in watt-hours (or as watts × hours) in them: "3,500 kWh", not
+    // 12,600,000,000 J.
+    if (Unit *joule = CALCULATOR->getUnit("J")) {
+        auto *wattHour = new AliasUnit("Energy", "Wh", "", "", "Watt-hour", joule, "3600", 1, "", false, true);
+        ExpressionName symbol = wattHour->getName(1);
+        symbol.abbreviation = true;
+        symbol.case_sensitive = true;
+        wattHour->setName(symbol, 1);
+        CALCULATOR->addUnit(wattHour);
+        d->wattHour = wattHour;
+    }
+    // Names of libqalculate's that are no words or symbols on the screen.
+    // The year's symbols "a_j" and "yr" stop being symbols, so a year is
+    // shown as "year", like "month" and "week".
+    if (Unit *year = CALCULATOR->getUnit("year")) {
+        for (size_t i = 1; i <= year->countNames(); ++i) {
+            if (year->getName(i).name != "a_j" && year->getName(i).name != "yr")
+                continue;
+            ExpressionName name = year->getName(i);
+            name.abbreviation = false;
+            year->setName(name, i);
+        }
+    }
+    // The calorie's first symbol is "cal_th"; behind "cal", "kcal" shows.
+    if (Unit *calorie = CALCULATOR->getUnit("cal_th")) {
+        for (size_t i = 1; i <= calorie->countNames(); ++i) {
+            if (calorie->getName(i).name != "cal_th")
+                continue;
+            const ExpressionName name = calorie->getName(i);
+            calorie->removeName(i);
+            calorie->addName(name);
+            break;
+        }
+    }
+    // bit and bar have no symbol, so their prefixes were written out
+    // ("kilobit", "millibar"); their names serve as symbols too.
+    for (const char *unitName : {"bit", "bar"}) {
+        if (Unit *unit = CALCULATOR->getUnit(unitName)) {
+            ExpressionName symbol(unitName);
+            symbol.abbreviation = true;
+            symbol.case_sensitive = true;
+            unit->addName(symbol);
+        }
+    }
+
+    // libqalculate's horsepower is 745.6999871… W, a slip in the seventh
+    // digit; the mechanical horsepower is 550 ft·lbf/s = 745.69987158227022 W
+    // exactly, as calc's converter has it.
+    if (Unit *hp = CALCULATOR->getUnit("hp"); hp && hp->subtype() == SUBTYPE_ALIAS_UNIT)
+        static_cast<AliasUnit *>(hp)->setExpression("745.69987158227022");
+
+    // "2 kg 500 g" is one amount only when both units are of one kind.
+    FreeText::setSameKind([this](const QString &a, const QString &b) { return sameKind(a, b); });
 
     EvaluationOptions &eo = d->eo;
     eo.approximation = APPROXIMATION_APPROXIMATE;
@@ -395,8 +682,20 @@ const QStringList &Qalc::fixedEuroCurrencies() {
     return codes;
 }
 
+namespace {
+int &ratesGeneration() {
+    static int generation = 0;
+    return generation;
+}
+} // namespace
+
+int Qalc::generation() {
+    return ratesGeneration();
+}
+
 QSet<QString> Qalc::loadRates(const QString &dir, const QHash<QString, RateInfo> &info) {
     const CNumericLocale cLocale;
+    ++ratesGeneration();
     ratesDirectory() = dir;
     applyRatesDirectory();
     if (!info.isEmpty())
@@ -461,6 +760,10 @@ void Qalc::storeLastAs(int index) {
     if (!d->lastOk)
         value.setUndefined();
     variable->set(value);
+    if (d->lastOk)
+        typedForms()[variable] = d->lastTyped;
+    else
+        typedForms().erase(variable);
 }
 
 void Qalc::clearReference(int index) {
@@ -469,33 +772,121 @@ void Qalc::clearReference(int index) {
         MathStructure undefined;
         undefined.setUndefined();
         variable->set(undefined);
+        typedForms().erase(variable);
     }
+}
+
+bool Qalc::sameKind(const QString &a, const QString &b) {
+    const CNumericLocale cLocale;
+    QString message;
+    d->takeMessages(message);
+    MathStructure first, second;
+    CALCULATOR->parse(&first, a.toStdString(), d->eo.parse_options);
+    CALCULATOR->parse(&second, b.toStdString(), d->eo.parse_options);
+    std::set<Unit *> units;
+    collectUnits(first, units);
+    collectUnits(second, units);
+    bool money = false;
+    for (Unit *unit : units)
+        money = money || unit->isCurrency();
+    if (money) {
+        // Money of one currency only: "5 € 50 Cent" is 5.50 €, but
+        // "5 € 3 $" is no amount anybody writes.
+        std::set<Unit *> firstUnits, secondUnits;
+        collectUnits(first, firstUnits);
+        collectUnits(second, secondUnits);
+        if (firstUnits.size() != 1 || secondUnits.size() != 1 || !first.isUnit() || !second.isUnit())
+            return false;
+        bool rated = false, fixed = false;
+        const QString code = currencyOf(*firstUnits.begin(), d->rates, rated, fixed);
+        return !code.isEmpty() && code == currencyOf(*secondUnits.begin(), d->rates, rated, fixed);
+    }
+    static QHash<QString, bool> known;
+    const QString key = a + QLatin1Char('|') + b;
+    const auto found = known.constFind(key);
+    if (found != known.cend())
+        return *found;
+    // Of one kind when the ratio of the two has no unit left (kg / g = 1000).
+    MathStructure ratio;
+    // Without prefixes kept, or kg / g would stay as it is.
+    EvaluationOptions eo = d->eo;
+    eo.keep_prefixes = false;
+    const std::string expression = QStringLiteral("(%1)/(%2)").arg(a, b).toStdString();
+    const bool same = CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo) && !d->takeMessages(message)
+                      && ratio.isNumber() && ratio.number().isReal() && ratio.number().isPositive();
+    known.insert(key, same);
+    return same;
 }
 
 Qalc::Result Qalc::evaluate(const QString &english) {
     const CNumericLocale cLocale;
+    // "0,25 in %": the value in percent. Calculated as it is, so a name
+    // for the line holds 0.25, and shown times 100 with the sign.
+    static const QRegularExpression toPercent(QStringLiteral("^(.*\\S)\\s+to\\s*%$"));
+    const QRegularExpressionMatch percent = toPercent.match(english);
+    if (percent.hasMatch()) {
+        Result result = evaluate(percent.captured(1));
+        if (!result.ok)
+            return result;
+        if (result.hasUnit || !d->last.isNumber() || !d->last.number().isReal()) {
+            d->lastOk = false;
+            Result refused;
+            refused.error = QStringLiteral("Cannot convert to %");
+            return refused;
+        }
+        Number hundred = d->last.number();
+        hundred *= 100;
+        result.text = groupDigits(d->print(MathStructure(hundred), ShownPrecision, true)) + QStringLiteral(" %");
+        if (d->timedOut) {
+            d->lastOk = false;
+            Result refused;
+            refused.error = QStringLiteral("Too complex");
+            return refused;
+        }
+        result.readAs += QStringLiteral(" → percent");
+        // A sign the number does not carry: no plain number to copy.
+        result.hasUnit = true;
+        result.number.clear();
+        return result;
+    }
     Result result;
     d->lastOk = false;
+    d->startClock();
     QString message;
     d->takeMessages(message); // drops anything left from before
     message.clear();
 
+    // Every way out after this point that has run out of time says so.
+    const Result tooComplex = [] {
+        Result r;
+        r.error = QStringLiteral("Too complex");
+        return r;
+    }();
+
     MathStructure value, parsed, target;
     EvaluationOptions eo = d->eo;
     const std::string expression = english.toStdString();
-    if (!CALCULATOR->calculate(&value, expression, TimeoutMs, eo, &parsed, &target)) {
+    if (!d->calculate(value, expression, eo, &parsed, &target)) {
         d->takeMessages(message);
-        result.error = QStringLiteral("Too complex");
-        return result;
+        return tooComplex;
     }
     if (d->takeMessages(message)) {
         if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
             qInfo("qalc: %s: %s", qPrintable(english), qPrintable(message));
         // The words calc's other modes use (Windows's).
-        result.error = message.contains(QLatin1String("Division by zero")) ? QStringLiteral("Cannot divide by zero")
-                                                                             : QStringLiteral("not understood");
+        if (message.contains(QLatin1String("Division by zero")))
+            result.error = zeroByZero(value) ? QStringLiteral("Result is undefined") : QStringLiteral("Cannot divide by zero");
+        else if (message.contains(QLatin1String("overflow"), Qt::CaseInsensitive))
+            result.error = QStringLiteral("Overflow");
+        else
+            result.error = QStringLiteral("not understood");
         return result;
     }
+    // A number nobody could print in time, typed or worked out.
+    if (beyondPrinting(value) || beyondPrinting(parsed) || beyondPrinting(target))
+        return tooComplex;
+    if (zeroPowersToOne(value) && !d->controlled([&] { value.eval(eo); }))
+        return tooComplex;
 
     std::set<Unit *> inputUnits;
     collectUnits(parsed, inputUnits);
@@ -508,16 +899,69 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         result.error = QStringLiteral("not understood");
         return result;
     }
+    if (!targetUnits.empty()) {
+        // libqalculate gives a value without a unit the base unit of the
+        // target's kind: "1000 to g" would be 1000 kg, "1 to °F" 1 K. Only
+        // what was typed before the conversion counts.
+        std::string from = expression, to;
+        if (CALCULATOR->separateToExpression(from, to, eo)) {
+            MathStructure typedFrom;
+            CALCULATOR->parse(&typedFrom, from, eo.parse_options);
+            d->takeMessages(message);
+            std::set<Unit *> fromUnits;
+            collectUnits(typedFrom, fromUnits);
+            if (fromUnits.empty()) {
+                result.error = QStringLiteral("Cannot convert: no unit to convert from");
+                return result;
+            }
+        }
+    }
+
+    // Two temperature scales in one sum mean nothing ("100 °F − 20 °C" is
+    // neither 32 °F nor 64 °F); a scale and kelvin is a temperature changed
+    // by a difference, shown in that scale.
+    std::vector<Unit *> scales;
+    bool kelvinToo = false;
+    scalesInSums(parsed, scales, kelvinToo);
+    if (scales.size() > 1) {
+        result.error = QStringLiteral("Cannot add %1 and %2")
+                           .arg(fromStd(scales[0]->print(false, true, true)), fromStd(scales[1]->print(false, true, true)));
+        return result;
+    }
+
+    // One unit with two prefixes in the value (0.02 kg/g out of 10 kg /
+    // 500 g, 2,000 GB/MB): calculated again without the typed prefixes, so
+    // kg and g cancel to 20; the unit is then chosen like below.
+    const bool mixed = targetUnits.empty() && mixedPrefixes(value);
+    if (mixed) {
+        eo.keep_prefixes = false;
+        MathStructure again;
+        if (d->calculate(again, expression, eo) && !d->takeMessages(message)) {
+            zeroPowersToOne(again);
+            value = again;
+            d->controlled([&] { value.eval(eo); });
+        }
+        d->takeMessages(message);
+        if (d->timedOut)
+            return tooComplex;
+    }
 
     std::set<Unit *> resultUnits;
     collectUnits(value, resultUnits);
+    // The units a result is shown with are those it carries; libqalculate
+    // picks prefixes only for a value no typed unit was chosen for.
+    bool autoPrefixes = true;
     if (!targetUnits.empty()) {
         for (Unit *unit : targetUnits) {
             if (!resultUnits.count(unit)) {
                 if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
                     qInfo("qalc: %s: target missing in %s", qPrintable(english), qPrintable(d->print(value, ShownPrecision, true)));
-                result.error = QStringLiteral("Cannot convert to %1").arg(d->print(target, ShownPrecision, true));
-                return result;
+                // The unit alone ("m"), without libqalculate's 1 before it.
+                MathStructure unitOnly = target;
+                if (unitOnly.isMultiplication() && unitOnly.size() > 1 && unitOnly[0].isOne())
+                    unitOnly.delChild(1, true);
+                result.error = QStringLiteral("Cannot convert to %1").arg(d->print(unitOnly, ShownPrecision, true, false, false));
+                return d->timedOut ? tooComplex : result;
             }
         }
     } else {
@@ -537,43 +981,91 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         bool newPower = false;
         for (Unit *unit : poweredOut)
             newPower = newPower || !poweredIn.count(unit);
+        // A unit that was typed, of the same kind as the result, reads
+        // best: 7.4 L / 100 km × 250 km is 18.5 L, not 0.0185 m³
+        // (libqalculate cancels L / km into m²). The first one typed wins.
+        // Watts typed with hours stand for watt-hours (kWh is kW × h),
+        // with the watt's prefix: 2 kW × 3 h is 6 kWh, not 21,600,000 J.
+        std::vector<Unit *> typed;
+        unitsInOrder(parsed, typed);
+        std::map<Unit *, std::set<Prefix *>> prefixes;
+        typedPrefixes(parsed, prefixes);
+        Unit *watt = CALCULATOR->getUnit("W");
+        Unit *hour = CALCULATOR->getUnit("h");
+        const bool wattHours = d->wattHour && watt && hour && std::find(typed.begin(), typed.end(), watt) != typed.end()
+                               && std::find(typed.begin(), typed.end(), hour) != typed.end();
         bool retyped = false;
-        if (foreign || unadded || newPower) {
-            // A unit that was typed, of the same kind as the result, reads
-            // best: 7.4 L / 100 km × 250 km is 18.5 L, not 0.0185 m³
-            // (libqalculate cancels L / km into m²). The first one typed wins.
-            std::vector<Unit *> typed;
-            unitsInOrder(parsed, typed);
-            for (Unit *unit : typed) {
-                if (unit->isCurrency())
+        if (foreign || unadded || newPower || mixed || wattHours) {
+            for (Unit *typedUnit : typed) {
+                if (typedUnit->isCurrency())
                     continue;
-                MathStructure converted = CALCULATOR->convert(value, unit, eo);
-                if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
-                    qInfo("qalc: %s: as %s: %s (from %s)", qPrintable(english), unit->referenceName().c_str(),
-                          qPrintable(d->print(converted, ShownPrecision, true, false, false)),
-                          qPrintable(d->print(value, ShownPrecision, true, false, false)));
-                if (isAmountOf(converted, unit) && !d->takeMessages(message)) {
-                    std::map<Unit *, std::set<Prefix *>> prefixes;
-                    typedPrefixes(parsed, prefixes);
-                    usePrefix(converted, prefixes[unit]);
-                    value = converted;
-                    retyped = true;
-                    break;
+                for (Unit *unit : {typedUnit == watt && wattHours ? d->wattHour : nullptr, typedUnit}) {
+                    if (!unit)
+                        continue;
+                    MathStructure converted;
+                    if (!d->controlled([&] { converted = CALCULATOR->convert(value, unit, eo); }))
+                        return tooComplex;
+                    if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
+                        qInfo("qalc: %s: as %s: %s (from %s)", qPrintable(english), unit->referenceName().c_str(),
+                              qPrintable(d->print(converted, ShownPrecision, true, false, false)),
+                              qPrintable(d->print(value, ShownPrecision, true, false, false)));
+                    if (isAmountOf(converted, unit) && !d->takeMessages(message)) {
+                        usePrefix(converted, prefixes[typedUnit]);
+                        value = converted;
+                        retyped = true;
+                        break;
+                    }
+                    d->takeMessages(message);
                 }
-                d->takeMessages(message);
+                if (retyped)
+                    break;
             }
         }
         if (foreign && !retyped) {
             eo.auto_post_conversion = POST_CONVERSION_OPTIMAL;
             MathStructure again;
-            if (CALCULATOR->calculate(&again, expression, TimeoutMs, eo) && !d->takeMessages(message))
+            if (d->calculate(again, expression, eo) && !d->takeMessages(message))
                 value = again;
+            eo.auto_post_conversion = POST_CONVERSION_NONE;
+            if (d->timedOut)
+                return tooComplex;
         }
-        if (foreign || retyped) {
+        // A temperature changed by kelvins, in the scale it was typed in.
+        if (scales.size() == 1 && kelvinToo) {
+            MathStructure converted;
+            if (!d->controlled([&] { converted = CALCULATOR->convert(value, scales[0], eo); }))
+                return tooComplex;
+            if (isAmountOf(converted, scales[0]) && !d->takeMessages(message)) {
+                value = converted;
+                retyped = true;
+            }
+            d->takeMessages(message);
+        }
+        // An amount of a unit typed with one prefix only keeps it: 0.5 m
+        // stays 0.5 m (libqalculate would show 500 mm), 0.25 L stays
+        // 0.25 L. A unit chosen above already has the typed prefix.
+        if (retyped) {
+            autoPrefixes = false;
+        } else if (value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isUnit()
+                   && !value[1].unit()->isCurrency() && prefixes[value[1].unit()].size() == 1) {
+            Prefix *typedPrefix = *prefixes[value[1].unit()].begin();
+            Prefix *now = prefixOf(value[1]);
+            if (now)
+                value[0].number() *= now->value();
+            if (typedPrefix)
+                value[0].number() /= typedPrefix->value();
+            value[1].setPrefix(typedPrefix);
+            autoPrefixes = false;
+        }
+        if (foreign || retyped || mixed) {
             resultUnits.clear();
             collectUnits(value, resultUnits);
         }
     }
+
+    // A conversion can carry a value beyond printing too (1e999999 ly in pm).
+    if (beyondPrinting(value))
+        return tooComplex;
 
     QString why;
     if (!isPlain(value, why)) {
@@ -581,6 +1073,23 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             qInfo("qalc: %s: not plain: %s", qPrintable(english), qPrintable(d->print(value, ShownPrecision, true)));
         result.error = why;
         return result;
+    }
+    // A sum left over: amounts that cannot be added ("5 € + 1", "5 kg +
+    // 3 m"). No result is better than one that is not a number.
+    if (value.isAddition() && value.size() >= 2) {
+        // Named in the order they were typed (libqalculate sorts them).
+        std::vector<Unit *> order;
+        unitsInOrder(parsed, order);
+        auto rank = [&order](const MathStructure &term) {
+            std::vector<Unit *> units;
+            unitsInOrder(term, units);
+            const auto found = units.empty() ? order.end() : std::find(order.begin(), order.end(), units.front());
+            return found == order.end() ? -1 : int(found - order.begin());
+        };
+        const int first = rank(value[0]), second = rank(value[1]);
+        const bool swap = first >= 0 && second >= 0 && second < first;
+        result.error = QStringLiteral("Cannot add %1 and %2").arg(d->show(value[swap ? 1 : 0]), d->show(value[swap ? 0 : 1]));
+        return d->timedOut ? tooComplex : result;
     }
 
     // Money squared (5 € × 3 $, 5 € ^ 2) or a product of two currencies
@@ -591,6 +1100,40 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     if (currenciesInResult > 1 || currencyPowered(value)) {
         result.error = QStringLiteral("not understood");
         return result;
+    }
+
+    // What is 0 calculated with 40 digits comes out as noise around 1e−70
+    // (sin 180°, √2 × √2 − 2). A tiny result is calculated again with
+    // twice the digits: noise shrinks with them by tens of orders of
+    // magnitude, an honest value (2e−80, sin 1e−60) stays as it is.
+    if (Number *number = value.isNumber() ? &value.number() : nullptr;
+        number && !number->isZero() && number->isReal()) {
+        // libqalculate may hold such a value as a narrow interval around 0
+        // (√2 × √2 − 2): its middle is the size shown, its far end the
+        // most the finer one can be.
+        Number size = *number;
+        size.intervalToMidValue();
+        size.abs();
+        if (size.isLessThan(Number(1, 1, -20))) {
+            CALCULATOR->setPrecision(2 * EvalPrecision);
+            MathStructure finer;
+            const bool calculated = d->calculate(finer, expression, eo) && !d->takeMessages(message);
+            CALCULATOR->setPrecision(EvalPrecision);
+            d->takeMessages(message);
+            if (d->timedOut)
+                return tooComplex;
+            if (calculated && zeroPowersToOne(finer) && !d->controlled([&] { finer.eval(eo); }))
+                return tooComplex;
+            if (calculated && finer.isNumber() && finer.number().isReal()) {
+                Number finerSize = finer.number();
+                finerSize.abs();
+                finerSize = finerSize.upperEndPoint();
+                Number limit = size;
+                limit *= Number(1, 1, -20);
+                if (finerSize.isZero() || finerSize.isLessThan(limit))
+                    value.set(0, 1, 0);
+            }
+        }
     }
 
     // Where the rates of the currencies involved come from. A rate is only
@@ -631,32 +1174,28 @@ Qalc::Result Qalc::evaluate(const QString &english) {
 
     result.ok = true;
     result.hasUnit = !resultUnits.empty();
-    result.text = groupDigits(d->print(value, ShownPrecision, true));
-    // An amount of one currency: rounded like the converter rounds it, so
-    // both show the same ("1,047,533.09 AOA"); libqalculate's own rounding
-    // of currencies varies from 0 to 4 decimals.
-    const MathStructure *amount = nullptr;
-    const MathStructure *money = nullptr;
-    if (value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isUnit()
-        && value[1].unit()->isCurrency()) {
-        amount = &value[0];
-        money = &value[1];
-    }
-    if (amount && money) {
-        bool parsed = false;
-        const Real number = Real::parse(d->print(*amount, EvalPrecision, false, false, false), &parsed);
-        const QString shown = parsed ? Converter::formatAmount(number, fromStd(money->unit()->referenceName())) : QString();
-        // An amount too small for cents keeps all its digits (0.00002 €).
-        if (!shown.isEmpty())
-            result.text = shown + QLatin1Char(' ') + fromStd(money->unit()->print(false, true, true));
-    }
+    result.text = d->show(value, autoPrefixes);
     if (!result.hasUnit && value.isNumber())
         result.number = d->print(value, NumberPrecision, false);
     QString readAs = d->print(parsed, ShownPrecision, true, true, false);
     if (!targetUnits.empty())
         readAs += QStringLiteral(" → ") + d->print(target, ShownPrecision, true, true, false);
-    result.readAs = readAs;
+    // libqalculate writes long names that have an underscore as one word
+    // ("NauticalMile", "FluidOunce"); calc writes them as words.
+    static const QRegularExpression joined(QStringLiteral("\\b[A-Z][a-z]+(?:[A-Z][a-z]+)+\\b"));
+    for (QRegularExpressionMatchIterator it = joined.globalMatch(readAs); it.hasNext();) {
+        const QString word = it.next().captured(0);
+        QString spaced;
+        for (const QChar c : word)
+            spaced += (c.isUpper() && !spaced.isEmpty() ? QStringLiteral(" ") : QString()) + c.toLower();
+        readAs.replace(word, spaced);
+    }
+    result.readAs = Private::displayNames(readAs);
+    // Printing ran out of time: no half-printed result.
+    if (d->timedOut)
+        return tooComplex;
     d->last = value;
+    d->lastTyped = targetUnits.empty() ? parsed : target;
     d->lastOk = true;
     return result;
 }

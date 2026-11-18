@@ -12,6 +12,7 @@
 
 #include <algorithm>
 
+#include "calcengine.h"
 #include "converter.h"
 #include "notepad.h"
 #include "qalc.h"
@@ -238,6 +239,48 @@ private slots:
         QVERIFY(!pad.lines().at(4).toMap().value("rates").toString().isEmpty());
     }
 
+    // NPEN-11: lines kept from before a change give exactly what a fresh
+    // notepad calculates, also with money, and new rates reach every line.
+    void keptMoneyLinesEqualFreshOnes() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        QStringList lines = {"Miete = 850 €", "Strom = 60 €", "Miete + Strom", "Miete × 12 in $", "Urlaub = 200 $",
+                             "Urlaub + Miete", "100 € in CHF", "5 CHF + 3", "Total = Miete + Urlaub", "Total in £"};
+        Notepad pad(dir.filePath("settings.json"));
+        auto check = [&](const QString &step) {
+            pad.edit(lines.join('\n'), 0);
+            Notepad fresh(dir.filePath("settings.json"));
+            fresh.restoreState(pad.saveState());
+            QCOMPARE(fresh.lines().size(), pad.lines().size());
+            for (int i = 0; i < pad.lines().size(); ++i)
+                QVERIFY2(pad.lines().at(i) == fresh.lines().at(i),
+                         qPrintable(QString("%1, line %2: %3 vs %4")
+                                        .arg(step)
+                                        .arg(i)
+                                        .arg(pad.lines().at(i).toMap().value("result").toString(),
+                                             fresh.lines().at(i).toMap().value("result").toString())));
+        };
+        check("start");
+        lines[0] = "Miete = 900 €";
+        check("rent changed");
+        lines[4] = "Urlaub = 300 $";
+        check("holiday changed");
+        lines.insert(0, "Urlaub = 1 €");
+        check("line inserted at the top");
+        // Other rates (the table loads them anew): a line calculated again
+        // uses them, also when its text and names did not change.
+        const QString before = pad.lines().at(4).toMap().value("result").toString();
+        QJsonObject other = ecbRates();
+        other.insert("USD", 2.0);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-13", QDateTime::currentDateTimeUtc(), other));
+        t.reset();
+        t.reset(new RateTable(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                              QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString()));
+        lines[0] = "Urlaub = 2 €"; // a line the dollar lines below do not use
+        check("new rates");
+        QVERIFY2(pad.lines().at(4).toMap().value("result").toString() != before, qPrintable(before));
+    }
+
     // "Pfund" asks, and pound sterling is one of the answers now.
     void pfundOffersSterling() {
         QTemporaryDir dir;
@@ -253,6 +296,39 @@ private slots:
         map = pad.lines().constFirst().toMap();
         QCOMPARE(map.value("state").toString(), QString("ok"));
         QVERIFY(near(valueOf(map.value("result").toString()), 20));
+        // NPDE-11: answered always, the line says it is pound sterling.
+        pad.setText("10 Pfund in Euro\n2 Pfund");
+        pad.answer(1, "pfund", "GBP", true);
+        map = pad.lines().at(1).toMap();
+        QCOMPARE(map.value("result").toString(), QString("2 £"));
+        QCOMPARE(map.value("remembered").toList().constFirst().toMap().value("label").toString(),
+                 QString("Pfund is pound sterling (GBP)"));
+    }
+
+    // NPEN-2, NPEN-10 with money: a negative amount from the history reads
+    // back as itself, and a key that would leave a conversion calc cannot
+    // read does nothing.
+    void moneyReadsBackAndKeysStayReadable() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        CalcEngine calc;
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setCalculator(&calc);
+        QSignalSpy inserted(&pad, &Notepad::insertRequested);
+        pad.setText("1000 € - 2234,5 €");
+        const QVariantMap source = pad.lines().constFirst().toMap();
+        QCOMPARE(source.value("result").toString(), QString("−1,234.50 €"));
+        calc.addNotepadEntry("1000 € - 2234,5 €", source.value("result").toString(), source.value("number").toString());
+        QVERIFY(pad.insertHistory(0));
+        const QString text = inserted.constFirst().constFirst().toString();
+        pad.setText(text + "\n10 € + " + text);
+        QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("−1,234.50 €"));
+        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("−1,224.50 €"));
+        // ± works on a currency conversion; x² of money has no reading.
+        pad.setText("100 € in USD");
+        QVariantMap r = pad.applyKey("negate", 12);
+        QCOMPARE(r.value("text").toString(), QString("−(100 €)"));
+        QVERIFY(pad.applyKey("square", 12).isEmpty());
     }
 
     // G65: currency nonsense is never a number.
@@ -629,6 +705,32 @@ private slots:
         QVERIFY(near(valueOf(pad.lines().at(1).toMap().value("result").toString()), 150));
     }
 
+    // NPU-5: "SEK" in upper case is the Swedish krona, "sek" and "Sek."
+    // stay seconds. NPDE-2: amounts of two currencies are not added.
+    void sekInUpperCaseIsKrona() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("rates.json"),
+                  ecbJson("2026-11-11", QDateTime::currentDateTimeUtc(), QJsonObject{{"USD", 1.25}, {"SEK", 10}}));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), QJsonObject{{"afn", 80}}));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("x.json")),
+                        QUrl::fromLocalFile(dir.filePath("y.json")), QString());
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setText("100 SEK in EUR\n100 EUR in SEK\n100 SEK\n30 sek in min\n30 Sek. in min\n5 € 3 $\n5 € 50 Cent");
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        QCOMPARE(at(0).value("state").toString(), QString("ok"));
+        QVERIFY2(near(valueOf(at(0).value("result").toString()), 10), qPrintable(at(0).value("result").toString()));
+        QVERIFY2(at(0).value("result").toString().contains("€"), qPrintable(at(0).value("result").toString()));
+        QVERIFY2(near(valueOf(at(1).value("result").toString()), 1000), qPrintable(at(1).value("result").toString()));
+        QVERIFY2(at(1).value("result").toString().contains("SEK"), qPrintable(at(1).value("result").toString()));
+        QCOMPARE(at(2).value("result").toString(), QString("100 SEK"));
+        QCOMPARE(at(3).value("result").toString(), QString("0.5 min"));
+        QCOMPARE(at(4).value("result").toString(), QString("0.5 min"));
+        QCOMPARE(at(5).value("state").toString(), QString("error"));
+        QVERIFY(at(5).value("result").toString().isEmpty());
+        QCOMPARE(at(6).value("result").toString(), QString("5.50 €"));
+    }
+
     // The error names the currency without a rate, not "in".
     void missingRateNamesTheCurrency() {
         QTemporaryDir dir;
@@ -650,7 +752,7 @@ private slots:
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("shown");
         QTest::newRow("0.125 €") << "0.125 €" << "0.13 €";
-        QTest::newRow("-0.125 €") << "-0.125 €" << "-0.13 €";
+        QTest::newRow("-0.125 €") << "-0.125 €" << "−0.13 €";
         QTest::newRow("0.135 €") << "0,135 € × 1" << "0.14 €";
         QTest::newRow("2.5 ¥") << "2.5 ¥" << "3 ¥";
     }
