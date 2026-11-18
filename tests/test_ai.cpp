@@ -1400,7 +1400,11 @@ private slots:
             s.pad.setText(text);
             s.pad.setCursorLine(int(words.size()));
             QTRY_COMPARE(s.server.requests, int(words.size()));
-            QTRY_COMPARE(s.line(int(words.size()) - 1)["state"].toString(), QString("ok"));
+            // Every line, not only the last: the first line is asked last
+            // (the cursor stood in it when the text came), so its answer is
+            // the one still on its way when the others are done.
+            for (int i = 0; i < int(words.size()); ++i)
+                QTRY_COMPARE(s.line(i)["state"].toString(), QString("ok"));
         }
         QFile file(m_dir.filePath("ai-cache.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));

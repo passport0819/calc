@@ -502,7 +502,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
         // The answer's names: only those sent, each one sent; a typed minus
         // kept (Ai::namesKept, Ai::signsKept).
         QStringList known;
-        for (const Env &e : env)
+        for (const Env &e : env.env)
             known << e.name;
         if (!aiLine.isEmpty()
             && (!Ai::namesKept(cached.expression, names, known) || !Ai::signsKept(masked.text, cached.expression, names)))
