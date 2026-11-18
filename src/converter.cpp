@@ -1,4 +1,5 @@
 #include "converter.h"
+#include "numbertext.h"
 
 #include "qalc.h"
 #include "ratetable.h"
@@ -898,28 +899,49 @@ QString Converter::copyText() const {
 }
 
 bool Converter::paste(const QString &text) {
-    QString t = text.trimmed();
-    t.remove(' ');
-    t.remove(QChar(0x202F));
-    t.remove(QChar(0x00A0));
-    // "1,234.5" uses ',' for grouping; a lone ',' is a decimal comma.
-    if (t.contains(',') && t.contains('.'))
-        t.remove(',');
-    t.replace(',', '.');
-    static const QRegularExpression number(QStringLiteral("^(-?)(\\d*)(\\.?)(\\d*)$"));
+    // The text is read with the rule Scientific and the notepad share
+    // (NumberText::plain), so "1.234,56" and "1,234.56" are both 1234.56 and
+    // a pattern that rule cannot place is refused rather than guessed.
+    const QString t = NumberText::plain(text);
+    static const QRegularExpression number(QStringLiteral("^(-?)(\\d*)(\\.?)(\\d*)(?:e([-+]?\\d+))?$"));
     const QRegularExpressionMatch m = number.match(t);
-    if (!m.hasMatch() || (m.captured(2).isEmpty() && m.captured(4).isEmpty()))
+    if (t.isEmpty() || !m.hasMatch())
         return false;
     if (!m.captured(1).isEmpty() && !negateEnabled())
         return false;
     QString integer = m.captured(2);
+    QString point = m.captured(3);
+    QString fraction = m.captured(4);
+    if (m.capturedLength(5) > 0) {
+        // The input field has no exponent; an exponent is written out by
+        // moving the point, which is exact, and the digit limit below then
+        // decides (1.5e3 is 1500, 1e20 is refused). A shift far beyond any
+        // limit is refused before it builds a long string.
+        bool ok = false;
+        const int exponent = m.captured(5).toInt(&ok);
+        if (!ok || std::abs(exponent) > MaxDigits * 2)
+            return false;
+        QString digits = integer + fraction;
+        int pointAt = integer.size() + exponent;
+        if (pointAt > digits.size())
+            digits += QString(pointAt - digits.size(), '0');
+        if (pointAt < 0) {
+            digits.prepend(QString(-pointAt, '0'));
+            pointAt = 0;
+        }
+        integer = digits.left(pointAt);
+        fraction = digits.mid(pointAt);
+        while (fraction.endsWith('0'))
+            fraction.chop(1);
+        point = fraction.isEmpty() ? QString() : QStringLiteral(".");
+    }
     while (integer.size() > 1 && integer.startsWith('0'))
         integer.remove(0, 1);
     if (integer.isEmpty())
         integer = QStringLiteral("0");
-    if (integer.size() + m.captured(4).size() > MaxDigits)
+    if (integer.size() + fraction.size() > MaxDigits)
         return false;
-    m_input = m.captured(1) + integer + m.captured(3) + m.captured(4);
+    m_input = m.captured(1) + integer + point + fraction;
     m_switched = false;
     recalculate();
     return true;
@@ -1037,7 +1059,12 @@ QVariantList Converter::computeSuggestions() const {
                                                     : std::log10(converted.abs().toDouble());
         const Real absolute = converted.abs();
         const int decimals = absolute < Real(100) ? 2 : (absolute < Real(1000) ? 1 : 0);
-        const QString rounded = formatFixed(converted, decimals);
+        // From 1e15 on, whole numbers would run past the 16 significant
+        // digits the result field keeps (1 J showed 22 digits of eV); such
+        // values are written the way the result field writes them.
+        static const Real huge = Real::parse(QStringLiteral("1e15"));
+        const QString rounded = absolute.roundedToSignificant(16) >= huge ? formatResult(converted)
+                                                                          : formatFixed(converted, decimals);
         if (rounded == QLatin1String("0") && (!def.supportsNegative || def.units.at(i).whimsical))
             continue;
         const UnitDef &unit = def.units.at(i);

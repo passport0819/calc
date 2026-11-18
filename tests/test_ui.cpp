@@ -972,6 +972,98 @@ private slots:
         m_datecalc->setDifferenceMode(true);
     }
 
+    void dateCalculationYearSteps() {
+        // The picker reaches another year without stepping month by month:
+        // « and » step a year, the title opens a page of 20 years, and every
+        // step stops at the allowed range 1601..9999.
+        press(Qt::Key_4, Qt::AltModifier);
+        QCOMPARE(mode(), QString("date"));
+        m_datecalc->setDifferenceMode(true);
+        m_datecalc->setFromDate(QDate(2026, 11, 18));
+        m_datecalc->setToDate(QDate(2026, 11, 18));
+        settle();
+        auto title = [this] {
+            QQuickItem *item = find("calendar_title");
+            return item ? item->property("text").toString() : QStringLiteral("<no title>");
+        };
+
+        // A year back and two forward, the month stays.
+        clickKey("from");
+        QCOMPARE(title(), QString("November 2026"));
+        click(find("calendar_previous_year"));
+        QCOMPARE(title(), QString("November 2025"));
+        click(find("calendar_next_year"));
+        click(find("calendar_next_year"));
+        QCOMPARE(title(), QString("November 2027"));
+        // Month steps still work beside them.
+        click(find("calendar_previous"));
+        QCOMPARE(title(), QString("October 2027"));
+
+        // The title opens the year page; the year of the month shown is marked.
+        click(find("calendar_title"));
+        QCOMPARE(title(), QString("2020 – 2039"));
+        QVERIFY(!find("day_2027_10_1"));
+        QVERIFY(find("year_2027")->property("active").toBool());
+        click(find("calendar_previous"));
+        QCOMPARE(title(), QString("2000 – 2019"));
+        // A hundred years at a time, stopping at the first page.
+        for (int i = 0; i < 5; ++i)
+            click(find("calendar_previous_year"));
+        QCOMPARE(title(), QString("1600 – 1619"));
+        QVERIFY(!find("calendar_previous_year")->isEnabled());
+        QVERIFY(!find("calendar_previous")->isEnabled());
+        QVERIFY(!find("year_1600")->isEnabled());
+        QVERIFY(find("year_1601")->isEnabled());
+        click(find("year_1601"));
+        QCOMPARE(title(), QString("October 1601"));
+        click(find("day_1601_10_3"));
+        QCOMPARE(m_datecalc->fromDate(), QDate(1601, 10, 3));
+        QTRY_VERIFY(!find("day_1601_10_3"));
+
+        // A year back from the first year stops at its first month.
+        m_datecalc->setFromDate(QDate(1601, 6, 1));
+        settle();
+        clickKey("from");
+        QCOMPARE(title(), QString("June 1601"));
+        click(find("calendar_previous_year"));
+        QCOMPARE(title(), QString("January 1601"));
+        QVERIFY(!find("calendar_previous_year")->isEnabled());
+        QVERIFY(!find("calendar_previous")->isEnabled());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("calendar_title"));
+
+        // The same at the other end, and the page of years ends at 9999.
+        m_datecalc->setToDate(QDate(9999, 6, 15));
+        settle();
+        clickKey("to");
+        QCOMPARE(title(), QString("June 9999"));
+        click(find("calendar_next_year"));
+        QCOMPARE(title(), QString("December 9999"));
+        QVERIFY(!find("calendar_next_year")->isEnabled());
+        QVERIFY(!find("calendar_next")->isEnabled());
+        click(find("calendar_title"));
+        QCOMPARE(title(), QString("9980 – 9999"));
+        QVERIFY(!find("calendar_next")->isEnabled());
+        QVERIFY(find("year_9999")->isEnabled());
+        click(find("year_9990"));
+        QCOMPARE(title(), QString("December 9990"));
+        click(find("day_9990_12_24"));
+        QCOMPARE(m_datecalc->toDate(), QDate(9990, 12, 24));
+
+        // Opened again, the picker starts in the day view.
+        clickKey("to");
+        click(find("calendar_title"));
+        QCOMPARE(title(), QString("9980 – 9999"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("calendar_title"));
+        clickKey("to");
+        QCOMPARE(title(), QString("December 9990"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("calendar_title"));
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+    }
+
     void helpAndClipboard() {
         press(Qt::Key_F1);
         QTRY_VERIFY(find("helpContent"));

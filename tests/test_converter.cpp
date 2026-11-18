@@ -520,6 +520,31 @@ private slots:
         QVERIFY(c->suggestions().isEmpty());
     }
 
+    void suggestionsKeepSixteenDigits() {
+        // A suggestion follows the result field's digit rule: from 1e15 on
+        // it is written in e-notation with at most 16 significant digits,
+        // never as a 19-digit whole number.
+        QTemporaryDir dir;
+        QScopedPointer<Converter> c(freshConverter(dir));
+        select(*c, Converter::Energy, "J", "kcal");
+        keys(*c, "1");
+        QCOMPARE(c->suggestions(), QVariantList({"0.74 ft•lb", "0.24 cal", "6.241509074460763e+18 eV"}));
+        select(*c, Converter::Time, "d", "hr");
+        keys(*c, "CE 9 9 9 9 9 9 9 9 9 9 9 9 9 9 9");
+        for (const QVariant &s : c->suggestions()) {
+            QString number = s.toString().section(' ', 0, 0);
+            QVERIFY2(number.remove(',').remove('.').section('e', 0, 0).size() <= 16, qPrintable(s.toString()));
+        }
+        // Controls: below 1e15 a suggestion stays a grouped whole number.
+        select(*c, Converter::Time, "d", "hr");
+        keys(*c, "CE 4 0 0");
+        QCOMPARE(c->suggestions(), QVariantList({"1.1 yr", "57.14 wk", "576,000 min"}));
+        select(*c, Converter::Time, "d", "hr");
+        keys(*c, "CE 9 9 9 9 9 9 9 9 9 9 9 9 9 9");
+        QCOMPARE(c->suggestions(),
+                 QVariantList({"273,785,078,713 yr", "14,285,714,285,714 wk", "1.439999999999986e+17 min"}));
+    }
+
     void keyboard() {
         QTemporaryDir dir;
         QScopedPointer<Converter> c(freshConverter(dir));
@@ -585,7 +610,7 @@ private slots:
         QVERIFY(!c->paste("abc"));
         QVERIFY(!c->paste(""));
         QVERIFY(!c->paste("."));
-        QVERIFY(!c->paste("1e5"));
+        QVERIFY(!c->paste("1e15")); // 16 digits once written out
         QVERIFY(!c->paste("1234567890123456"));
         QVERIFY(!c->paste("-5")); // no negatives in Length
         QCOMPARE(c->fromValue(), QString("7"));
@@ -594,6 +619,59 @@ private slots:
         c->setCategory(Converter::Temperature);
         QVERIFY(c->paste("-5"));
         QCOMPARE(c->fromValue(), QString("-5"));
+    }
+
+    void pasteReadsBothNumberFormats() {
+        // The paste reads the text with the shared rule of NumberText::plain()
+        // (the one Scientific and the notepad follow): with '.' and ',' both
+        // present, the last one is the decimal sign; a sign repeated several
+        // times groups; a lone comma is a decimal comma.
+        QTemporaryDir dir;
+        QScopedPointer<Converter> c(freshConverter(dir));
+        select(*c, Converter::Length, "in", "cm");
+        const QList<QPair<QString, QString>> accepted = {
+            {"1.234,56", "1,234.56"},
+            {"1,234.56", "1,234.56"},
+            {"2.500,00", "2,500.00"},
+            {"1.234,5", "1,234.5"},
+            {"1,234,567", "1,234,567"},
+            {"1.000.000", "1,000,000"},
+            {"2,5", "2.5"},
+            {"1,234", "1.234"}, // the owner's choice: a lone comma is decimal
+            {"1 234,5", "1,234.5"},
+            {"1.5e3", "1,500"},
+            {"25e-2", "0.25"},
+            {"1E+2", "100"},
+        };
+        for (const auto &[text, shown] : accepted) {
+            QVERIFY2(c->paste(text), qPrintable(text));
+            QCOMPARE(c->fromValue(), shown);
+        }
+        QCOMPARE(c->toValue(), QString("254")); // 100 in
+
+        // What plain() refuses, and what does not fit the converter, stays out
+        // and leaves the last value alone.
+        for (const QString &text : {QStringLiteral("1,23,4"), QStringLiteral("1.2.3"), QStringLiteral("1.234,5,6"),
+                                    QStringLiteral("1,234.5.6"), QStringLiteral("12 abc"), QStringLiteral("1e20"),
+                                    QStringLiteral("1.234567890123456e3"), QStringLiteral("1e-15"),
+                                    QStringLiteral("-1.234,5")}) {
+            QVERIFY2(!c->paste(text), qPrintable(text));
+            QCOMPARE(c->fromValue(), QString("100"));
+        }
+
+        // Currency keeps its own rounding to the minor unit.
+        select(*c, Converter::Currency, "EUR", "USD");
+        QVERIFY(c->paste("2.500,00"));
+        QCOMPARE(c->fromValue(), QString("2,500.00"));
+        QVERIFY(c->paste("1.234,56"));
+        QCOMPARE(c->fromValue(), QString("1,234.56"));
+
+        // Negatives where they are allowed, in either format.
+        c->setCategory(Converter::Temperature);
+        QVERIFY(c->paste("-1.234,5"));
+        QCOMPARE(c->fromValue(), QString("-1,234.5"));
+        QVERIFY(c->paste("−2,5"));
+        QCOMPARE(c->fromValue(), QString("-2.5"));
     }
 
     void currencyCrossRates() {
