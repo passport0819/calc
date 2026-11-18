@@ -133,6 +133,12 @@ Item {
             engine: calc
             second: page.second
             badges: ({"(": calc.openParens > 0 ? page.subscript(calc.openParens) : ""})
+            // As on Windows and the Programmer page: the clear key is CE while
+            // there is an entry to clear, so 5 + 37 CE 4 = keeps the 5 +.
+            overrides: ({
+                "C": calc.inputEmpty ? {c: "C", t: "C", n: qsTr("Clear")}
+                                     : {c: "CE", t: "CE", n: qsTr("Clear entry")}
+            })
             onActivated: (command) => {
                 if (command === "second")
                     page.second = !page.second

@@ -1,4 +1,5 @@
 #include "calcengine.h"
+#include "numbertext.h"
 
 #include <QHash>
 #include <QJsonArray>
@@ -224,6 +225,12 @@ void CalcEngine::Input::clear() {
     baseNegative = exponentNegative = false;
     hasDecimal = hasExponent = false;
     decimalIndex = 0;
+}
+
+// Windows's CalcInput::IsEmpty: nothing typed, not even a point or an
+// exponent mark.
+bool CalcEngine::Input::isEmpty() const {
+    return base.isEmpty() && exponent.isEmpty() && !hasDecimal && !hasExponent;
 }
 
 bool CalcEngine::Input::tryToggleSign() {
@@ -486,6 +493,10 @@ void CalcEngine::publish() {
         m_published.maxDigits = m_precision;
         emit maxDigitsChanged();
     }
+    if (m_published.inputEmpty != inputEmpty()) {
+        m_published.inputEmpty = inputEmpty();
+        emit inputEmptyChanged();
+    }
     if (m_published.stateRevision != m_stateRevision) {
         m_published.stateRevision = m_stateRevision;
         emit stateChanged();
@@ -741,6 +752,11 @@ void CalcEngine::deleteHistory(int index) {
     publish();
 }
 
+// Windows's CCalcEngine::IsInputEmpty, as ProgrammerEngine has it.
+bool CalcEngine::inputEmpty() const {
+    return m_input.isEmpty() && (m_numberString.isEmpty() || m_numberString == QLatin1String("0"));
+}
+
 QString CalcEngine::copyText() const {
     if (m_bError)
         return m_primaryText;
@@ -750,11 +766,16 @@ QString CalcEngine::copyText() const {
 }
 
 bool CalcEngine::paste(const QString &text) {
-    // The Windows paste rules (CopyPasteManager): optional sign, decimal
-    // number, optional e-notation, surrounding white space; group separators
-    // are removed first.
-    QString cleaned = text.trimmed();
-    cleaned.remove(',');
+    // The text is read by calc's one rule for pasted numbers
+    // (NumberText::plain in numbertext.h): grouping, currency signs and a
+    // German decimal comma are understood, so "1,5" is 1.5 as typing it
+    // is, "1.234,56" is 1234.56 and "$1,234.50" is 1234.50, and
+    // a text it cannot read for sure is refused. What it returns ("-1234.5e3")
+    // then follows the Windows paste rules (CopyPasteManager): optional
+    // sign, decimal number, optional e-notation, and the length limit below.
+    const QString cleaned = NumberText::plain(text);
+    if (cleaned.isEmpty())
+        return false;
     static const QRegularExpression pattern(
         QStringLiteral("^([-+]?)([0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE]([-+]?)([0-9]+))?$"));
     const QRegularExpressionMatch match = pattern.match(cleaned);
@@ -1656,11 +1677,16 @@ Real CalcEngine::binaryMath(int op, const Real &lhs, const Real &rhs) const {
         break;
     case IDC_MOD:
         // Windows's Mod outside Programmer mode takes the sign of the divisor
-        // (modrat), and x Mod 0 is x.
+        // (modrat), and x Mod 0 is x. Windows divides the exact decimals,
+        // so 1 Mod 0.1 is 0; decimalRemainder does that for the numbers the
+        // display shows, and refuses a remainder it cannot know.
         if (b.isZero()) {
             result = a;
         } else {
-            result = a.fmod(b);
+            bool known = true;
+            result = a.decimalRemainder(b, &known);
+            if (!known)
+                throw Error::Domain;
             if (!result.isZero() && result.isNegative() != b.isNegative())
                 result += b;
         }
@@ -1716,6 +1742,21 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
             return radians;
         return radians * (full / Real(2)) / Real::pi();
     };
+    // In degrees and gradians the angle is first reduced to less than a
+    // turn, exactly, the way ratpak scales a rational: 10^99 degrees is 280
+    // degrees, while 10^99 converted to radians carries more rounding than a
+    // whole turn. An angle too large to know its fraction of a turn (one
+    // that is not a short decimal, beyond 10^30 turns) is refused rather
+    // than given digits that would be guesses.
+    auto reduce = [&](const Real &angle) {
+        if (m_angle == 1)
+            return angle;
+        bool known = true;
+        const Real reduced = angle.decimalRemainder(full, &known);
+        if (!known)
+            throw Error::Domain;
+        return reduced;
+    };
     // In degrees and gradians, whole quarter turns give exact values, so
     // sin 180° is 0 and tan 90° is an error rather than a huge number.
     auto quarterTurn = [&](const Real &angle, int *quarter) {
@@ -1743,29 +1784,32 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
         return value.snapped(radians.abs());
     };
     auto sinA = [&](const Real &angle) {
+        const Real turn = reduce(angle);
         int q = 0;
-        if (quarterTurn(angle, &q))
+        if (quarterTurn(turn, &q))
             return Real(q == 1 ? 1 : q == 3 ? -1 : 0);
-        const Real radians = toRadians(angle);
+        const Real radians = toRadians(turn);
         return ratpakSnap(radians.sin(), radians);
     };
     auto cosA = [&](const Real &angle) {
+        const Real turn = reduce(angle);
         int q = 0;
-        if (quarterTurn(angle, &q))
+        if (quarterTurn(turn, &q))
             return Real(q == 0 ? 1 : q == 2 ? -1 : 0);
-        const Real radians = toRadians(angle);
+        const Real radians = toRadians(turn);
         return ratpakSnap(radians.cos(), radians);
     };
     // Ratpak's _tanrat divides the snapped sine by the snapped cosine and
     // refuses a zero cosine.
     auto tanA = [&](const Real &angle) {
+        const Real turn = reduce(angle);
         int q = 0;
-        if (quarterTurn(angle, &q)) {
+        if (quarterTurn(turn, &q)) {
             if (q % 2 == 1)
                 throw Error::Domain;
             return Real();
         }
-        const Real radians = toRadians(angle);
+        const Real radians = toRadians(turn);
         const Real cosine = ratpakSnap(radians.cos(), radians);
         if (cosine.isZero())
             throw Error::Domain;
@@ -1906,11 +1950,16 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
     case IDC_FAC:
         // Ratpak's limits: beyond 3249 the result overflows, below −1000 it
         // takes too long; negative whole numbers have no factorial.
-        if (x > Real(3249) || x < Real(-1000))
-            throw Error::Overflow;
-        if (x.isNegative() && x.isInteger())
-            throw Error::Domain;
-        result = x.factorial();
+        // The operand is the number the display shows: −1 computed as
+        // −(sin 30° × 2) is −0.999…9 inside and must not slip past the pole.
+        {
+            const Real n = x.denoised();
+            if (n > Real(3249) || n < Real(-1000))
+                throw Error::Overflow;
+            if (n.isNegative() && n.isInteger())
+                throw Error::Domain;
+            result = n.factorial();
+        }
         break;
     case IDC_DEGREES:
     case IDC_DMS: {
@@ -1936,11 +1985,14 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
         result = degrees + minutes;
         break;
     }
+    // Cutting at whole numbers acts on the number the display shows, so the
+    // 11 that 3.3 ÷ 0.3 leaves (10.999…9 inside) floors to 11, as on Windows,
+    // whose rationals hold it exactly.
     case IDC_CEIL:
-        result = x.ceil();
+        result = x.denoised().ceil();
         break;
     case IDC_FLOOR:
-        result = x.floor();
+        result = x.denoised().floor();
         break;
     case IDC_ABS:
         result = x.abs();

@@ -91,6 +91,56 @@ private slots:
         QVERIFY(Real::pi().sin().snapped(Real::pi()).isZero());
     }
 
+    // A value stands for the short decimal its noise hides; 1 ÷ 3 and √2
+    // stand only for themselves.
+    void shortDecimals() {
+        const Real third = Real(1) / Real(3);
+        const Real eleven = Real::parse("3.3") / Real::parse("0.3");
+        QVERIFY(!eleven.isInteger()); // the noise this is about
+        QVERIFY(eleven.isShortDecimal());
+        QVERIFY(eleven.denoised() == Real(11));
+        QVERIFY((Real::parse("0.1") * Real(3)).denoised() == Real::parse("0.3"));
+        QVERIFY(Real::parse("2.9999999").isShortDecimal());
+        QVERIFY(Real::parse("2.9999999").denoised() == Real::parse("2.9999999"));
+        QVERIFY(Real::parse("-12345678901234567890123456789012e80").isShortDecimal());
+        QVERIFY(Real().isShortDecimal());
+        QVERIFY(!third.isShortDecimal());
+        QVERIFY(third.denoised() == third);
+        QVERIFY(!Real(2).sqrt().isShortDecimal());
+        QVERIFY(!Real::pi().isShortDecimal());
+        QVERIFY(!Real::nan().isShortDecimal());
+    }
+
+    void decimalRemainders() {
+        bool known = false;
+        auto rem = [&](const char *a, const char *b) {
+            return Real::parse(a).decimalRemainder(Real::parse(b), &known).toString(32);
+        };
+        QCOMPARE(rem("1", "0.1"), QString("0"));
+        QVERIFY(known);
+        QCOMPARE(rem("0.3", "0.1"), QString("0"));
+        QCOMPARE(rem("5.5", "1.1"), QString("0"));
+        QCOMPARE(rem("-5.5", "1.1"), QString("0"));
+        QCOMPARE(rem("1", "0.3"), QString("0.1"));
+        QCOMPARE(rem("-1", "0.3"), QString("-0.1")); // the sign of the dividend
+        QCOMPARE(rem("1", "-0.3"), QString("0.1"));
+        QCOMPARE(rem("0.3", "0.7"), QString("0.3"));
+        QCOMPARE(rem("1e-300", "7"), QString("1e-300"));
+        QCOMPARE(rem("1e99", "360"), QString("280"));
+        QCOMPARE(rem("1e5000", "360"), QString("280"));
+        QCOMPARE(rem("1e70", "0.3"), QString("0.1"));
+        QVERIFY(known);
+
+        const Real third = Real(1) / Real(3);
+        QCOMPARE((third * Real(2)).decimalRemainder(third, &known).toString(32), QString("0"));
+        QVERIFY(known);
+        QCOMPARE(Real(2).sqrt().decimalRemainder(Real(1), &known).toString(32),
+                 QString("0.4142135623730950488016887242097"));
+        QVERIFY(known);
+        (third * Real::parse("1e40")).decimalRemainder(Real(7), &known);
+        QVERIFY(!known);
+    }
+
     void functions() {
         QCOMPARE(Real(-8).root(Real(3)).format(16), QString("-2"));
         QCOMPARE(Real(20).factorial().format(32), QString("2432902008176640000"));

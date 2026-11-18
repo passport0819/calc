@@ -939,6 +939,198 @@ private slots:
         QCOMPARE(calc.display(), QString("15"));
     }
 
+    // floor, ceil, n! and Mod act on the number the display shows. A
+    // computed whole number (3.3 ÷ 0.3 = 11, tan 45° = 1) is a hair off
+    // inside the 256-bit value; Windows holds it as an exact rational, and
+    // calc must cut it as the whole number it shows. Honest non-integers
+    // right beside them stay what they are.
+    void computedWholeNumbersCountAsShown_data() {
+        QTest::addColumn<QString>("sequence");
+        QTest::addColumn<QString>("display");
+
+        QTest::newRow("floor 3.3/0.3") << "3.3 / 0.3 = floor" << "11";
+        QTest::newRow("ceil 3.3/0.3") << "3.3 / 0.3 = ceil" << "11";
+        QTest::newRow("floor sin30 x 2") << "30 sin * 2 = floor" << "1";
+        QTest::newRow("floor tan45") << "45 tan floor" << "1";
+        QTest::newRow("ceil tan45") << "45 tan ceil" << "1";
+        QTest::newRow("ceil cos60 x 2") << "60 cos * 2 = ceil" << "1";
+        QTest::newRow("ceil asin 0.5") << "0.5 asin ceil" << "30";
+        QTest::newRow("floor asin 0.5") << "0.5 asin floor" << "30";
+        QTest::newRow("ceil acos 0.5") << "0.5 acos ceil" << "60";
+        QTest::newRow("ceil csc30") << "30 csc ceil" << "2";
+        QTest::newRow("ceil cot45") << "45 cot ceil" << "1";
+        QTest::newRow("ceil acsc 2") << "2 acsc ceil" << "30";
+        QTest::newRow("ceil tan50 grad") << "GRAD 50 tan ceil" << "1";
+        QTest::newRow("floor tan pi/4 rad") << "RAD pi / 4 = tan floor" << "1";
+        QTest::newRow("floor 0.1x3x10") << "0.1 * 3 * 10 = floor" << "3";
+        QTest::newRow("ceil 0.1x3x10") << "0.1 * 3 * 10 = ceil" << "3";
+        QTest::newRow("floor -(3.3/0.3)") << "3.3 / 0.3 = negate floor" << "-11";
+        QTest::newRow("ceil -(3.3/0.3)") << "3.3 / 0.3 = negate ceil" << "-11";
+        QTest::newRow("floor 1/3x3") << "1 / 3 * 3 = floor" << "1";
+
+        QTest::newRow("fact -(sin30 x 2)") << "30 sin * 2 = negate fact" << "Invalid input";
+        QTest::newRow("fact -(3.3/0.3)") << "3.3 / 0.3 = negate fact" << "Invalid input";
+        QTest::newRow("fact -tan45") << "45 tan negate fact" << "Invalid input";
+        QTest::newRow("fact 3.3/0.3") << "3.3 / 0.3 = fact" << "39,916,800";
+        QTest::newRow("fact 0.1x3x10") << "0.1 * 3 * 10 = fact" << "6";
+
+        QTest::newRow("mod 1 by 0.1") << "1 mod 0.1 =" << "0";
+        QTest::newRow("mod 0.3 by 0.1") << "0.3 mod 0.1 =" << "0";
+        QTest::newRow("mod 5.5 by 1.1") << "5.5 mod 1.1 =" << "0";
+        QTest::newRow("mod tan45 by 1") << "45 tan mod 1 =" << "0";
+        QTest::newRow("mod -1 by 0.1") << "1 negate mod 0.1 =" << "0";
+        QTest::newRow("mod 1 by -0.1") << "1 mod 0.1 negate =" << "0";
+        QTest::newRow("mod 3.3/0.3 by 11") << "3.3 / 0.3 = mod 11 =" << "0";
+        QTest::newRow("mod 0.7 by 0.07") << "0.7 mod 0.07 =" << "0";
+        QTest::newRow("mod 10^70 by 0.1") << "1 EE 70 mod 0.1 =" << "0";
+
+        // Controls: honest values keep Windows's results.
+        QTest::newRow("typed 2.9999999 floor") << "2.9999999 floor" << "2";
+        QTest::newRow("typed 2.9999999 ceil") << "2.9999999 ceil" << "3";
+        QTest::newRow("typed 3.0000001 floor") << "3.0000001 floor" << "3";
+        QTest::newRow("typed 3.0000001 ceil") << "3.0000001 ceil" << "4";
+        QTest::newRow("31 digits floor") << "2.999999999999999999999999999999 floor" << "2";
+        QTest::newRow("31 digits ceil") << "2.000000000000000000000000000001 ceil" << "3";
+        QTest::newRow("1/3 floor") << "1 / 3 = floor" << "0";
+        QTest::newRow("1/3 ceil") << "1 / 3 = ceil" << "1";
+        QTest::newRow("sqrt 2 floor") << "2 sqrt floor" << "1";
+        QTest::newRow("sqrt 2 ceil") << "2 sqrt ceil" << "2";
+        QTest::newRow("asin 0.4 ceil") << "0.4 asin ceil" << "24";
+        QTest::newRow("typed -1 fact") << "1 negate fact" << "Invalid input";
+        QTest::newRow("typed half fact") << "0.5 fact" << "0.88622692545275801364908374167057";
+        QTest::newRow("typed -0.5 fact") << "0.5 negate fact" << "1.7724538509055160272981674833411";
+        QTest::newRow("mod 1 by 0.3") << "1 mod 0.3 =" << "0.1";
+        QTest::newRow("mod -1 by 0.3") << "1 negate mod 0.3 =" << "0.2";
+        QTest::newRow("mod 5.5 by 1.2") << "5.5 mod 1.2 =" << "0.7";
+        QTest::newRow("mod 0.3 by 0.7") << "0.3 mod 0.7 =" << "0.3";
+        QTest::newRow("mod tiny by 7") << "1 EE 90 negate mod 7 =" << "1.e-90";
+        QTest::newRow("mod 10^70 by 0.3") << "1 EE 70 mod 0.3 =" << "0.1";
+        QTest::newRow("mod 10^99 by 7") << "1 EE 99 mod 7 =" << "6";
+        QTest::newRow("mod sqrt 2 by 1") << "2 sqrt mod 1 =" << "0.4142135623730950488016887242097";
+        QTest::newRow("mod 1/3 by 1") << "1 / 3 = mod 1 =" << "0.33333333333333333333333333333333";
+        // A dividend that is not a clean decimal and 10^30 times the divisor
+        // has a remainder whose digits would be guesses.
+        QTest::newRow("mod unknowable") << "1 / 3 = * 1 EE 40 = mod 7 =" << "Invalid input";
+    }
+
+    void computedWholeNumbersCountAsShown() {
+        QFETCH(QString, sequence);
+        QFETCH(QString, display);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, sequence);
+        QCOMPARE(calc.display(), display);
+    }
+
+    // Degrees and gradians are reduced to less than a turn exactly before
+    // they become radians, as ratpak does with its rationals: 10^k degrees
+    // is 280 degrees for every k ≥ 3.
+    void largeAnglesReduceExactly_data() {
+        QTest::addColumn<QString>("sequence");
+        QTest::addColumn<QString>("display");
+
+        QTest::newRow("sin 1e50") << "1 EE 50 sin" << "-0.98480775301220805936674302458952";
+        QTest::newRow("cos 1e61") << "1 EE 61 cos" << "0.17364817766693034885171662676931";
+        QTest::newRow("tan 1e61") << "1 EE 61 tan" << "-5.671281819617709530994418439864";
+        QTest::newRow("sin 1e99") << "1 EE 99 sin" << "-0.98480775301220805936674302458952";
+        QTest::newRow("cos 1e99") << "1 EE 99 cos" << "0.17364817766693034885171662676931";
+        QTest::newRow("sin -1e99") << "1 EE 99 = negate sin" << "0.98480775301220805936674302458952";
+        // 12345678901234567890123456789012 × 10^68 mod 360 = 120.
+        QTest::newRow("sin 32 digits e99") << "1.2345678901234567890123456789012 EE 99 sin"
+                                           << "0.86602540378443864676372317075294";
+        QTest::newRow("csc 1e99") << "1 EE 99 csc" << "-1.0154266118857449852342176849918";
+        QTest::newRow("grad sin 1e99") << "GRAD 1 EE 99 sin" << "0";
+        QTest::newRow("grad cos 1e99") << "GRAD 1 EE 99 cos" << "1";
+        QTest::newRow("grad tan 1e99") << "GRAD 1 EE 99 tan" << "0";
+        // An angle that is not a clean decimal, from 10^30 turns on, cannot
+        // be placed in its turn: refused rather than guessed.
+        QTest::newRow("unknowable angle") << "1 / 3 = * 1 EE 50 = sin" << "Invalid input";
+        QTest::newRow("unknowable grad angle") << "GRAD 1 / 3 = * 1 EE 50 = cos" << "Invalid input";
+
+        // Controls.
+        QTest::newRow("sin 1e45") << "1 EE 45 sin" << "-0.98480775301220805936674302458952";
+        QTest::newRow("sin 30") << "30 sin" << "0.5";
+        QTest::newRow("sin -30") << "30 negate sin" << "-0.5";
+        QTest::newRow("sin 390") << "390 sin" << "0.5";
+        QTest::newRow("sin 1") << "1 sin" << "0.01745240643728351281941897851632";
+        QTest::newRow("sin 1e20/3") << "1 / 3 = * 1 EE 20 = sin" << "-0.54950897807080603526278037405013";
+        QTest::newRow("tan 90") << "90 tan" << "Invalid input";
+        QTest::newRow("sin 180") << "180 sin" << "0";
+    }
+
+    void largeAnglesReduceExactly() {
+        QFETCH(QString, sequence);
+        QFETCH(QString, display);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, sequence);
+        QCOMPARE(calc.display(), display);
+    }
+
+    // Pasting reads the text by calc's one rule for pasted numbers
+    // (NumberText::plain): a lone comma is the decimal comma, as typing ','
+    // is; grouping and currency signs are understood; what that rule cannot
+    // read for sure is refused. The length rule still applies.
+    void pasteReadsGermanAndGroupedNumbers_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("display"); // empty: refused
+
+        QTest::newRow("decimal comma") << "1,5" << "1.5";
+        QTest::newRow("German") << "1.234,56" << "1,234.56";
+        QTest::newRow("English") << "1,234.56" << "1,234.56";
+        QTest::newRow("English millions") << "1,234,567" << "1,234,567";
+        QTest::newRow("German millions") << "1.234.567" << "1,234,567";
+        QTest::newRow("spaces and euro") << QString::fromUtf8("1 234,5 €") << "1,234.5";
+        QTest::newRow("lone comma, three digits") << "1,234" << "1.234";
+        QTest::newRow("dollar") << "$1,234.50" << "1,234.50";
+        QTest::newRow("space groups") << "1 000" << "1,000";
+        QTest::newRow("euro in front") << QString::fromUtf8("€12") << "12";
+        QTest::newRow("negative German") << "-12,5" << "-12.5";
+        QTest::newRow("exponent with comma") << "1,5e3" << "1.5e+3";
+        QTest::newRow("plain") << "42" << "42";
+        QTest::newRow("bad groups") << "1,23,4" << "";
+        QTest::newRow("two points") << "1.2.3" << "";
+        QTest::newRow("number and word") << "12 kg" << "";
+        QTest::newRow("too long after reading") << "1.234.567.890.123.456.789" << "";
+    }
+
+    void pasteReadsGermanAndGroupedNumbers() {
+        QFETCH(QString, text);
+        QFETCH(QString, display);
+        CalcEngine calc;
+        keys(calc, "7");
+        QCOMPARE(calc.paste(text), !display.isEmpty());
+        QCOMPARE(calc.display(), display.isEmpty() ? QString("7") : display);
+    }
+
+    // Windows's IsInputEmpty: true unless an entry waits to be cleared, which
+    // turns Scientific's clear key into CE (as Programmer's).
+    void inputEmptyFollowsTheEntry() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        QSignalSpy spy(&calc, &CalcEngine::inputEmptyChanged);
+        QVERIFY(calc.inputEmpty());
+        keys(calc, "5");
+        QVERIFY(!calc.inputEmpty());
+        QCOMPARE(spy.count(), 1);
+        keys(calc, "+");
+        QVERIFY(!calc.inputEmpty()); // 5 still on the display
+        keys(calc, "37");
+        QVERIFY(!calc.inputEmpty());
+        keys(calc, "CE");
+        QVERIFY(calc.inputEmpty());
+        QCOMPARE(calc.expression(), QString("5 +"));
+        keys(calc, "4 =");
+        QCOMPARE(calc.display(), QString("9"));
+        QVERIFY(!calc.inputEmpty());
+        keys(calc, "C");
+        QVERIFY(calc.inputEmpty());
+        keys(calc, ".");
+        QVERIFY(!calc.inputEmpty()); // "0." is an entry
+        keys(calc, "C 0");
+        QVERIFY(calc.inputEmpty());
+    }
+
     void signalsOnlyOnChange() {
         CalcEngine calc;
         QSignalSpy display(&calc, &CalcEngine::displayChanged);

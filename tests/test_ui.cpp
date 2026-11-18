@@ -590,6 +590,9 @@ private slots:
         // The "(" key shows how many brackets are open.
         clickKey("(");
         QCOMPARE(find("key_(")->property("text").toString(), QString("(₁"));
+        // With 20 on the display the clear key is CE; once that is cleared
+        // it is C.
+        clickKey("CE");
         clickKey("C");
         // 2nd swaps x² for x³.
         clickKey("3");
@@ -600,6 +603,7 @@ private slots:
         clickKey("second");
         QVERIFY(find("key_square"));
         // A flyout function by click, then the keyboard.
+        clickKey("CE");
         clickKey("C");
         press(Qt::Key_3);
         press(Qt::Key_0);
@@ -611,6 +615,39 @@ private slots:
         press(Qt::Key_1, Qt::AltModifier);
         QCOMPARE(mode(), QString("standard"));
         QVERIFY(!m_calc->scientific());
+    }
+
+    // Scientific's clear key is CE while there is an entry to clear and C
+    // otherwise, as on Windows and on calc's Programmer page, so a mistyped
+    // second operand can be cleared by mouse without losing "5 +".
+    void scientificClearKeyTurnsIntoClearEntry() {
+        press(Qt::Key_2, Qt::AltModifier);
+        QCOMPARE(mode(), QString("scientific"));
+        m_calc->press("C");
+        settle();
+        QVERIFY(find("key_C"));
+        QVERIFY(!find("key_CE"));
+        QCOMPARE(find("key_C")->property("text").toString(), QString("C"));
+        clickKey("5");
+        QVERIFY(!find("key_C"));
+        QCOMPARE(find("key_CE")->property("text").toString(), QString("CE"));
+        clickKey("+");
+        clickKey("3");
+        clickKey("7");
+        clickKey("CE");
+        QCOMPARE(display(), QString("0"));
+        QVERIFY(find("key_C"));
+        clickKey("4");
+        clickKey("=");
+        QCOMPARE(display(), QString("9"));
+        // A result is an entry too; CE clears it, then the key is C again.
+        clickKey("CE");
+        QCOMPARE(display(), QString("0"));
+        clickKey("C");
+        QVERIFY(find("key_C"));
+        QCOMPARE(m_calc->expression(), QString());
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
     }
 
     // 2nd and hyp relabel the flyout's keys in place instead of rebuilding
