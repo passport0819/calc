@@ -2802,16 +2802,39 @@ private slots:
         QCOMPARE(text(), QString());
         QCOMPARE(mode(), QString("scientific"));
         QVERIFY(dialog->property("visible").toBool());
-        // AltGr+Q and AltGr+E.
-        QTest::sendKeyEvent(QTest::Click, m_window, Qt::Key_At, QStringLiteral("@"), Qt::NoModifier);
-        QTest::sendKeyEvent(QTest::Click, m_window, Qt::Key(0x20AC), QString(QChar(0x20AC)), Qt::GroupSwitchModifier);
-        settle();
-        QCOMPARE(text(), QString("@") + QChar(0x20AC));
+        // The same keys sent with their text, as a layout delivers them:
+        // without the group switch marker, Alt+digit and Alt+letter still
+        // type nothing.
+        const auto send = [&](Qt::Key key, const QString &chars, Qt::KeyboardModifiers modifiers) {
+            QTest::sendKeyEvent(QTest::Click, m_window, key, chars, modifiers);
+            settle();
+        };
+        send(Qt::Key_1, "1", Qt::AltModifier);
+        send(Qt::Key_Q, "q", Qt::AltModifier);
+        send(Qt::Key_E, "e", Qt::AltModifier | Qt::ShiftModifier);
+        QCOMPARE(text(), QString());
+        QCOMPARE(mode(), QString("scientific"));
+        // AltGr+Q and AltGr+E: as xkb delivers AltGr (no modifier), with
+        // the group switch marker alone, and with that marker together
+        // with Alt, and with Alt and Control, as some layouts and toolkits
+        // deliver it. Each one types its character.
+        const QString euro(QChar(0x20AC));
+        send(Qt::Key_At, "@", Qt::NoModifier);
+        send(Qt::Key(0x20AC), euro, Qt::GroupSwitchModifier);
+        QCOMPARE(text(), "@" + euro);
+        send(Qt::Key_At, "@", Qt::AltModifier | Qt::GroupSwitchModifier);
+        QCOMPARE(text(), "@" + euro + "@");
+        send(Qt::Key(0x20AC), euro, Qt::AltModifier | Qt::ControlModifier | Qt::GroupSwitchModifier);
+        QCOMPARE(text(), "@" + euro + "@" + euro);
+        // Neither the marked keys nor the dropped ones switched the mode.
+        QCOMPARE(mode(), QString("scientific"));
+        QVERIFY(dialog->property("visible").toBool());
         // Control: plain typing still goes in, and Enter saves just that.
+        const QString typed = text();
         type("k1");
-        QCOMPARE(text(), QString("@") + QChar(0x20AC) + "k1");
+        QCOMPARE(text(), typed + "k1");
         press(Qt::Key_Return);
-        QCOMPARE(stored, QStringList{QString("@") + QChar(0x20AC) + "k1"});
+        QCOMPARE(stored, QStringList{typed + "k1"});
         closeDialog.dismiss();
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));

@@ -2,7 +2,7 @@
 Type=Application
 Name=Calc
 GenericName=Calculator
-Comment=Calculator with standard, scientific, programmer, date and unit conversion modes
+Comment=Calculator with a notepad, scientific, programmer, date and unit conversion modes
 Keywords=calculator;calc;math;converter;currency;
 Exec=calc
 Icon=calc
