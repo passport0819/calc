@@ -37,6 +37,36 @@ bool isMinus(QChar c) {
     return c == QLatin1Char('-') || c == QChar(0x2212) || c == QChar(0x2013);
 }
 
+// True when the masked line has, ending at j, a unit or currency right
+// after an amount: "N1 €", "N1€", "N1 Euro", "N1 kg", "(N1 + N2) EUR". A
+// minus after it subtracts; "bis", "dann" or "Kontostand" are wording.
+bool unitAfterAmount(const QString &line, int j) {
+    int start = j;
+    if (QChar::category(line.at(j).unicode()) == QChar::Symbol_Currency) {
+        // one sign: "€", "$"
+    } else {
+        const auto unitChar = [](QChar c) {
+            return c.isLetter() || c == QChar(0x00B2) || c == QChar(0x00B3) || c == QChar(0x00B0);
+        };
+        if (!unitChar(line.at(j)))
+            return false;
+        while (start > 0 && unitChar(line.at(start - 1)))
+            --start;
+    }
+    int k = start - 1;
+    while (k >= 0 && line.at(k).isSpace())
+        --k;
+    if (k < 0 || !(line.at(k).isDigit() || line.at(k) == QLatin1Char(')') || line.at(k) == QLatin1Char('%')))
+        return false;
+    // As calc reads it after a number: a unit or currency (also one without
+    // a rate, or "Pfund" that asks which), not an operator or an unknown word.
+    const FreeText::Translation t = FreeText::translate(QStringLiteral("1 ") + line.mid(start, j - start + 1));
+    if (t.partial || (!t.unknownWord.isEmpty() && !t.currency))
+        return false;
+    const QString english = t.english.trimmed();
+    return english.startsWith(QLatin1String("1 ")) && !english.mid(2).trimmed().isEmpty();
+}
+
 // The terms of the expression's top-level sum: "N1 - N1 / (1 + N2%)" has
 // two, "(N1 + N2%) / 100" one. A conversion ("to USD") belongs to the last.
 // A sign ("N1 / 100 * -N2%") is part of its term, not the start of one.
@@ -71,19 +101,63 @@ bool percentTwice(const QString &expression) {
         return true;
     static const QRegularExpression percent(QStringLiteral("%|\\b(?:percent|pct|prozent)\\b"),
                                             QRegularExpression::CaseInsensitiveOption);
-    // "/ 100", "/ (100 + N1)", "* 0.01", "* .01".
+    // "/ 100", "/ (100 + N1)", "* 0.01", "* .01". A unit after the 100 makes
+    // it an amount, not a hundredth: "N2 EUR / 100 g" is a price per 100 g.
     static const QRegularExpression hundredth(
-        QStringLiteral("/\\s*\\(?\\s*100(?![\\d.])|\\*\\s*\\(?\\s*0?\\.01(?!\\d)"));
+        QStringLiteral("/\\s*\\(?\\s*100(?![\\d.])(?!\\s*\\p{L})|\\*\\s*\\(?\\s*0?\\.01(?!\\d)"),
+        QRegularExpression::UseUnicodePropertiesOption);
     const QStringList terms = topLevelTerms(expression);
     return std::any_of(terms.cbegin(), terms.cend(),
                        [](const QString &t) { return t.contains(percent) && t.contains(hundredth); });
 }
 
+// True when every word of a term is clearly not money and at least one is a
+// unit: "N1 km", "N1 kWh * N2", but not "N1 EUR", "N1 Euro", "N1 eur",
+// "N1 €", "N2 * N1%" (no unit: the money may be in the number) or
+// "Kapital * N1%" (a name may hold money). Placeholders, numbers, functions,
+// constants, percent and times say nothing either way.
+bool clearlyNoMoney(QString term) {
+    term.replace(placeholderPattern(), QStringLiteral(" "));
+    static const QRegularExpression currencySign(QStringLiteral("\\p{Sc}"), QRegularExpression::UseUnicodePropertiesOption);
+    if (term.contains(currencySign))
+        return false;
+    static const QSet<QString> neutral{"sqrt", "cbrt", "round", "abs", "ln", "log10", "sin", "cos", "tan", "pi", "e",
+                                       "percent", "pct", "prozent", "per", "year", "years", "yr", "month", "months",
+                                       "week", "weeks", "day", "days", "d", "h", "min", "s"};
+    // Words that FreeText reads as a mass but a sentence may mean as money.
+    static const QSet<QString> moneyToo{"pound", "pounds", "pfund", "pfd"};
+    // The units calc writes for a word that are no money ("Kilometer" is
+    // "km"); a currency, "cent" or an unknown word is not among them.
+    static const QSet<QString> units{"km", "m", "cm", "mm", "mi", "ft", "in", "yd", "g", "kg", "mg", "t", "oz",
+                                     "lb", "L", "mL", "gal", "ha", "W", "kW", "(kW*h)", "J", "kcal", "°C", "°F",
+                                     "K", "B", "kB", "MB", "GB", "TB", "bit", "knot", "deg"};
+    static const QRegularExpression word(QStringLiteral("[\\p{L}_°][\\p{L}\\p{N}_]*"),
+                                         QRegularExpression::UseUnicodePropertiesOption);
+    bool unit = false;
+    QRegularExpressionMatchIterator it = word.globalMatch(term);
+    while (it.hasNext()) {
+        const QString w = it.next().captured();
+        if (neutral.contains(w.toLower()))
+            continue;
+        if (moneyToo.contains(w.toLower()))
+            return false;
+        const FreeText::Translation t = FreeText::translate(QStringLiteral("1 ") + w);
+        const QString english = t.english.trimmed();
+        if (t.currency || !t.unknownWord.isEmpty() || !t.questions.isEmpty() || t.partial
+            || !english.startsWith(QLatin1String("1 ")) || !units.contains(english.mid(2).trimmed()))
+            return false;
+        unit = true;
+    }
+    return unit;
+}
+
 // Money divided by a year that nothing takes back: "N1 EUR * N2% / 1 year"
-// is money per year where the line asked for money. A time multiplied
-// later ("N1 EUR / 1 year * N2 month") or a conversion to a rate the line
-// asks for ("N1 EUR / 1 year to EUR/month") is right, and a length or
-// anything else without money is no concern of this check.
+// is money per year where the line asked for money. A time multiplied in
+// the same product ("N1 EUR / 1 year * N2 month", "N1 EUR * N2% * N3 month
+// / year") or a conversion to a rate the line asks for ("N1 EUR / 1 year
+// to EUR/month") is right. How the money is spelled does not matter: only
+// an amount that is clearly no money ("N1 km / 1 year") may be divided by
+// a year (clearlyNoMoney).
 bool moneyPerYear(const QString &expression) {
     static const QRegularExpression to(QStringLiteral("\\bto\\b"));
     QString calculated = expression, target;
@@ -92,21 +166,29 @@ bool moneyPerYear(const QString &expression) {
         calculated = expression.left(conversion.capturedStart());
         target = expression.mid(conversion.capturedEnd());
     }
-    static const QRegularExpression money(QStringLiteral("(?<!\\p{L})[A-Z]{3}(?!\\p{L})|[€$£¥₿]"),
-                                          QRegularExpression::UseUnicodePropertiesOption);
-    if (!calculated.contains(money))
+    static const QRegularExpression perTime(QStringLiteral("/\\s*(?:years?|yr|months?|weeks?|days?|d|h|min|s)\\b"));
+    if (target.contains(perTime))
         return false;
     static const QRegularExpression perYear(
         QStringLiteral("(?:/|\\bper\\b)\\s*\\(?\\s*(?:1\\s*)?(?:years?|yr)\\b"));
-    const QRegularExpressionMatch m = perYear.match(calculated);
-    if (!m.hasMatch())
-        return false;
-    static const QRegularExpression timeTimes(
-        QStringLiteral("\\*[^+\\-\\x{2212}]*\\b(?:years?|yr|months?|weeks?|days?|d|h|min|s)\\b"));
-    if (calculated.mid(m.capturedEnd()).contains(timeTimes))
-        return false;
-    static const QRegularExpression perTime(QStringLiteral("/\\s*(?:years?|yr|months?|weeks?|days?|d|h|min|s)\\b"));
-    return !target.contains(perTime);
+    // A time that multiplies, at the start of the product or after "*",
+    // maybe inside parentheses: "* N3 month", "* (N3 month / 1 year)",
+    // "N3 d * ...". After "/" it divides and takes nothing back.
+    static const QRegularExpression timeTimes(QStringLiteral(
+        "(?:^|\\*)\\s*\\(*\\s*(?:N\\d+|\\d+(?:\\.\\d+)?)?\\s*(?:years?|yr|months?|weeks?|days?|d|h|min|s)\\b"));
+    for (const QString &term : topLevelTerms(calculated)) {
+        QRegularExpressionMatchIterator it = perYear.globalMatch(term);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            QString rest = term;
+            rest.replace(m.capturedStart(), m.capturedLength(), QString(m.capturedLength(), QLatin1Char(' ')));
+            if (rest.contains(timeTimes))
+                continue;
+            if (!clearlyNoMoney(rest))
+                return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -143,12 +225,17 @@ bool clean(const Masked &masked, const QStringList &names) {
         QRegularExpression::UseUnicodePropertiesOption | QRegularExpression::CaseInsensitiveOption);
     rest.replace(unitWithDigit, QStringLiteral(" "));
     // Any number sign, not only a digit: "½", "⁶", "①", "Ⅻ" are the user's
-    // numbers too and mask() does not read them. Only "²" and "³" stay, the
-    // exponents of everyday units ("85 m²").
-    const auto hasDigit = [](const QString &s) {
-        return std::any_of(s.cbegin(), s.cend(), [](QChar c) {
-            return c.isNumber() && c != QChar(0x00B2) && c != QChar(0x00B3);
-        });
+    // numbers too and mask() does not read them, and so are those outside
+    // the Basic Multilingual Plane ("𝟏", "🄂"), which take two UTF-16 units:
+    // whole characters are tested. Only "²" and "³" right after a letter
+    // stay, the exponents of everyday units ("85 m²", "20 cm³"); after a
+    // number, a placeholder or a space they are a number ("10³", "²²³³").
+    const auto hasDigit = [](QString s) {
+        static const QRegularExpression unitExponent(QStringLiteral("(?<=\\p{L})[\\x{00B2}\\x{00B3}]"),
+                                                     QRegularExpression::UseUnicodePropertiesOption);
+        s.replace(unitExponent, QStringLiteral(" "));
+        const QList<uint> characters = s.toUcs4();
+        return std::any_of(characters.cbegin(), characters.cend(), [](uint c) { return QChar::isNumber(char32_t(c)); });
     };
     if (hasDigit(rest))
         return false;
@@ -283,11 +370,14 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
             --j;
         // An operand before it makes the minus an operator or a range:
         // "N1 - N2", "N1-N2 Euro", "(N1 + N2) - N3", "N1% - N2", "Miete - N1"
-        // with the name Miete. A word is wording, and the minus a sign.
+        // with the name Miete, "N1 € - N2 %", "N1 Euro - N2 Euro" (an amount
+        // with its unit). Any other word is wording, and the minus a sign.
         bool operand = false;
         if (j >= 0) {
             const QChar c = maskedLine.at(j);
             if (c.isDigit() || c == QLatin1Char(')') || c == QLatin1Char('%')) {
+                operand = true;
+            } else if (unitAfterAmount(maskedLine, j)) {
                 operand = true;
             } else if (c.isLetter()) {
                 const QString before = maskedLine.left(j + 1);
@@ -319,6 +409,17 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
                 *error = QStringLiteral("minus before N%1 lost").arg(m.captured(1));
             return false;
         }
+        // A second minus before it takes the sign back: "N2 - -N1",
+        // "-(-N1) + N2", "N2 - (-N1)" all add the number the line made
+        // negative.
+        int k = i - 1;
+        while (k >= 0 && (expression.at(k).isSpace() || expression.at(k) == QLatin1Char('(')))
+            --k;
+        if (k >= 0 && isMinus(expression.at(k))) {
+            if (error)
+                *error = QStringLiteral("minus before N%1 lost").arg(m.captured(1));
+            return false;
+        }
     }
     if (error)
         error->clear();
@@ -326,27 +427,42 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
 }
 
 bool namesKept(const QString &expression, const QStringList &sent, const QStringList &known, QString *error) {
-    // Any other name of the notepad is an operand the line never had. The
-    // longest first, as the notepad reads them: "Miete Juni" is one name,
-    // not "Miete" and wording.
-    QStringList byLength = known;
+    // The names are read as the notepad reads them: the longest first, so
+    // "Miete Juni" is one name and not "Miete" and wording; a name is used
+    // only where it stands on its own, not inside a longer one; and a
+    // spelling that is one of calc's own words keeps calc's meaning (with
+    // the name "E", "e" is Euler's number, with "M", "m" is a metre).
+    QStringList byLength = known + sent;
     std::stable_sort(byLength.begin(), byLength.end(), [](const QString &a, const QString &b) { return a.size() > b.size(); });
     QString rest = expression;
+    QSet<QString> used; // lower case
     for (const QString &name : std::as_const(byLength)) {
-        const QRegularExpression pattern = namePattern(name);
-        if (!rest.contains(pattern))
+        if (name.trimmed().isEmpty() || used.contains(name.toLower()))
             continue;
+        QList<QPair<qsizetype, qsizetype>> uses;
+        QRegularExpressionMatchIterator it = namePattern(name).globalMatch(rest);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            if (!FreeText::isReserved(m.captured()))
+                uses << qMakePair(m.capturedStart(), m.capturedLength());
+        }
+        if (uses.isEmpty())
+            continue;
+        // Any other name of the notepad is an operand the line never had.
         if (!sent.contains(name, Qt::CaseInsensitive)) {
             if (error)
                 *error = QStringLiteral("name %1 not sent").arg(name);
             return false;
         }
-        rest.replace(pattern, QStringLiteral(" "));
+        used.insert(name.toLower());
+        // From the right, so the places to the left stay where they are.
+        for (auto u = uses.crbegin(); u != uses.crend(); ++u)
+            rest.replace(u->first, u->second, QString(u->second, QLatin1Char(' ')));
     }
     // Every name sent was sent because the line uses it: an answer without
     // it has lost an operand ("Miete und Strom" -> "Miete * 12").
     for (const QString &name : sent) {
-        if (!expression.contains(namePattern(name))) {
+        if (!used.contains(name.toLower())) {
             if (error)
                 *error = QStringLiteral("name %1 not used").arg(name);
             return false;

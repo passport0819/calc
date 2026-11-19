@@ -137,6 +137,15 @@ public:
     // (AiKey), nothing unless set, so tests never touch the real keyring.
     void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store);
     QString aiCachePath() const { return m_aiCachePath; }
+    // The line calc calculates for a model's answer (with placeholders) to
+    // the masked line, or empty, with *why set, when the answer fails a
+    // check: its numbers (Ai::unmask), its names (Ai::namesKept: sent are
+    // the names sent with the line, known all names of the notepad), a
+    // typed minus (Ai::signsKept), or calc's own label, name or comment in
+    // it. The notepad and calc --ai-bench judge with it alike, so a
+    // measurement says what the notepad would show.
+    static QString aiAnswerLine(const QString &expression, const Ai::Masked &masked, const QStringList &sent,
+                                const QStringList &known, QString *why = nullptr);
 
 signals:
     void textChanged();

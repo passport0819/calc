@@ -225,11 +225,14 @@ void judge(LineCalculator &calc, const QString &expected, const Ai::Masked &m, A
            QString *gotOut) {
     QString verdict, line, why, got;
     if (status == AiClient::Ok) {
-        QString unmaskError;
-        line = Ai::unmask(expression, m.numbers, &unmaskError);
+        // The notepad's own checks (numbers, names, a typed minus, no label,
+        // name or comment), so the verdict is what the notepad would show.
+        // A sentence of the list stands alone: no names are sent with it.
+        QString refused;
+        line = Notepad::aiAnswerLine(expression, m, {}, {}, &refused);
         if (line.isEmpty()) {
             verdict = expected.isEmpty() ? "correct-decline" : "declined";
-            why = unmaskError;
+            why = refused;
         } else {
             const QVariantMap result = calc.evaluate(line);
             got = result.value("result").toString();
