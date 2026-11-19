@@ -190,6 +190,7 @@ private:
         // amount ("1000 € pro Kopf" with the name "pro Kopf").
         QString afterAmount;
         QList<int> used;                       // the reference slots used
+        QList<int> names;                      // each name used, as its index in Names::env (percentages too)
         // Where the names stood: in the typed expression and in text.
         struct Span {
             int typedStart;

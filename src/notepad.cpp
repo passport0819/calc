@@ -461,6 +461,7 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
         if (e.percent.isEmpty())
             r.placeholders.insert(Qalc::referenceName(slot), e.name);
         r.used << slot;
+        r.names << at;
     }
     // From the right, so the places to the left stay where they are.
     std::sort(taken.begin(), taken.end(), [](const Use &a, const Use &b) { return a.start > b.start; });
@@ -534,11 +535,10 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     // their values, in the order of the lines: the names calc itself reads
     // in the line (resolve()), so a name inside a longer one ("Miete" in
     // "Miete Juni") or spelled as one of calc's words ("m" with the name
-    // M) is not sent. sentSlots: the reference each one stands for.
+    // M) is not sent, and a named percentage ("Rabatt = 15 %") is sent
+    // like any other name. sentSlots: the reference each one stands for.
     const Resolved own = resolve(expr, env);
-    QList<int> defined;
-    for (const QString &name : own.placeholders)
-        defined << env.latest.value(name.toLower());
+    QList<int> defined = own.names;
     std::sort(defined.begin(), defined.end());
     QStringList names;
     QList<int> sentSlots;
