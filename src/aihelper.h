@@ -46,18 +46,28 @@ bool clean(const Masked &masked, const QStringList &names = {});
 // Puts the numbers back into a model's expression. Fails (empty result,
 // *error set) when a placeholder is missing or one is used that was never
 // sent: the model has lost or invented a number; also for a comment or a
-// name ("#", "//", "="), a percent divided by 100 twice and money divided
-// by a year (in any spelling: "EUR", "eur", "Euro", "€", a plain number or
-// a name; only an amount that is clearly no money, "N1 km / 1 year", and
-// a year a multiplied time takes back, "N1 EUR * N2 month / year", pass).
+// name ("#", "//", "="), a percent divided by 100 twice (only "/ 100" with
+// a mass, volume or length after it and no percent before the "/", "N2 EUR
+// / 100 g", is a price per 100 units) and money divided by a year (the
+// money in any spelling: "EUR", "eur", "Euro", "€", a plain number or a
+// name; the year as calc reads it: "year", "Year", "Jahr", "pro Jahr";
+// only an amount calc reads as a unit that is no currency, "N1 km / 1
+// year", "N1 MWh / Jahr", a conversion to a unit that is no currency, "to
+// kW", and a year a time multiplied outside the divisor takes back, "N1
+// EUR * N2 month / year", pass).
 QString unmask(const QString &expression, const QStringList &numbers, QString *error = nullptr);
 
 // True when every number typed with a minus before it ("Kontostand -500",
-// "−5 Grad", masked "-N1" with no operand before the minus) is negated or
-// subtracted in the model's expression too, once and not twice ("N2 - -N1"
-// and "-(-N1)" take the sign back); names are the earlier lines' names the
-// line uses (an operand before a minus like a number), and so is an amount
-// with its unit or currency ("N1 € - N2 %": the minus subtracts).
+// "−5 Grad", masked "-N1" with no operand before the minus, or one with
+// space before the minus and none after: "N1 Euro -N2 Euro") stands in the
+// model's expression, every time, as the number typed: "-N1" after the
+// start, "(" or an operator, maybe in parentheses ("N2 - (-N1)", "N2 *
+// -N1"). A minus that subtracts it ("N2 - N1"), "+-", "-(-N1)", abs()
+// around it or a negative factor ("* -1") in the answer fails. names are
+// the earlier lines' names the line uses (an operand before a minus like
+// a number), and so is an amount with its unit or currency; a minus
+// between two operands with space on both sides or on neither subtracts
+// ("N1 € - N2 %", "N1€-N2%").
 bool signsKept(const QString &maskedLine, const QString &expression, const QStringList &names, QString *error = nullptr);
 // True when the model's expression uses every name sent with the line
 // (sent) and no other name of the notepad (known), read as the notepad

@@ -187,6 +187,7 @@ private:
         QHash<QString, QString> placeholders;  // reference -> name as defined
         QString unusable;                      // a name used that has no result
         QList<int> used;                       // the reference slots used
+        QList<int> names;                      // each name used, as its index in Names::env (percentages too)
         // Where the names stood: in the typed expression and in text.
         struct Span {
             int typedStart;

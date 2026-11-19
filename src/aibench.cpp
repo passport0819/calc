@@ -451,6 +451,16 @@ int bench(const QStringList &args) {
 
 } // namespace
 
+QString aiBenchVerdict(const QString &dir, const QString &sentence, const QString &expected, const QString &answer,
+                       QString *why) {
+    LineCalculator calc(dir);
+    QString verdict, line, reason, got;
+    judge(calc, expected, Ai::mask(sentence), AiClient::Ok, answer, {}, &verdict, &line, &reason, &got);
+    if (why)
+        *why = reason;
+    return verdict;
+}
+
 int runAiCommand(int argc, char *argv[]) {
     bool wanted = false;
     for (int i = 1; i < argc; ++i)

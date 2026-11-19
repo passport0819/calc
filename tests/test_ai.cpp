@@ -10,6 +10,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 
+#include "aibench.h"
 #include "aihelper.h"
 #include "freetext.h"
 #include "notepad.h"
@@ -262,6 +263,23 @@ private slots:
             {"N1 / 100 * -N2%", {"7", "8"}},
             {"N2 EUR * N1% / 100", {"7", "12,50"}},
             {"(N2 * N1%)/100", {"7", "12,50"}},
+            // Only a mass, volume or length after the 100, behind no percent,
+            // makes it an amount (QAI-1, KOT-2): a conversion word, a
+            // constant, a currency, an operator word does not.
+            {"N2 EUR * N1% / 100 to USD", {"19", "240"}},
+            {"N2 EUR * N1% / 100 to EUR", {"3", "12000"}},
+            {"N2 EUR * N1% / 100 in EUR", {"3", "12000"}},
+            {"N2 kg * N1% / 100 to lb", {"19", "240"}},
+            {"N2 EUR * N1 percent / 100 to EUR", {"19", "240"}},
+            {"N2 EUR * N1% / 100 e", {"19", "240"}},
+            {"N2 EUR * N1% / 100 pi", {"19", "240"}},
+            {"N2 * N1% / 100 times 1", {"19", "240"}},
+            {"N2 EUR * N1% / 100 EUR", {"19", "240"}},
+            {"N2 EUR * N1% / 100 Stück", {"19", "240"}},
+            // A percent divided by "100 kg" is still a percent divided by 100.
+            {"N2 kg * N1% / 100 kg", {"19", "240"}},
+            {"N2 EUR * N1 percent / 100 kg", {"19", "240"}},
+            {"N2 EUR * N1 Prozent / 100 g", {"19", "240"}},
         };
         for (const auto &c : twice) {
             QString error;
@@ -280,6 +298,12 @@ private slots:
         QCOMPARE(Ai::unmask("N2 EUR / 100 g * N3 g * (1 - N1%)", {"10", "2.5", "400"}),
                  QString("2.5 EUR / 100 g * 400 g * (1 - 10%)"));
         QCOMPARE(Ai::unmask("N1% * N2 EUR / 100 kg", {"10", "80"}), QString("10% * 80 EUR / 100 kg"));
+        QCOMPARE(Ai::unmask("N2 EUR / 100 ml * N3 ml * (1 - N1%)", {"10", "2.5", "400"}),
+                 QString("2.5 EUR / 100 ml * 400 ml * (1 - 10%)"));
+        QCOMPARE(Ai::unmask("N2 EUR / 100 Liter * N3 L * (1 + N1%)", {"10", "2.5", "400"}),
+                 QString("2.5 EUR / 100 Liter * 400 L * (1 + 10%)"));
+        QCOMPARE(Ai::unmask("N2 EUR / 100 km * N3 km * (1 + N1%)", {"10", "2.5", "400"}),
+                 QString("2.5 EUR / 100 km * 400 km * (1 + 10%)"));
         // Any "100%" stays refused, as documented.
         QString error;
         QVERIFY(Ai::unmask("N1 EUR * (100% - N2%)", {"3000", "20"}, &error).isEmpty());
@@ -305,7 +329,15 @@ private slots:
                                    QString("N2 * N1% / year"), QString("Kapital * N1% / 1 year * N2"),
                                    QString("N2 kWh * N1 EUR/kWh / 1 year"), QString("(N2 + N1) / 1 year"),
                                    // A time that divides takes nothing back.
-                                   QString("N2 EUR / (N1 month) / 1 year")}) {
+                                   QString("N2 EUR / (N1 month) / 1 year"),
+                                   // The year in any spelling calc reads (QAI-6, KOT-3).
+                                   QString("N2 EUR * N1% / Year"), QString("N2 EUR * N1% / YEAR"),
+                                   QString("N2 EUR * N1% / Jahr"), QString("N2 EUR * N1% / 1 Jahr"),
+                                   QString("N2 EUR * N1% / jahr"), QString("N2 EUR * N1% / Jahre"),
+                                   QString("N2 EUR * N1% per Jahr"), QString("N2 EUR * N1% pro Jahr"),
+                                   QString("N2 EUR * N1% / (1 Jahr)"), QString("N2 EUR / YEARS * N1%"),
+                                   // A conversion to money does not take the year back.
+                                   QString("N2 EUR * N1% / 1 year to USD")}) {
             QString error;
             QVERIFY2(Ai::unmask(bad, {"3", "12000"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
             QVERIFY2(error.contains("time unit"), qPrintable(bad + ": " + error));
@@ -313,7 +345,13 @@ private slots:
         // CAU-1's slips with a factor that is no time: 1,800 €/year for five
         // months' interest.
         for (const QString &bad : {QString("N2 Euro * N1% / 1 year * N3"), QString("N2 euro * N1% / 1 year * N3"),
-                                   QString("N2 * N1% / 1 year * N3"), QString("N2 EUR * N1% / 1 year * N3")}) {
+                                   QString("N2 * N1% / 1 year * N3"), QString("N2 EUR * N1% / 1 year * N3"),
+                                   QString("N2 EUR * N1% / 1 Jahr * N3"), QString("N2 EUR * N1% / 1 Year * N3"),
+                                   QString("N2 EUR * N1% / 1 YEAR * N3"),
+                                   // A time inside the divisor divides too (QAI-6).
+                                   QString("N2 EUR * N1% / (year * N3 month)"),
+                                   QString("N2 EUR * N1% / (Jahr * N3 Monate)"),
+                                   QString("N2 EUR * N1% / (N3 month * 1 year)")}) {
             QString error;
             QVERIFY2(Ai::unmask(bad, {"3", "12000", "5"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
             QVERIFY2(error.contains("time unit"), qPrintable(bad + ": " + error));
@@ -327,11 +365,26 @@ private slots:
                  QString("1000 EUR * 3% * 90 d / 1 year"));
         QCOMPARE(Ai::unmask("N3 month * N2 Euro * N1% / year", {"3", "1000", "6"}),
                  QString("6 month * 1000 Euro * 3% / year"));
+        QCOMPARE(Ai::unmask("N2 EUR * N1% * N3 Monate / Jahr", {"3", "1000", "6"}),
+                 QString("1000 EUR * 3% * 6 Monate / Jahr"));
+        QCOMPARE(Ai::unmask("N2 EUR * N1% * (N3 Tage / 1 Jahr)", {"3", "1000", "90"}),
+                 QString("1000 EUR * 3% * (90 Tage / 1 Jahr)"));
         // An amount that is clearly no money may be divided by a year.
         QCOMPARE(Ai::unmask("N1 km / 1 year", {"12000"}), QString("12000 km / 1 year"));
         QCOMPARE(Ai::unmask("N1 Kilometer / year", {"12000"}), QString("12000 Kilometer / year"));
         QCOMPARE(Ai::unmask("N1 kWh * N2 / 1 year", {"3500", "2"}), QString("3500 kWh * 2 / 1 year"));
         QCOMPARE(Ai::unmask("N1 EUR + N2 km / 1 year", {"5", "100"}), QString("5 EUR + 100 km / 1 year"));
+        // What calc reads as a unit that is no currency, not a fixed list
+        // (QAI-7): energy, volume, data, mass per year.
+        for (const QString &unit : QStringList{"MWh", "Wh", "kWh", "m³", "m^3", "kJ", "GiB", "MiB", "km", "kg", "ml", "cl"}) {
+            const QString answer = QStringLiteral("N1 %1 / year").arg(unit);
+            QString error;
+            QVERIFY2(!Ai::unmask(answer, {"6000"}, &error).isEmpty(), qPrintable(answer + ": " + error));
+            QVERIFY2(!Ai::unmask(QStringLiteral("N1 %1 / Jahr").arg(unit), {"6000"}, &error).isEmpty(), qPrintable(unit));
+        }
+        // A target that is no currency: calc converts or refuses.
+        QCOMPARE(Ai::unmask("N1 MWh / year to kW", {"6000"}), QString("6000 MWh / year to kW"));
+        QCOMPARE(Ai::unmask("N1 Wh / year to W", {"500"}), QString("500 Wh / year to W"));
         // Per month and per week are not this check's concern (documented).
         QCOMPARE(Ai::unmask("N1 EUR / 1 month", {"3000"}), QString("3000 EUR / 1 month"));
         QCOMPARE(Ai::unmask("N1 km / 1 week * N2 week", {"10", "4"}), QString("10 km / 1 week * 4 week"));
@@ -352,17 +405,44 @@ private slots:
             {"-N1 plus N2", "N2 + N1"},
             {"-N1 m mal N2", "(N1 m) * N2 - N1"},
             {"Pegel N1 m, dann -N2 m", "N1 m + N2 m"},
-            // Two minus signs take the sign back (RAI-2).
-            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 - -N1"},
+            // A second sign on the number takes it back (RAI-2, QAI-5, KOT-4):
+            // twice negated, "+-", a negative factor, abs().
             {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "-(-N1) + N2"},
-            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 - (-N1)"},
-            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 − −N1"},
-            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 – ( – N1)"},
             {"Kontostand -N1 Euro", "-(-N1)"},
+            {"Kontostand -N1 Euro", "- -N1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 - +-N1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 +-N1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 + -N1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "-N1 * -1 + N2"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "-1 * -N1 + N2"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 + -N1 * -1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 + (-1) * N1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "abs(-N1) + N2"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "abs(-N1 EUR) + N2 EUR"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "ABS(N2 + -N1)"},
+            // A minus that subtracts the number is no sign: "N2 - N1" is 3 for
+            // a rise from -5 to 8 (QAI-4); the typed number is "-N1".
+            {"Kontostand -N1 Euro plus N2 Euro Eingang", "N2 EUR - N1 EUR"},
+            {"Temperatur von -N1 auf N2 Grad gestiegen, um wie viel", "N2 - N1"},
+            {"-N1 m mal N2", "(N2 - N1) * 1"},
             // A word that is no unit after an amount leaves the minus a sign.
             {"Temperatur von N1 bis -N2 Grad", "N1 + N2"},
             {"N1 Leute -N2 Leute", "N1 + N2"},
             {"Kontostand -N1 Euro", "N1 EUR"},
+            // Between two amounts, a minus with a space before it and none
+            // after is the sign of the next number (QAI-3, KOT-5).
+            {"Kontostand N1 Euro -N2 Euro Miete was bleibt", "N1 EUR + N2 EUR"},
+            {"Kontostand N1 Euro -N2 Euro Miete was bleibt", "N1 EUR - N2 EUR"},
+            {"Konto N1 € -N2 € Schulden, Summe", "N1 EUR + N2 EUR"},
+            {"Temperaturen N1 Grad -N2 Grad N3 Grad Durchschnitt", "(N1 + N2 + N3) / 3"},
+            {"Kurs N1 $ -N2 $ heute", "N1 USD + N2 USD"},
+            {"Werte N1 um -N2 Grad Summe", "N1 + N2"},
+            {"Konto N1 -N2 bitte", "N1 + N2"},
+            {"Sack N1 kg -N2 kg Verpackung", "N1 kg - N2 kg"},
+            {"(N1 + N2) -N3", "N1 + N2 + N3"},
+            {"N1% -N2", "N2 * N1%"},
+            {"Miete -N1", "Miete + N1"},
+            {"Guthaben N1 Euro -N2 Euro Gebühr -N3 Euro", "N1 EUR - N2 EUR - N3 EUR"},
         };
         for (const auto &c : lost) {
             QString error;
@@ -371,16 +451,18 @@ private slots:
         }
         const QList<QPair<QString, QString>> kept{
             {"Kontostand -N1 Euro plus N2 Euro Eingang", "-N1 EUR + N2 EUR"},
-            {"Kontostand -N1 Euro plus N2 Euro Eingang", "N2 EUR - N1 EUR"},
             {"Temperatur −N1 Grad Celsius in Fahrenheit", "−N1 °C to °F"},
             {"Temperatur −N1 Grad Celsius in Fahrenheit", "-(N1) °C to °F"},
             {"-N1 m mal N2", "(-N1 m) * N2"},
-            // A minus between two numbers is an operator or a range, not a sign.
+            {"-N1 m mal N2", "N2 * -N1 m"},
+            // A minus between two numbers with space on both sides or on
+            // neither is an operator or a range, not a sign.
             {"von N1-N2 Euro", "N1 - N2"},
             {"von N1-N2 Euro", "(N1 + N2) / 2"},
-            {"(N1 + N2) -N3", "N1 + N2 + N3"},
-            {"N1% -N2", "N2 * N1%"},
-            {"Miete -N1", "Miete + N1"}, // with the name Miete, as below
+            {"(N1 + N2) - N3", "N1 + N2 + N3"},
+            {"N1% - N2", "N2 * N1%"},
+            {"Miete - N1", "Miete + N1"}, // with the name Miete, as below
+            {"Miete-N1", "Miete + N1"},
             {"N1 Euro plus N2 Euro", "N1 EUR + N2 EUR"},
             // After an amount with its unit or currency the minus subtracts
             // (CAU-3).
@@ -389,10 +471,19 @@ private slots:
             {"N1 EUR - N2 % Rabatt", "N1 EUR * (100 - N2) / 100"},
             {"Kontostand N1 Euro - N2 Euro Miete, was bleibt", "N1 EUR - N2 EUR"},
             {"Kontostand N1 Euro - N2 Euro Miete, was bleibt", "N1 EUR + (0 - N2 EUR)"},
-            {"Sack N1 kg -N2 kg Verpackung", "N1 kg - N2 kg"},
-            // One minus, negated or subtracted, stays right.
+            {"Sack N1 kg - N2 kg Verpackung", "N1 kg - N2 kg"},
+            // The number with its sign, as typed.
             {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "-N1 + N2"},
             {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 + (-N1)"},
+            {"Sack N1 kg -N2 kg Verpackung", "N1 kg + (-N2 kg)"},
+            {"Kontostand N1 Euro -N2 Euro Miete was bleibt", "N1 EUR + (-N2 EUR)"},
+            {"Temperaturen N1 Grad -N2 Grad N3 Grad Durchschnitt", "(N1 + (-N2) + N3) / 3"},
+            // Subtracting the number typed is its difference (QAI-4).
+            {"Temperatur von -N1 auf N2 Grad gestiegen, um wie viel", "N2 - (-N1)"},
+            {"Temperatur von -N1 auf N2 Grad gestiegen, um wie viel", "N2 - -N1"},
+            {"von N1 bis -N2 Grad, Spanne", "N1 - (-N2)"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 − −N1"},
+            {"Kontostand -N1 Euro plus N2 Euro Eingang bitte", "N2 – ( – N1)"},
         };
         for (const auto &c : kept) {
             QString error;
@@ -460,50 +551,120 @@ private slots:
         QVERIFY(Notepad::aiAnswerLine("N2 Euro * N1% / 1 year", Ai::mask("Zinsen 3 Prozent auf 1000 Euro"), {}, {}, &why)
                     .isEmpty());
         QVERIFY2(why.contains("time unit"), qPrintable(why));
+
+        // The bench itself (QAI-8): its verdict on an answer the notepad
+        // refuses is "declined", for the notepad's reason; a right answer
+        // is a hit.
+        QTemporaryDir dir;
+        struct Case {
+            QString sentence, expected, answer;
+        };
+        const QList<Case> cases{
+            {"Pegel -5 Meter plus 2 Meter bitte", "-5 m + 2 m", "-N1 m + N2 m"},
+            {"Pegel -5 Meter plus 2 Meter bitte", "-5 m + 2 m", "N1 m + N2 m"},           // a lost minus
+            {"Pegel -5 Meter plus 2 Meter bitte", "-5 m + 2 m", "N2 m - +-N1 m"},         // a sign taken back
+            {"Pegel 5 Meter -2 Meter bitte", "5 m - 2 m", "N1 m + N2 m"},                 // a glued minus lost
+            {"19 Prozent Mehrwertsteuer auf 240", "240 * 19%", "N2 * N1% / 100 to EUR"},  // percent twice
+            {"19 Prozent Mehrwertsteuer auf 240", "240 * 19%", "N1 * 2"},                 // a number lost
+            {"Preis 100 Meter plus 19 Prozent Zuschlag", "100 m * (1 + 19%)", "Preis: N1 m * (1 + N2%)"},
+        };
+        for (const Case &c : cases) {
+            QString benchWhy, notepadWhy;
+            const QString verdict = aiBenchVerdict(dir.path(), c.sentence, c.expected, c.answer, &benchWhy);
+            const bool refused = Notepad::aiAnswerLine(c.answer, Ai::mask(c.sentence), {}, {}, &notepadWhy).isEmpty();
+            if (refused) {
+                QVERIFY2(verdict == "declined", qPrintable(c.answer + ": " + verdict));
+                QCOMPARE(benchWhy, notepadWhy);
+            } else {
+                QVERIFY2(verdict == "hit", qPrintable(c.answer + ": " + verdict + " " + benchWhy));
+            }
+        }
+        QCOMPARE(aiBenchVerdict(dir.path(), cases.at(0).sentence, cases.at(0).expected, cases.at(0).answer), QString("hit"));
+        QCOMPARE(aiBenchVerdict(dir.path(), cases.at(1).sentence, cases.at(1).expected, cases.at(1).answer, &why),
+                 QString("declined"));
+        QVERIFY2(why.contains("minus"), qPrintable(why));
     }
 
-    // Every expected calculation of the test lists, with its numbers as
-    // placeholders, passes every check: the checks refuse slips, never the
-    // right reading.
+    // Every expected calculation of the test lists, with the numbers of
+    // its sentence as placeholders, passes every check the notepad makes
+    // (numbers, names, signs, no label): the checks refuse slips, never the
+    // right reading (QAI-8).
     void everyExpectedCalculationPassesTheChecks() {
-        static const QSet<QString> constants{"0.5", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "12", "24",
-                                             "30", "52", "60", "100", "365", "1000", "1024", "3600"};
-        QStringList expressions;
+        // The sentence's numbers as calc reads them, with the owner's
+        // answers ("1,000" is one, "1.200" a thousand two hundred).
+        const QMap<QString, QString> answers{{"comma3", "decimal"}, {"dot3", "thousands"}};
+        const auto value = [&answers](const QString &typed) {
+            bool ok = false;
+            const double v = FreeText::translate(typed, answers).english.trimmed().toDouble(&ok);
+            return ok ? v : qQNaN();
+        };
+        QHash<QString, QString> sentenceOf; // expected -> its sentence
+        QList<QPair<QString, QString>> rows; // sentence, expected calculation
         for (const char *list : {"/tests/ai/sentences.tsv", "/tests/ai/g89-sentences.tsv"}) {
             QFile file(QStringLiteral(CALC_SOURCE_DIR) + list);
             QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
             for (const QString &l : QString::fromUtf8(file.readAll()).split('\n')) {
                 const QStringList c = l.split('\t');
-                if (!l.startsWith('#') && c.size() > 3 && !c.at(3).trimmed().isEmpty())
-                    expressions << c.at(3).trimmed();
+                if (!l.startsWith('#') && c.size() > 3 && !c.at(3).trimmed().isEmpty()) {
+                    rows << qMakePair(c.at(2), c.at(3).trimmed());
+                    if (!sentenceOf.contains(c.at(3).trimmed()))
+                        sentenceOf.insert(c.at(3).trimmed(), c.at(2));
+                }
             }
         }
         QFile forms(QStringLiteral(CALC_SOURCE_DIR "/tests/ai/convert-forms.tsv"));
         QVERIFY(forms.open(QIODevice::ReadOnly | QIODevice::Text));
+        int formRows = 0;
         for (const QString &l : QString::fromUtf8(forms.readAll()).split('\n')) {
             const QStringList c = l.split('\t');
             if (l.trimmed().isEmpty() || l.startsWith('#') || c.size() < 3)
                 continue;
-            expressions << Ai::assemble(c.at(1), c.at(2), c.value(3), {});
+            QVERIFY2(sentenceOf.contains(c.at(0)), qPrintable(c.at(0)));
+            rows << qMakePair(sentenceOf.value(c.at(0)), Ai::assemble(c.at(1), c.at(2), c.value(3), {}));
+            ++formRows;
         }
-        QVERIFY(expressions.size() > 250);
-        for (const QString &expected : std::as_const(expressions)) {
-            // The numbers become placeholders, the constants stay as the
-            // model may write them.
-            QString expression = expected;
-            QStringList numbers;
-            const QList<QPair<int, int>> spans = FreeText::numberSpans(expected);
-            for (int i = int(spans.size()) - 1; i >= 0; --i) {
-                const QString n = expected.mid(spans.at(i).first, spans.at(i).second);
-                if (!constants.contains(n)) {
-                    numbers.prepend(n);
-                    expression.replace(spans.at(i).first, spans.at(i).second, QStringLiteral("N#"));
+        QVERIFY(rows.size() > 250 && formRows > 100);
+        for (const auto &row : std::as_const(rows)) {
+            const Ai::Masked masked = Ai::mask(row.first);
+            QList<double> values;
+            for (const QString &n : masked.numbers)
+                values << value(n);
+            // Each number of the calculation becomes the placeholder of the
+            // sentence's number with its value, one not used yet first; the
+            // others are constants the model may write.
+            QString expression = row.second;
+            QSet<int> taken;
+            const QList<QPair<int, int>> spans = FreeText::numberSpans(row.second);
+            QList<QPair<QPair<int, int>, int>> replace; // span -> placeholder
+            for (const auto &span : spans) {
+                const double v = row.second.mid(span.first, span.second).toDouble();
+                int found = -1;
+                for (int k = 0; k < values.size() && found < 0; ++k)
+                    if (!taken.contains(k) && values.at(k) == v)
+                        found = k;
+                for (int k = 0; k < values.size() && found < 0; ++k)
+                    if (values.at(k) == v)
+                        found = k;
+                if (found >= 0) {
+                    taken.insert(found);
+                    replace << qMakePair(span, found);
                 }
             }
-            for (int k = 1; expression.contains("N#"); ++k)
-                expression.replace(expression.indexOf("N#"), 2, QStringLiteral("N%1").arg(k));
-            QString error;
-            QVERIFY2(!Ai::unmask(expression, numbers, &error).isEmpty(), qPrintable(expected + " -> " + expression + ": " + error));
+            for (int i = int(replace.size()) - 1; i >= 0; --i)
+                expression.replace(replace.at(i).first.first, replace.at(i).first.second,
+                                   QStringLiteral("N%1").arg(replace.at(i).second + 1));
+            QString why;
+            if (row.first == QLatin1String("1/3 of 2400 GBP")) {
+                // The list drops the "1" of "1/3"; every number of the line
+                // must be used, so the model has to write it ("N3 GBP * N1 /
+                // N2"). Refusing a dropped number is never a wrong number.
+                QVERIFY(Notepad::aiAnswerLine(expression, masked, {}, {}, &why).isEmpty());
+                QCOMPARE(why, QString("placeholder N1 not used"));
+                QVERIFY(!Notepad::aiAnswerLine("N3 GBP * N1 / N2", masked, {}, {}, &why).isEmpty());
+                continue;
+            }
+            QVERIFY2(!Notepad::aiAnswerLine(expression, masked, {}, {}, &why).isEmpty(),
+                     qPrintable(row.first + " -> " + expression + ": " + why));
         }
     }
 
@@ -1674,8 +1835,8 @@ private slots:
         QCOMPARE(s.line(0)["result"].toString(), QString("15 €"));
     }
 
-    // A minus after an amount with its currency subtracts (CAU-3); two
-    // minus signs before a negative number take its sign back (RAI-2).
+    // A spaced minus after an amount with its currency subtracts (CAU-3);
+    // a second sign on a negative number takes it back (RAI-2, KOT-4).
     void theMinusIsReadAsTyped() {
         {
             Setup s(m_dir.path(), 200, says("N1 EUR - N1 EUR * N2%"));
@@ -1684,7 +1845,8 @@ private slots:
             QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
             QCOMPARE(s.line(0)["result"].toString(), QString("60 €"));
         }
-        for (const QString &answer : {QString("N2 - -N1"), QString("-(-N1) + N2")}) {
+        for (const QString &answer : {QString("N2 - +-N1"), QString("-(-N1) + N2"), QString("-1 * -N1 EUR + N2 EUR"),
+                                      QString("abs(-N1 EUR) + N2 EUR")}) {
             QFile::remove(m_dir.filePath("ai-cache.json"));
             Setup s(m_dir.path(), 200, says(answer));
             s.pad.setText("Kontostand -500 Euro plus 200 Euro Eingang bitte\n");
@@ -1692,6 +1854,73 @@ private slots:
             QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
             QVERIFY2(s.line(0)["result"].toString().isEmpty(), qPrintable(answer));
             QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        // A minus glued to the next amount is its sign (QAI-3, KOT-5): an
+        // answer that adds it as typed is 2 €, one that drops it no number.
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("N1 EUR + N2 EUR"));
+            s.pad.setText("Konto 5 Euro -3 Euro bitte\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("N1 EUR + (-N2 EUR)"));
+            s.pad.setText("Konto 5 Euro -3 Euro bitte\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            QCOMPARE(s.line(0)["result"].toString(), QString("2 €"));
+        }
+        // Subtracting a negative number is its difference (QAI-4).
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("N2 - (-N1)"));
+            s.pad.setText("Temperatur von -5 auf 8 Grad gestiegen, um wie viel\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            QCOMPARE(s.line(0)["result"].toString(), QString("13"));
+        }
+    }
+
+    // A named percentage is a name like any other on the AI path (QNP-1,
+    // QAI-2, KNP-10): it goes out with the line, the answer must use it, and
+    // calc reads it as the percentage it stands for.
+    void aNamedPercentageIsSentAndKept() {
+        {
+            Setup s(m_dir.path(), 200, says("Preis - Rabatt"));
+            s.pad.setText("Preis = 200 €\nRabatt = 15 %\nPreis abzüglich Rabatt bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("ok"));
+            QCOMPARE(s.sent(), QString("Preis abzüglich Rabatt bitte\n(names: Preis, Rabatt)"));
+            QCOMPARE(s.line(2)["result"].toString(), QString("170 €"));
+            QCOMPARE(s.line(2)["aiLine"].toString(), QString("Preis - Rabatt"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("Preis"));
+            s.pad.setText("Preis = 200 €\nRabatt = 15 %\nPreis abzüglich Rabatt bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("error"));
+            QVERIFY(s.line(2)["result"].toString().isEmpty());
+            QCOMPARE(s.line(2)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("Preis * (1 - Rabatt) + N1 EUR"));
+            s.pad.setText("Preis = 200 €\nRabatt = 15 %\nPreis abzüglich Rabatt und dann noch 5 Euro Versand dazu bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("ok"));
+            QCOMPARE(s.line(2)["result"].toString(), QString("175 €"));
+        }
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        {
+            Setup s(m_dir.path(), 200, says("Preis + N1 EUR"));
+            s.pad.setText("Preis = 200 €\nRabatt = 15 %\nPreis abzüglich Rabatt und dann noch 5 Euro Versand dazu bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("error"));
+            QCOMPARE(s.line(2)["aiNote"].toString(), QString("AI reading failed"));
         }
     }
 
