@@ -190,10 +190,38 @@ QString insertable(QString shown) {
     return shown;
 }
 
+// A line's value as the percentage it is, written for FreeText to read
+// back as the same number: "0.15" -> "15", "-0.025" -> "−2.5", "0.12345"
+// -> "12.3450" (not a question about the point). Empty for anything that
+// is not a plain decimal.
+QString percentText(const QString &number) {
+    static const QRegularExpression plain(QStringLiteral("^([-−]?)(\\d+)(?:\\.(\\d+))?$"));
+    const QRegularExpressionMatch m = plain.match(number);
+    if (!m.hasMatch())
+        return {};
+    // The point two places to the right.
+    const QString digits = m.captured(2) + m.captured(3).leftJustified(2, QLatin1Char('0'));
+    const int point = int(m.captured(2).size()) + 2;
+    QString whole = digits.left(point);
+    QString fraction = digits.mid(point);
+    while (whole.size() > 1 && whole.startsWith(QLatin1Char('0')))
+        whole.remove(0, 1);
+    while (fraction.endsWith(QLatin1Char('0')))
+        fraction.chop(1);
+    const QString text = insertable(fraction.isEmpty() ? whole : whole + QLatin1Char('.') + fraction);
+    return m.captured(1).isEmpty() ? text : QStringLiteral("−") + text;
+}
+
 // What is calculated in one line is refused beyond this many characters:
 // reading 10,000 terms ("1 + 1 + …", a pasted column) takes libqalculate
 // seconds, and 5,000 nested parentheses as long, while the window waits.
+// A long line of words without anything to calculate is no calculation
+// and stays a note.
 constexpr int MaxExpressionLength = 2000;
+// A line longer than this is a note without being read at all: FreeText
+// reads 100,000 characters of pasted text in seconds, 20,000 in a fraction
+// of one.
+constexpr int MaxLineLength = 20000;
 
 // A letter, a decimal digit or '_' (the characters of a name), as one
 // code point at i; length: its UTF-16 length.
@@ -386,7 +414,7 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
         return la != lb ? la > lb : a > b;
     });
     QList<Use> taken;
-    QHash<int, int> slotAt; // start of a replaced use -> slot
+    QHash<int, QString> insteadAt; // start of a replaced use -> what stands there instead
     auto overlapsTaken = [&taken](const Use &u) {
         return std::any_of(taken.cbegin(), taken.cend(), [&u](const Use &t) { return u.start < t.end && t.start < u.end; });
     };
@@ -414,19 +442,48 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
             return r;
         }
         const int slot = m_slotBase + e.slot;
+        // A percentage stands where its name was, in parentheses so it
+        // stays one value ("2 Rabatt", "Rabatt²"); anything else becomes
+        // the reference to the value its line stored.
+        const QString instead = e.percent.isEmpty()
+                                    ? QLatin1Char(' ') + Qalc::referenceName(slot) + QLatin1Char(' ')
+                                    : QStringLiteral(" (%1 %) ").arg(e.percent);
         for (const Use &u : std::as_const(used)) {
             taken << u;
-            slotAt.insert(u.start, slot);
+            insteadAt.insert(u.start, instead);
         }
-        r.placeholders.insert(Qalc::referenceName(slot), e.name);
+        if (e.percent.isEmpty())
+            r.placeholders.insert(Qalc::referenceName(slot), e.name);
         r.used << slot;
     }
     // From the right, so the places to the left stay where they are.
     std::sort(taken.begin(), taken.end(), [](const Use &a, const Use &b) { return a.start > b.start; });
     for (const Use &u : std::as_const(taken))
-        r.text.replace(u.start, u.end - u.start,
-                       QLatin1Char(' ') + Qalc::referenceName(slotAt.value(u.start)) + QLatin1Char(' '));
+        r.text.replace(u.start, u.end - u.start, insteadAt.value(u.start));
+    // Where each one stands now, from the left.
+    int shift = 0;
+    for (auto it = taken.crbegin(); it != taken.crend(); ++it) {
+        const int length = int(insteadAt.value(it->start).size());
+        r.spans << Resolved::Span{it->start, it->end, it->start + shift, it->start + shift + length};
+        shift += length - (it->end - it->start);
+    }
     return r;
+}
+
+int Notepad::Resolved::typedAt(int at) const {
+    int shift = 0;
+    for (const Span &s : spans) {
+        if (at < s.start)
+            break;
+        if (at < s.end)
+            return -1;
+        shift = s.typedEnd - s.end;
+    }
+    return at + shift;
+}
+
+Notepad::Env Notepad::envOf(const QVariantMap &map, int line) {
+    return Env{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString()};
 }
 
 QString Notepad::reuseKey(int index, const QString &line, const Names &names) const {
@@ -434,7 +491,7 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names) co
     const LineParts parts = split(line);
     QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
     expr.remove(trailingEquals());
-    const Resolved r = expr.size() > MaxExpressionLength ? Resolved() : resolve(expr, names);
+    const Resolved r = expr.size() > MaxLineLength ? Resolved() : resolve(expr, names);
     QString key;
     QTextStream out(&key);
     // The unit separator between the parts, a character nobody types.
@@ -598,9 +655,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         return map;
     }
 
-    if (expr.size() > MaxExpressionLength) {
-        map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("Too long: more than %1 characters").arg(QLocale(QLocale::English).toString(MaxExpressionLength));
+    if (expr.size() > MaxLineLength) {
+        map["state"] = QStringLiteral("note");
         return map;
     }
 
@@ -616,6 +672,16 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 
     const QMap<QString, QString> choices = choicesFor(choiceKey);
     const FreeText::Translation t = FreeText::translate(withReferences, choices);
+    if (expr.size() > MaxExpressionLength) {
+        // Text without anything to calculate stays a note.
+        if (!t.hasValue) {
+            map["state"] = QStringLiteral("note");
+            return map;
+        }
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("Too long: more than %1 characters").arg(QLocale(QLocale::English).toString(MaxExpressionLength));
+        return map;
+    }
 
     QVariantList remembered;
     const QMap<QString, QString> once = m_lineChoices.value(choiceKey);
@@ -665,6 +731,16 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     map["number"] = r.number;
     map["readAs"] = readAs;
     map["hasUnit"] = r.hasUnit;
+    // "Rabatt = 15 %": a name for a percentage, used as one below. Only a
+    // line that is exactly a number and a percent sign or word, not a
+    // share calculated ("15 % von 200").
+    static const QRegularExpression percentage(QStringLiteral("^[+\\-−]?\\s*\\d[\\d.,]*\\s*(?:%|prozent|percent|pct)$"),
+                                               QRegularExpression::CaseInsensitiveOption);
+    if (!parts.name.isEmpty() && !t.partial && !r.hasUnit && percentage.match(expr.trimmed()).hasMatch()) {
+        const QString percent = percentText(r.number);
+        if (!percent.isEmpty())
+            map["namedPercent"] = percent;
+    }
     // Every currency result says how old its rates are.
     if (r.ratesDate.isValid()) {
         const QLocale english(QLocale::English, QLocale::UnitedStates);
@@ -710,7 +786,7 @@ void Notepad::recalculate(int from) {
         const QVariantMap map = m_lines.at(i).toMap();
         const QString name = map.value("name").toString();
         if (!name.isEmpty())
-            names.add(Env{name, i, usable(map)});
+            names.add(envOf(map, i));
     }
     for (int i = from; i < m_lineTexts.size(); ++i) {
         const QString &text = m_lineTexts.at(i);
@@ -742,7 +818,7 @@ void Notepad::recalculate(int from) {
                     Qalc::instance().clearReference(slot);
                 m_slotVersions.insert(slot, ++m_nextVersion);
             }
-            names.add(Env{name, i, valid});
+            names.add(envOf(map, i));
         }
         m_lines << map;
         m_calculated << Calculated{key, name.isEmpty() ? 0 : m_slotVersions.value(slot)};
@@ -1257,13 +1333,26 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
         trailingEquals().match(lineText.mid(parts.exprStart, calculated - parts.exprStart));
     if (equals.hasMatch())
         calculated = parts.exprStart + int(equals.capturedStart());
+    // The names of the lines above, as the line is calculated with them.
+    Names env;
+    for (int i = 0; i < line && i < m_lines.size(); ++i) {
+        const QVariantMap map = m_lines.at(i).toMap();
+        if (!map.value("name").toString().isEmpty())
+            env.add(envOf(map, i));
+    }
     // "5 kg in lb": on the amount before the conversion word, which FreeText
-    // finds as it does when it reads the line.
+    // finds as it does when it reads the line: with the names taken out, so
+    // the "in" of a name "Gewicht in kg" is no conversion ("Gewicht in kg /
+    // Tag" is divided by a day). A conversion word found inside what took a
+    // name's place leaves the keys on the whole expression.
     // (Not in a line too long to be calculated at all.)
-    const int conversionAt =
-        calculated - parts.exprStart > MaxExpressionLength
-            ? -1
-            : FreeText::translate(lineText.mid(parts.exprStart, calculated - parts.exprStart), choicesFor(lineText)).conversionAt;
+    int conversionAt = -1;
+    if (calculated - parts.exprStart <= MaxExpressionLength) {
+        const Resolved resolved = resolve(lineText.mid(parts.exprStart, calculated - parts.exprStart), env);
+        const int at = FreeText::translate(resolved.text, choicesFor(lineText)).conversionAt;
+        if (at > 0)
+            conversionAt = resolved.typedAt(at);
+    }
     if (conversionAt > 0) {
         calculated = parts.exprStart + conversionAt;
         while (calculated > parts.exprStart && lineText.at(calculated - 1).isSpace())
@@ -1279,12 +1368,6 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
         // A conversion line stays one calc can read: libqalculate converts
         // into the target's powers itself ("(5 kg)² in lb" is in lb²), but
         // "(3 kg)² in %" has no reading, and then the key does nothing.
-        Names env;
-        for (int i = 0; i < line && i < m_lines.size(); ++i) {
-            const QVariantMap map = m_lines.at(i).toMap();
-            if (!map.value("name").toString().isEmpty())
-                env.add(Env{map.value("name").toString(), i, usable(map)});
-        }
         QString changed = lineText;
         changed.replace(parts.exprStart, calculated - parts.exprStart, text);
         const QVariantMap after = evaluatePlain(line, changed, env, lineText);

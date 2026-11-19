@@ -64,12 +64,20 @@ public:
     // "25 %"). Never takes longer than TimeoutMs: everything libqalculate
     // does for the line (calculating, converting, printing) comes out of
     // it, and a line that does not finish in time is "Too complex", as is a
-    // result too large or too small to print in time (beyond 1e±1000000).
+    // result too large or too small to print in time (beyond about
+    // 1e±100000), decided by its size alone.
     Result evaluate(const QString &english);
 
     // True when two units as FreeText writes them ("kg", "g", "m^2") are of
     // one kind; for money, when both are the same currency (EUR, eurocent).
     bool sameKind(const QString &a, const QString &b);
+    // How many of b make one a (kg, g -> 1000); 0 when they are not of one
+    // kind. For money, only units of the same currency (EUR, eurocent).
+    double unitRatio(const QString &a, const QString &b);
+    // True when the square (degree 2) or cube (3) root of a unit as FreeText
+    // writes it ("m^2", "L") is a plain unit again ("m", a length); false
+    // for "m", "km/h" or a unit that is no amount of anything.
+    bool rootIsPlain(const QString &unit, int degree);
 
     // The variable name of reference slot index, e.g. "zzcalcref3".
     static QString referenceName(int index);
@@ -81,6 +89,9 @@ public:
     // True when the name (lower case English, as FreeText produces it) is
     // a unit, function or constant libqalculate knows.
     bool knows(const QString &name) const;
+    // How many names have what they were typed as remembered (one per
+    // reference slot holding a result; for the tests).
+    int typedFormsHeld() const;
 
     // The directory libqalculate reads its rate files from. Takes effect
     // when the calculator is created and with every loadRates().

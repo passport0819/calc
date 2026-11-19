@@ -731,6 +731,44 @@ private slots:
         QCOMPARE(at(6).value("result").toString(), QString("5.50 €"));
     }
 
+    // Review round 1, RFT-6: "SEK." in capitals at a sentence's end is never
+    // seconds; "Sek." stays seconds. SEN-7: "cents" beside another currency
+    // than the euro could be that currency's cents. SEN-10: "CUP" stays the
+    // peso. SDE-6: currency signs and codes before a number stay money.
+    void readingsBesideCurrencies() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("rates.json"),
+                  ecbJson("2026-11-11", QDateTime::currentDateTimeUtc(), QJsonObject{{"USD", 1.25}, {"SEK", 10}}));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), QJsonObject{{"cup", 25}}));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("x.json")),
+                        QUrl::fromLocalFile(dir.filePath("y.json")), QString());
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setText("500 SEK.\n500 SEK. in EUR\n30 Sek. in min\n99 cents + 1 dollar\n1 $ + 50 ct\n50 Cent + 1 $\n"
+                    "50 cents in euros\n50 cents + 1 €\n5 Euro 50 Cent\n1 € + 50 eurocent\n5 CUP\n$20\nEUR 20\n"
+                    "100 SEK");
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        for (const int i : {0, 1}) {
+            QVERIFY2(!at(i).value("result").toString().contains(" s") && !at(i).value("readAs").toString().contains("second"),
+                     qPrintable(at(i).value("result").toString()));
+            QVERIFY2(at(i).value("state").toString() == "error" || at(i).value("result").toString().contains("SEK")
+                         || at(i).value("result").toString().contains("€"),
+                     qPrintable(at(i).value("state").toString() + " " + at(i).value("result").toString()));
+        }
+        QCOMPARE(at(2).value("result").toString(), QString("0.5 min"));
+        QCOMPARE(at(3).value("message").toString(), QString("not understood: “cents”"));
+        QCOMPARE(at(4).value("message").toString(), QString("not understood: “ct”"));
+        QCOMPARE(at(5).value("message").toString(), QString("not understood: “Cent”"));
+        QCOMPARE(at(6).value("result").toString(), QString("0.50 €"));
+        QCOMPARE(at(7).value("result").toString(), QString("1.50 €"));
+        QCOMPARE(at(8).value("result").toString(), QString("5.50 €"));
+        QCOMPARE(at(9).value("result").toString(), QString("1.50 €"));
+        QVERIFY2(at(10).value("result").toString().contains("CUP"), qPrintable(at(10).value("result").toString()));
+        QCOMPARE(at(11).value("result").toString(), QString("20 $"));
+        QCOMPARE(at(12).value("result").toString(), QString("20 €"));
+        QCOMPARE(at(13).value("result").toString(), QString("100 SEK"));
+    }
+
     // The error names the currency without a rate, not "in".
     void missingRateNamesTheCurrency() {
         QTemporaryDir dir;

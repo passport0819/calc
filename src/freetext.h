@@ -58,7 +58,10 @@ public:
 
     // True for a word FreeText reads itself (a unit, function, operator or
     // conversion word, or "kb", "Pfund" that ask), spelled as calc reads
-    // it: such a word cannot name a line. A name of several words is
+    // it: such a word cannot name a line. Words calc reads only since after
+    // 0.6.4 ("N", "Bar", "Mio", "Promille") are not reserved: a notepad
+    // written before may name a line with them, and below that line the
+    // name holds. A name of several words is
     // reserved when all its words are calc's, when they are one of calc's
     // phrases ("light year"), or when it begins or ends with a word that
     // joins ("in", "per", "von").
@@ -69,12 +72,18 @@ public:
     // as currencies only when they are in this set.
     static void setCurrencyCodes(const QSet<QString> &codes);
 
-    // Whether two units, as FreeText writes them ("kg", "g", "EUR"), are
-    // of one kind, so that "2 kg 500 g" is one amount; set by Qalc. Without
-    // it, amounts next to each other are not understood.
-    static void setSameKind(std::function<bool(const QString &, const QString &)> check);
-    // Counts the changes made by the two setters above: a line read before
-    // a change may read differently after it.
+    // How many of the second unit make one of the first, as FreeText writes
+    // them ("kg", "g" -> 1000), and 0 when they are not of one kind; set by
+    // Qalc. "2 kg 500 g" is one amount only when each unit is smaller than
+    // the one before. Without it, amounts next to each other are not
+    // understood.
+    static void setUnitRatio(std::function<double(const QString &, const QString &)> ratio);
+    // Whether the square (2) or cube (3) root of a unit, as FreeText writes
+    // it ("m^2", "L", "km/h"), is a plain unit again; set by Qalc. A root
+    // without parentheses takes the unit after its number only then.
+    static void setPlainRoot(std::function<bool(const QString &, int)> check);
+    // Counts the changes made by the setters above: a line read before a
+    // change may read differently after it.
     static int generation();
 
     // The English names FreeText can produce for units, functions and
