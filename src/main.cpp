@@ -71,8 +71,15 @@ void quitOnTerminationSignals(QCoreApplication *app) {
     action.sa_handler = onTerminationSignal;
     sigemptyset(&action.sa_mask);
     action.sa_flags = SA_RESTART;
-    for (const int signal : {SIGTERM, SIGINT, SIGHUP})
+    // A signal that was set to "ignore" when calc started stays ignored:
+    // "nohup calc &" is meant to outlive its terminal, and a shell ignores
+    // Ctrl+C for a program it starts in the background.
+    for (const int signal : {SIGTERM, SIGINT, SIGHUP}) {
+        struct sigaction inherited {};
+        if (sigaction(signal, nullptr, &inherited) == 0 && inherited.sa_handler == SIG_IGN)
+            continue;
         sigaction(signal, &action, nullptr);
+    }
 }
 
 // Brings calc's window to the front. Hyprland does not hand the focus to a
