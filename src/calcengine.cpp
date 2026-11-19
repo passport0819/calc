@@ -1679,7 +1679,8 @@ Real CalcEngine::binaryMath(int op, const Real &lhs, const Real &rhs) const {
         // Windows's Mod outside Programmer mode takes the sign of the divisor
         // (modrat), and x Mod 0 is x. Windows divides the exact decimals,
         // so 1 Mod 0.1 is 0; decimalRemainder does that for the numbers the
-        // display shows, and refuses a remainder it cannot know.
+        // operands stand for (clean decimals, exact whole numbers), and
+        // refuses a remainder it cannot know.
         if (b.isZero()) {
             result = a;
         } else {
@@ -1745,9 +1746,11 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
     // In degrees and gradians the angle is first reduced to less than a
     // turn, exactly, the way ratpak scales a rational: 10^99 degrees is 280
     // degrees, while 10^99 converted to radians carries more rounding than a
-    // whole turn. An angle too large to know its fraction of a turn (one
-    // that is not a short decimal, beyond 10^30 turns) is refused rather
-    // than given digits that would be guesses.
+    // whole turn; an exact whole number such as 2^140 is reduced exactly
+    // too. An angle too large to know its fraction of a turn (one with
+    // rounding noise, or one an earlier rounding changed, such as 10^99 + 90
+    // held as 10^99, beyond about 10^38 turns) is refused rather than given
+    // digits that would be guesses.
     auto reduce = [&](const Real &angle) {
         if (m_angle == 1)
             return angle;
@@ -1950,7 +1953,7 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
     case IDC_FAC:
         // Ratpak's limits: beyond 3249 the result overflows, below −1000 it
         // takes too long; negative whole numbers have no factorial.
-        // The operand is the number the display shows: −1 computed as
+        // The operand is the number it stands for: −1 computed as
         // −(sin 30° × 2) is −0.999…9 inside and must not slip past the pole.
         {
             const Real n = x.denoised();
@@ -1985,9 +1988,10 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
         result = degrees + minutes;
         break;
     }
-    // Cutting at whole numbers acts on the number the display shows, so the
-    // 11 that 3.3 ÷ 0.3 leaves (10.999…9 inside) floors to 11, as on Windows,
-    // whose rationals hold it exactly.
+    // Cutting at whole numbers acts on the number the operand stands for, so
+    // the 11 that 3.3 ÷ 0.3 leaves (10.999…9 inside) floors to 11, as on
+    // Windows, whose rationals hold it exactly, while 1 + 10^-61, which the
+    // display shows as 1, ceils to 2.
     case IDC_CEIL:
         result = x.denoised().ceil();
         break;

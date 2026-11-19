@@ -5,6 +5,7 @@
 #include <clocale>
 #include <locale.h>
 #include <cstring>
+#include <utility>
 
 namespace {
 constexpr mpfr_rnd_t Rnd = MPFR_RNDN;
@@ -45,16 +46,31 @@ QString roundedDigits(mpfr_srcptr value, int count, mpfr_exp_t *exponent, bool *
     return digits;
 }
 
-// See Real::isShortDecimal: noise is dropped by rounding to CleanDigits,
-// and what is left must have at most ShortDigits.
+// See Real::isShortDecimal. The candidate decimal is found by rounding to
+// CleanDigits, far more than the ShortDigits it may have and far fewer than
+// the 77 the value holds; it counts only when the value lies within
+// 2^-NoiseBits of it, which is room for the few units in the last place
+// that a chain of correctly rounded operations leaves (every computed whole
+// number in the tests, tan 45°, 3.3 ÷ 0.3, asin 0.5, is within 2^-254) and
+// no more: 1 + 10^-61 is 10^-61 away from 1, far outside, and keeps its
+// last digit.
 constexpr int CleanDigits = 60;
 constexpr int ShortDigits = 40;
+constexpr long NoiseBits = 240;
+
+// A whole number that the 256 bits hold exactly and that no rounding
+// produced: it stands only for itself (10^61 + 7, 2^200, 50!). A rounded
+// whole number, or one beyond 2^256 whose last digits are not held, is not.
+bool exactWhole(mpfr_srcptr value, bool rounded) {
+    return !rounded && mpfr_number_p(value) && mpfr_integer_p(value) && !mpfr_zero_p(value)
+           && mpfr_get_exp(value) <= Real::Precision;
+}
 
 // The short decimal a finite value stands for, as an integer mantissa and a
 // power of ten ("-123e-7"), without a decimal point, so that MPFR reads it
 // the same in every locale. Zero is "0e0". Returns false for a value that is
-// not short.
-bool shortDecimalText(mpfr_srcptr value, QByteArray *text) {
+// not short. An exact value (see exactWhole) must equal the decimal.
+bool shortDecimalText(mpfr_srcptr value, bool exact, QByteArray *text) {
     if (!mpfr_number_p(value))
         return false;
     if (mpfr_zero_p(value)) {
@@ -69,9 +85,25 @@ bool shortDecimalText(mpfr_srcptr value, QByteArray *text) {
     if (digits.size() > ShortDigits)
         return false;
     // 0.d1d2…dn × 10^exponent = d1d2…dn × 10^(exponent − n).
-    *text = ((negative ? "-" : "") + digits + 'e' + QString::number(static_cast<long>(exponent) - digits.size()))
-                .toLatin1();
-    return true;
+    const QByteArray candidate =
+        ((negative ? "-" : "") + digits + 'e' + QString::number(static_cast<long>(exponent) - digits.size()))
+            .toLatin1();
+    // The decimal read with 512 bits is off by 2^-512 of itself at most, so
+    // the distance measured is the value's own distance from it.
+    mpfr_t decimal, distance;
+    mpfr_inits2(2 * Real::Precision, decimal, distance, static_cast<mpfr_ptr>(nullptr));
+    mpfr_set_str(decimal, candidate.constData(), 10, Rnd);
+    mpfr_sub(distance, value, decimal, Rnd);
+    bool near = mpfr_zero_p(distance);
+    if (!near && !exact) {
+        mpfr_abs(decimal, decimal, Rnd);
+        mpfr_mul_2si(decimal, decimal, -NoiseBits, Rnd);
+        near = mpfr_cmpabs(distance, decimal) <= 0;
+    }
+    mpfr_clears(decimal, distance, static_cast<mpfr_ptr>(nullptr));
+    if (near)
+        *text = candidate;
+    return near;
 }
 } // namespace
 
@@ -79,8 +111,11 @@ Real::Real() { mpfr_init2(m_value, Precision); mpfr_set_zero(m_value, 1); }
 Real::Real(double value) { mpfr_init2(m_value, Precision); mpfr_set_d(m_value, value, Rnd); }
 Real::Real(int value) { mpfr_init2(m_value, Precision); mpfr_set_si(m_value, value, Rnd); }
 Real::Real(long long value) { mpfr_init2(m_value, Precision); mpfr_set_sj(m_value, value, Rnd); }
-Real::Real(const Real &other) { mpfr_init2(m_value, Precision); mpfr_set(m_value, other.m_value, Rnd); }
-Real::Real(Real &&other) noexcept {
+Real::Real(const Real &other) : m_rounded(other.m_rounded) {
+    mpfr_init2(m_value, Precision);
+    mpfr_set(m_value, other.m_value, Rnd);
+}
+Real::Real(Real &&other) noexcept : m_rounded(other.m_rounded) {
     // MPFR has no cheap move; swapping with a fresh value keeps both valid.
     mpfr_init2(m_value, Precision);
     mpfr_swap(m_value, other.m_value);
@@ -88,14 +123,18 @@ Real::Real(Real &&other) noexcept {
 Real::~Real() { mpfr_clear(m_value); }
 
 Real &Real::operator=(const Real &other) {
-    if (this != &other)
+    if (this != &other) {
         mpfr_set(m_value, other.m_value, Rnd);
+        m_rounded = other.m_rounded;
+    }
     return *this;
 }
 
 Real &Real::operator=(Real &&other) noexcept {
-    if (this != &other)
+    if (this != &other) {
         mpfr_swap(m_value, other.m_value);
+        std::swap(m_rounded, other.m_rounded);
+    }
     return *this;
 }
 
@@ -175,8 +214,14 @@ Real Real::fromExact(const QString &text, bool *ok) {
     return valid ? result : Real();
 }
 
-Real Real::pi() { Real r; mpfr_const_pi(r.m_value, Rnd); return r; }
-Real Real::e() { Real r; mpfr_set_ui(r.m_value, 1, Rnd); mpfr_exp(r.m_value, r.m_value, Rnd); return r; }
+Real Real::pi() { Real r; mpfr_const_pi(r.m_value, Rnd); r.m_rounded = true; return r; }
+Real Real::e() {
+    Real r;
+    mpfr_set_ui(r.m_value, 1, Rnd);
+    mpfr_exp(r.m_value, r.m_value, Rnd);
+    r.m_rounded = true;
+    return r;
+}
 Real Real::nan() { Real r; mpfr_set_nan(r.m_value); return r; }
 
 Real Real::random() {
@@ -189,17 +234,27 @@ Real Real::random() {
     return r;
 }
 
+// MPFR returns 0 when the result is exact; anything else means it had to
+// round, and the result remembers that (see isRounded).
 #define REAL_UNARY(name, fn) \
-    Real Real::name() const { Real r; fn(r.m_value, m_value, Rnd); return r; }
+    Real Real::name() const { \
+        Real r; \
+        r.m_rounded = fn(r.m_value, m_value, Rnd) != 0 || m_rounded; \
+        return r; \
+    }
 #define REAL_BINARY(op, fn) \
-    Real Real::operator op(const Real &o) const { Real r; fn(r.m_value, m_value, o.m_value, Rnd); return r; }
+    Real Real::operator op(const Real &o) const { \
+        Real r; \
+        r.m_rounded = fn(r.m_value, m_value, o.m_value, Rnd) != 0 || m_rounded || o.m_rounded; \
+        return r; \
+    }
 
 REAL_BINARY(+, mpfr_add)
 REAL_BINARY(-, mpfr_sub)
 REAL_BINARY(*, mpfr_mul)
 REAL_BINARY(/, mpfr_div)
 
-Real Real::operator-() const { Real r; mpfr_neg(r.m_value, m_value, Rnd); return r; }
+Real Real::operator-() const { Real r; mpfr_neg(r.m_value, m_value, Rnd); r.m_rounded = m_rounded; return r; }
 
 bool Real::operator==(const Real &o) const { return mpfr_equal_p(m_value, o.m_value); }
 bool Real::operator<(const Real &o) const { return mpfr_less_p(m_value, o.m_value); }
@@ -244,30 +299,34 @@ REAL_UNARY(atanh, mpfr_atanh)
 #undef REAL_UNARY
 #undef REAL_BINARY
 
-// mpfr_floor and friends take no rounding mode, so they get their own bodies.
-Real Real::floor() const { Real r; mpfr_floor(r.m_value, m_value); return r; }
-Real Real::ceil() const { Real r; mpfr_ceil(r.m_value, m_value); return r; }
-Real Real::trunc() const { Real r; mpfr_trunc(r.m_value, m_value); return r; }
-Real Real::round() const { Real r; mpfr_round(r.m_value, m_value); return r; }
+// mpfr_floor and friends take no rounding mode, so they get their own
+// bodies. Their return value says whether the result differs from the
+// operand, which is the point of them, not a rounding error: the result is
+// as exact as the operand.
+Real Real::floor() const { Real r; mpfr_floor(r.m_value, m_value); r.m_rounded = m_rounded; return r; }
+Real Real::ceil() const { Real r; mpfr_ceil(r.m_value, m_value); r.m_rounded = m_rounded; return r; }
+Real Real::trunc() const { Real r; mpfr_trunc(r.m_value, m_value); r.m_rounded = m_rounded; return r; }
+Real Real::round() const { Real r; mpfr_round(r.m_value, m_value); r.m_rounded = m_rounded; return r; }
 Real Real::frac() const { return *this - trunc(); }
 
 Real Real::fmod(const Real &divisor) const {
     Real r;
-    mpfr_fmod(r.m_value, m_value, divisor.m_value, Rnd);
+    r.m_rounded = mpfr_fmod(r.m_value, m_value, divisor.m_value, Rnd) != 0 || m_rounded || divisor.m_rounded;
     return r;
 }
 
 bool Real::isShortDecimal() const {
     QByteArray text;
-    return shortDecimalText(m_value, &text);
+    return shortDecimalText(m_value, exactWhole(m_value, m_rounded), &text);
 }
 
 Real Real::denoised() const {
     QByteArray text;
-    if (!shortDecimalText(m_value, &text))
+    if (!shortDecimalText(m_value, exactWhole(m_value, m_rounded), &text))
         return *this;
     Real r;
     mpfr_set_str(r.m_value, text.constData(), 10, Rnd);
+    r.m_rounded = m_rounded;
     return r;
 }
 
@@ -278,14 +337,36 @@ Real Real::decimalRemainder(const Real &divisor, bool *known) const {
     if (isZero())
         return Real();
 
+    // How far the remainder can be off when the operands carry rounding
+    // noise of 2^-NoiseBits: the quotient times the divisor's noise is the
+    // dividend's noise, so it is that of the larger of the two.
+    Real uncertainty = qMax(abs(), divisor.abs());
+    mpfr_mul_2si(uncertainty.m_value, uncertainty.m_value, -NoiseBits, Rnd);
+    Real digitsShown;
+    mpfr_set_str(digitsShown.m_value, "1e-34", 10, Rnd);
+    const Real allowed = divisor.abs() * digitsShown;
+    // A rounded value may have lost more than noise on its way: 10^99 + 90
+    // is held as 10^99, which is a clean decimal but not the angle that was
+    // meant. Once that loss can reach the digits of the remainder, the
+    // remainder is unknown (mod 360 of it is 10, of 10^99 it is 280).
+    if ((m_rounded || divisor.m_rounded) && uncertainty > allowed) {
+        *known = false;
+        return Real();
+    }
+
     QByteArray dividendText;
     QByteArray divisorText;
-    if (shortDecimalText(m_value, &dividendText) && shortDecimalText(divisor.m_value, &divisorText)) {
+    const bool dividendExact = exactWhole(m_value, m_rounded);
+    const bool divisorExact = exactWhole(divisor.m_value, divisor.m_rounded);
+    const bool dividendShort = shortDecimalText(m_value, dividendExact, &dividendText);
+    const bool divisorShort = shortDecimalText(divisor.m_value, divisorExact, &divisorText);
+    if ((dividendShort || dividendExact) && (divisorShort || divisorExact)) {
         // Both stand for decimals, which binary cannot hold exactly (0.1),
-        // so they are read again with enough bits that their error times the
-        // quotient stays far below the divisor: 512 bits plus the quotient's
-        // own bits. fmod is exact on what it is given, so the remainder is
-        // then off by at most a few times |divisor| × 2^-512.
+        // or are exact whole numbers. Decimals are read again with enough
+        // bits that their error times the quotient stays far below the
+        // divisor: 512 bits plus the quotient's own bits; whole numbers are
+        // copied as they are. fmod is exact on what it is given, so the
+        // remainder is then off by at most a few times |divisor| × 2^-512.
         const long gap = qMax(0L, static_cast<long>(mpfr_get_exp(m_value) - mpfr_get_exp(divisor.m_value)));
         // 2^65536 is about 10^19728: no quotient a calculator can show.
         if (gap > 65536) {
@@ -295,14 +376,22 @@ Real Real::decimalRemainder(const Real &divisor, bool *known) const {
         const mpfr_prec_t bits = 512 + gap;
         mpfr_t x, y, r, limit, distance;
         mpfr_inits2(bits, x, y, r, limit, distance, static_cast<mpfr_ptr>(nullptr));
-        mpfr_set_str(x, dividendText.constData(), 10, Rnd);
-        mpfr_set_str(y, divisorText.constData(), 10, Rnd);
+        if (dividendShort)
+            mpfr_set_str(x, dividendText.constData(), 10, Rnd);
+        else
+            mpfr_set(x, m_value, Rnd);
+        if (divisorShort)
+            mpfr_set_str(y, divisorText.constData(), 10, Rnd);
+        else
+            mpfr_set(y, divisor.m_value, Rnd);
         mpfr_fmod(r, x, y, Rnd);
-        // A remainder of two decimals with at most 40 digits each is 0 or at
-        // least |divisor| × 10^-41, so anything within |divisor| × 2^-496 of
-        // 0 or of the divisor is the error of the binary reading, and the
-        // remainder is 0 (1 mod 0.1, 5.5 mod 1.1). A dividend smaller than
-        // the divisor is its own remainder and is never snapped.
+        // The exact remainder is a whole multiple of the last digit of the
+        // dividend or the divisor, whichever is coarser, so it is 0 or at
+        // least |divisor| × 2^-300 or so (a decimal of at most 40 digits,
+        // a whole number below 2^256), and anything within |divisor| ×
+        // 2^-496 of 0 or of the divisor is the error of the binary reading:
+        // the remainder is 0 (1 mod 0.1, 5.5 mod 1.1). A dividend smaller
+        // than the divisor is its own remainder and is never snapped.
         mpfr_abs(limit, y, Rnd);
         mpfr_mul_2si(limit, limit, -496, Rnd);
         // distance = |divisor| − |remainder|.
@@ -317,33 +406,36 @@ Real Real::decimalRemainder(const Real &divisor, bool *known) const {
             mpfr_set_zero(result.m_value, 1);
         else
             mpfr_set(result.m_value, r, Rnd);
+        result.m_rounded = m_rounded || divisor.m_rounded;
         mpfr_clears(x, y, r, limit, distance, static_cast<mpfr_ptr>(nullptr));
         return result;
     }
 
-    // A value that is not short is known to about 2^-250 of itself, so the
-    // remainder of a dividend 10^30 times the divisor is known only to about
-    // 10^-45 of the divisor; beyond that its digits on screen would be
-    // guesses.
-    Real ratio;
-    mpfr_set_str(ratio.m_value, "1e30", 10, Rnd);
-    if (abs() > divisor.abs() * ratio) {
+    // Otherwise the binary values are divided, and they stand for numbers
+    // that may lie anywhere within the uncertainty around them.
+    const Real r = fmod(divisor);
+    if (abs() < divisor.abs()) {
+        // Its own remainder, unless it is the divisor within noise.
+        return divisor.abs() - abs() <= uncertainty ? Real() : r;
+    }
+    if (uncertainty > allowed) {
         *known = false;
         return Real();
     }
-    Real tiny;
-    mpfr_set_str(tiny.m_value, "1e-60", 10, Rnd);
-    const Real r = fmod(divisor);
-    if (r.abs() < abs() * tiny)
+    if (r.abs() <= uncertainty || divisor.abs() - r.abs() <= uncertainty)
         return Real();
-    if (divisor.abs() - r.abs() < qMax(abs(), divisor.abs()) * tiny)
+    // A remainder tiny next to the dividend, (1 + 10^-61) mod 1, would show
+    // digits the noise has already reached.
+    if (uncertainty > r.abs() * digitsShown) {
+        *known = false;
         return Real();
+    }
     return r;
 }
 
 Real Real::pow(const Real &exponent) const {
     Real r;
-    mpfr_pow(r.m_value, m_value, exponent.m_value, Rnd);
+    r.m_rounded = mpfr_pow(r.m_value, m_value, exponent.m_value, Rnd) != 0 || m_rounded || exponent.m_rounded;
     return r;
 }
 
@@ -355,7 +447,7 @@ Real Real::root(const Real &degree) const {
     if (degree.isInteger() && degree.abs() <= Real(1000000)) {
         const long n = static_cast<long>(degree.toLongLong());
         Real r;
-        mpfr_rootn_si(r.m_value, m_value, n, Rnd);
+        r.m_rounded = mpfr_rootn_si(r.m_value, m_value, n, Rnd) != 0 || m_rounded || degree.m_rounded;
         return r;
     }
     if (isNegative())
@@ -375,7 +467,7 @@ Real Real::factorial() const {
         return nan();
     Real r;
     Real x = *this + Real(1);
-    mpfr_gamma(r.m_value, x.m_value, Rnd);
+    r.m_rounded = mpfr_gamma(r.m_value, x.m_value, Rnd) != 0 || x.m_rounded;
     return r;
 }
 
