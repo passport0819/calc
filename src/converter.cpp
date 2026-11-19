@@ -902,6 +902,23 @@ bool Converter::paste(const QString &text) {
     // The text is read with the rule Scientific and the notepad share
     // (NumberText::plain), so "1.234,56" and "1,234.56" are both 1234.56 and
     // a pattern that rule cannot place is refused rather than guessed.
+    //
+    // That rule drops a currency sign, which is right where no unit exists.
+    // Here the sign names a currency, and dropping it would take "$100" as
+    // 100 of whatever the field shows. So a sign is kept only in Currency and
+    // only when it names the active field's currency; $ and ¥ stand for
+    // several currencies and are read as USD and JPY alone. Anywhere else a
+    // sign is refused, as before plain() was shared ("€5" is no length).
+    static const QString signs = QStringLiteral("€$£¥");
+    static const QString signCodes[] = {QStringLiteral("EUR"), QStringLiteral("USD"), QStringLiteral("GBP"),
+                                        QStringLiteral("JPY")};
+    for (const QChar ch : text) {
+        const int sign = signs.indexOf(ch);
+        if (sign < 0)
+            continue;
+        if (m_category != Currency || m_currencies.at(activeUnit()).code != signCodes[sign])
+            return false;
+    }
     const QString t = NumberText::plain(text);
     static const QRegularExpression number(QStringLiteral("^(-?)(\\d*)(\\.?)(\\d*)(?:e([-+]?\\d+))?$"));
     const QRegularExpressionMatch m = number.match(t);
