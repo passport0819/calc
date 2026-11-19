@@ -10,6 +10,33 @@ Item {
 
     signal recalled()
 
+    // Deletes one entry where it is: the model is replaced on every change,
+    // which would send the list back to the newest entries; it stays where
+    // the user was (or at its new end, when the last rows were shown).
+    function deleteEntry(index) {
+        // The entry at the top of the view and how far it is scrolled in.
+        // When the deleted one lay above it, it moves up by one; when it
+        // was the deleted one, the next takes its place.
+        let top = list.indexAt(0, list.contentY)
+        const shown = top >= 0 ? list.itemAtIndex(top) : null
+        const offset = shown ? list.contentY - shown.y : 0
+        calc.deleteHistory(index)
+        if (!shown || list.count === 0)
+            return
+        if (index < top)
+            top -= 1
+        top = Math.min(top, list.count - 1)
+        // After the reset only the rows in view are built, so the list
+        // places that entry first (which keeps it within its ends), then
+        // moves on by the part of it that was scrolled out, never past
+        // the last entry. This needs each row's height as soon as it is
+        // built (see the entry's content below).
+        list.positionViewAtIndex(top, ListView.Beginning)
+        list.forceLayout()
+        const end = Math.max(list.originY, list.originY + list.contentHeight - list.height)
+        list.contentY = Math.min(list.contentY + offset, end)
+    }
+
     ListView {
         id: list
         objectName: "historyList"
@@ -24,8 +51,11 @@ Item {
         // The entry recalls on a click; a small delete button shows on the
         // entry under the mouse, and a right-click offers "Delete", as in
         // Windows. The button lies beside the entry's recall area, not in
-        // it, so a click on it never recalls, and it works on an entry that
-        // cannot be recalled here (greyed out) too.
+        // it: the recall area starts right of the button's column, so a
+        // press there never recalls, also while the button is not shown
+        // (right after a delete, before the mouse moves, the row that slid
+        // up has no button yet). It works on an entry that cannot be
+        // recalled here (greyed out) too.
         delegate: Item {
             id: row
             required property var modelData
@@ -39,37 +69,53 @@ Item {
                 acceptedButtons: Qt.RightButton
                 onTapped: (eventPoint) => {
                     entryMenu.index = row.index
+                    entryMenu.entry = JSON.stringify(row.modelData)
                     entryMenu.popup(row, eventPoint.position)
                 }
+            }
+
+            // The whole row lights up, the delete button's column too.
+            Rectangle {
+                anchors.fill: parent
+                radius: Math.min(4, theme.radius)
+                color: entry.down ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.pressedFillAlpha)
+                     : rowHover.hovered ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.hoverFillAlpha)
+                     : "transparent"
             }
 
             AbstractButton {
                 id: entry
                 objectName: "history_" + row.index
-                anchors.fill: parent
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                anchors.left: deleteKey.right
+                // The text starts where it did when the button filled the
+                // row (8 px right of the delete button's column).
+                anchors.leftMargin: 4
                 focusPolicy: Qt.NoFocus
                 hoverEnabled: true
                 // A notepad result with a unit ("18.5 L") goes back into the
                 // notepad only; Scientific's display holds plain numbers.
                 enabled: !calc.error && (session.mode === "standard" || row.modelData.recallable !== false)
                 padding: 8
-                // Room for the delete button, kept whether it shows or not,
-                // so the text does not move under the mouse.
-                leftPadding: deleteKey.width + 12
+                leftPadding: 4
                 Accessible.role: Accessible.Button
                 Accessible.name: row.modelData.expression + " " + row.modelData.result
 
-                background: Rectangle {
-                    radius: Math.min(4, theme.radius)
-                    color: entry.down ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.pressedFillAlpha)
-                         : rowHover.hovered ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.hoverFillAlpha)
-                         : "transparent"
-                }
+                background: Item {}
 
-                contentItem: Column {
-                    spacing: 2
+                // Two lines, laid out by anchors rather than a Column: a
+                // Column learns its height only when it is next laid out,
+                // so a row just built after a delete would count as a few
+                // pixels high and the list could not keep its place.
+                contentItem: Item {
+                    implicitHeight: expressionLabel.implicitHeight + 2 + resultLabel.height
                     Label {
-                        width: parent.width
+                        id: expressionLabel
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
                         text: row.modelData.expression
                         color: theme.muted
                         font.pixelSize: Math.round(theme.fontSize * 1.05)
@@ -77,7 +123,11 @@ Item {
                         elide: Text.ElideLeft
                     }
                     Label {
-                        width: parent.width
+                        id: resultLabel
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: expressionLabel.bottom
+                        anchors.topMargin: 2
                         height: Math.round(theme.fontSize * 2.2)
                         text: row.modelData.result
                         color: theme.foreground
@@ -104,6 +154,9 @@ Item {
                 id: deleteKey
                 command: "historydelete_" + row.index
                 kind: "flat"
+                // Hidden, it keeps its place: the recall area starts right of
+                // it whether it shows or not, so the text does not move under
+                // the mouse.
                 visible: rowHover.hovered
                 anchors.left: parent.left
                 anchors.leftMargin: 4
@@ -114,15 +167,19 @@ Item {
                 contentItem: Item {
                     Glyph { anchors.centerIn: parent; name: "trash"; width: theme.fontSize * 1.2; height: width }
                 }
-                onClicked: calc.deleteHistory(row.index)
+                onClicked: root.deleteEntry(row.index)
             }
         }
     }
 
-    // The right-click menu of an entry.
+    // The right-click menu of an entry. It remembers the entry, not only
+    // its place: an entry can come in while the menu is open (an AI answer
+    // in Standard) and move the others down. Any change of the history
+    // closes the menu, and "Delete" checks the entry before it deletes.
     Menu {
         id: entryMenu
         property int index: -1
+        property string entry: ""
         padding: 4
         Material.roundedScale: theme.radius
         background: Rectangle {
@@ -135,8 +192,17 @@ Item {
         MenuItem {
             objectName: "historyMenuDelete"
             text: qsTr("Delete")
-            onTriggered: calc.deleteHistory(entryMenu.index)
+            onTriggered: {
+                const current = calc.history[entryMenu.index]
+                if (current !== undefined && JSON.stringify(current) === entryMenu.entry)
+                    root.deleteEntry(entryMenu.index)
+            }
         }
+    }
+
+    Connections {
+        target: calc
+        function onHistoryChanged() { entryMenu.close() }
     }
 
     Label {
