@@ -674,6 +674,74 @@ private slots:
         QCOMPARE(c->fromValue(), QString("-2.5"));
     }
 
+    void pasteChecksCurrencySign() {
+        // A currency sign names a currency. In Currency it is accepted only when
+        // it names the currency of the field it goes into ($ only USD, ¥ only
+        // JPY, since both signs stand for several currencies); "$100" into a
+        // Euro field must not become 100 euros. Outside Currency a sign is
+        // refused as in 0.6.4 ("€5" is no length). The value stays on refusal.
+        QTemporaryDir dir;
+        QJsonObject rates = fakeRates();
+        rates.insert("GBP", 0.84);
+        writeFile(dir.path() + "/rates.json", ratesJson("2026-11-11", QDateTime::currentDateTimeUtc(), rates));
+        writeFile(dir.path() + "/rates-market.json",
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), fakeMarket()));
+        QScopedPointer<Converter> c(make(dir.path()));
+
+        select(*c, Converter::Currency, "EUR", "USD");
+        QVERIFY(c->paste("7"));
+        QCOMPARE(c->fromValue(), QString("7"));
+        for (const QString &text : {QStringLiteral("$100"), QStringLiteral("£100"), QStringLiteral("¥100"),
+                                    QStringLiteral("100 $"), QStringLiteral("€$100"), QStringLiteral("€100 £")}) {
+            QVERIFY2(!c->paste(text), qPrintable(text));
+            QCOMPARE(c->fromValue(), QString("7"));
+        }
+        for (const auto &[text, shown] : QList<QPair<QString, QString>>{
+                 {"€100", "100"}, {"100 €", "100"}, {" € 1.234,56 ", "1,234.56"}, {"250", "250"}}) {
+            QVERIFY2(c->paste(text), qPrintable(text));
+            QCOMPARE(c->fromValue(), shown);
+        }
+        QCOMPARE(c->toValue(), QString("270")); // 250 EUR at 1.08
+
+        // The sign is checked against the active field, not the From field.
+        c->setActiveField(1);
+        QVERIFY(!c->paste("€5"));
+        QVERIFY(c->paste("$5"));
+        QCOMPARE(c->toValue(), QString("5"));
+        c->setActiveField(0);
+
+        select(*c, Converter::Currency, "GBP", "JPY");
+        QVERIFY(c->paste("£3"));
+        QCOMPARE(c->fromValue(), QString("3"));
+        QVERIFY(!c->paste("€3"));
+        QVERIFY(!c->paste("$3"));
+        c->setActiveField(1);
+        QVERIFY(c->paste("¥500"));
+        QCOMPARE(c->toValue(), QString("500"));
+        c->setActiveField(0);
+
+        // Other categories refuse any currency sign, as 0.6.4 did.
+        select(*c, Converter::Length, "in", "cm");
+        QVERIFY(c->paste("5"));
+        for (const QString &text : {QStringLiteral("€5"), QStringLiteral("$100"), QStringLiteral("5 £"),
+                                    QStringLiteral("¥5")}) {
+            QVERIFY2(!c->paste(text), qPrintable(text));
+            QCOMPARE(c->fromValue(), QString("5"));
+        }
+        QVERIFY(c->paste("1.234,5"));
+        QCOMPARE(c->fromValue(), QString("1,234.5"));
+
+        // Temperature: a minus is fine, a minus with a currency sign is not.
+        c->setCategory(Converter::Temperature);
+        QVERIFY(c->paste("-5"));
+        QCOMPARE(c->fromValue(), QString("-5"));
+        QVERIFY(!c->paste("-€5"));
+        QVERIFY(!c->paste("€-5"));
+        QCOMPARE(c->fromValue(), QString("-5"));
+        QVERIFY(c->paste("−2,5"));
+        QCOMPARE(c->fromValue(), QString("-2.5"));
+    }
+
     void currencyCrossRates() {
         QTemporaryDir dir;
         QScopedPointer<Converter> c(freshConverter(dir));
