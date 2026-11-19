@@ -28,13 +28,20 @@ enum class Kind {
 struct Entry {
     QString english;
     Kind kind;
+    // A word calc reads only since the release after 0.6.4. A notepad
+    // written before may use it as a name ("N = 12", "Bar = 200 €"), and
+    // there the name keeps its meaning (see FreeText::isReserved).
+    bool isNew = false;
 };
 
 using Dictionary = QHash<QString, Entry>;
 
-void add(Dictionary &d, const QStringList &words, const QString &english, Kind kind) {
+// Marks the entries added after 0.6.4 where they are added.
+constexpr bool New = true;
+
+void add(Dictionary &d, const QStringList &words, const QString &english, Kind kind, bool isNew = false) {
     for (const QString &word : words)
-        d.insert(word, {english, kind});
+        d.insert(word, {english, kind, isNew});
 }
 
 // Symbols that mean exactly one unit as written, upper and lower case
@@ -72,32 +79,33 @@ const Dictionary &symbols() {
         // Powers typed without a raised digit, as on any keyboard ("m2"),
         // and the German "qm", "cbm" and "ccm".
         for (const QString &length : QStringList{"m", "km", "cm", "mm", "dm"}) {
-            add(d, {length + QLatin1Char('2')}, length + QStringLiteral("^2"), U);
-            add(d, {length + QLatin1Char('3')}, length + QStringLiteral("^3"), U);
+            add(d, {length + QLatin1Char('2')}, length + QStringLiteral("^2"), U, New);
+            add(d, {length + QLatin1Char('3')}, length + QStringLiteral("^3"), U, New);
         }
-        add(d, {"qm", "sqm"}, "m^2", U);
-        add(d, {"sqft"}, "ft^2", U);
-        add(d, {"cbm"}, "m^3", U);
-        add(d, {"ccm"}, "cm^3", U);
-        add(d, {"N"}, "N", U);
-        add(d, {"kN"}, "kN", U);
-        add(d, {"Ah"}, "(A*h)", U);
-        add(d, {"mAh"}, "(mA*h)", U);
-        add(d, {"mmHg"}, "mmHg", U);
-        add(d, {"ly"}, "ly", U);
-        add(d, {"au"}, "au", U);
-        add(d, {"hp"}, "hp", U);
+        add(d, {"qm", "sqm"}, "m^2", U, New);
+        add(d, {"sqft"}, "ft^2", U, New);
+        add(d, {"cbm"}, "m^3", U, New);
+        add(d, {"ccm"}, "cm^3", U, New);
+        add(d, {"N"}, "N", U, New);
+        add(d, {"kN"}, "kN", U, New);
+        add(d, {"Ah"}, "(A*h)", U, New);
+        add(d, {"mAh"}, "(mA*h)", U, New);
+        add(d, {"mmHg"}, "mmHg", U, New);
+        add(d, {"ly"}, "ly", U, New);
+        add(d, {"au"}, "au", U, New);
+        add(d, {"hp"}, "hp", U, New);
         // The US kitchen measures, as calc's converter has them;
-        // libqalculate's own "cup", "tbsp" and "tsp" are metric.
-        add(d, {"cup"}, "cup_US", U);
-        add(d, {"tbsp"}, "tbsp_US", U);
-        add(d, {"tsp"}, "tsp_US", U);
-        add(d, {"floz"}, "fl_oz", U);
-        add(d, {"qt"}, "liq_qt", U);
-        add(d, {"DM"}, "DEM", Kind::Currency);
+        // libqalculate's own "cup", "tbsp" and "tsp" are metric. With a
+        // capital as in a recipe too; "CUP" is the Cuban peso.
+        add(d, {"cup", "Cup"}, "cup_US", U, New);
+        add(d, {"tbsp", "Tbsp"}, "tbsp_US", U, New);
+        add(d, {"tsp", "Tsp"}, "tsp_US", U, New);
+        add(d, {"floz"}, "fl_oz", U, New);
+        add(d, {"qt"}, "liq_qt", U, New);
+        add(d, {"DM"}, "DEM", Kind::Currency, New);
         // "billion" is 10^9 only in English; the German "Billion" is 10^12,
         // so only the lower-case word counts.
-        add(d, {"billion", "billions"}, "1000000000", Kind::Multiplier);
+        add(d, {"billion", "billions"}, "1000000000", Kind::Multiplier, New);
         add(d, {"π"}, "pi", Kind::Value);
         add(d, {"e"}, "e", Kind::Value);
         return d;
@@ -115,35 +123,39 @@ const Dictionary &words() {
         add(d, {"kilometer", "kilometern", "kilometre", "kilometres", "kilometers"}, "km", U);
         add(d, {"zentimeter", "zentimetern", "centimeter", "centimeters", "centimetre", "centimetres"}, "cm", U);
         add(d, {"millimeter", "millimetern", "millimeters", "millimetre", "millimetres"}, "mm", U);
-        add(d, {"dezimeter", "dezimetern", "decimeter", "decimeters", "decimetre", "decimetres"}, "dm", U);
+        add(d, {"dezimeter", "dezimetern", "decimeter", "decimeters", "decimetre", "decimetres"}, "dm", U, New);
         add(d, {"mikrometer", "micrometer", "micrometers"}, "µm", U);
         add(d, {"zoll", "inch", "inches"}, "in", U);
         add(d, {"fuß", "fuss", "foot", "feet"}, "ft", U);
         add(d, {"yard", "yards"}, "yd", U);
         add(d, {"meile", "meilen", "mile", "miles"}, "mi", U);
         add(d, {"seemeile", "seemeilen", "nautical_mile"}, "nmi", U);
-        add(d, {"lichtjahr", "lichtjahre", "lichtjahren", "lightyear", "lightyears"}, "ly", U);
+        add(d, {"lichtjahr", "lichtjahre", "lichtjahren", "lightyear", "lightyears"}, "ly", U, New);
         // Mass
         add(d, {"gramm", "gram", "grams", "gramme"}, "g", U);
         add(d, {"kilogramm", "kilogram", "kilograms", "kilo", "kilos"}, "kg", U);
         add(d, {"milligramm", "milligram", "milligrams"}, "mg", U);
-        add(d, {"mikrogramm", "microgram", "micrograms"}, "µg", U);
-        add(d, {"zentner"}, "zentner", U); // 50 kg
-        add(d, {"stone", "stones"}, "stone", U);
+        add(d, {"mikrogramm", "microgram", "micrograms"}, "µg", U, New);
+        add(d, {"zentner"}, "zentner", U, New); // 50 kg
+        add(d, {"stone", "stones"}, "stone", U, New);
         add(d, {"tonne", "tonnen", "tonnes"}, "t", U);
         add(d, {"unze", "unzen", "ounce", "ounces"}, "oz", U);
         add(d, {"pound", "pounds"}, "lb", U);
         // Time
-        add(d, {"sekunde", "sekunden", "sek", "sek.", "second", "seconds", "sec"}, "s", U);
+        add(d, {"sekunde", "sekunden", "sek", "second", "seconds", "sec"}, "s", U);
+        add(d, {"sek."}, "s", U, New);
         add(d, {"millisekunde", "millisekunden", "millisecond", "milliseconds"}, "ms", U);
-        add(d, {"minute", "minuten", "minutes", "min."}, "min", U);
-        add(d, {"stunde", "stunden", "std", "std.", "hour", "hours"}, "h", U);
+        add(d, {"minute", "minuten", "minutes"}, "min", U);
+        add(d, {"min."}, "min", U, New);
+        add(d, {"stunde", "stunden", "std", "hour", "hours"}, "h", U);
+        add(d, {"std."}, "h", U, New);
         add(d, {"tag", "tage", "tagen", "day", "days"}, "d", U);
         add(d, {"woche", "wochen", "week", "weeks"}, "week", U);
         add(d, {"monat", "monate", "monaten", "month", "months"}, "month", U);
         add(d, {"jahr", "jahre", "jahren", "year", "years"}, "year", U);
         // Volume and area
-        add(d, {"liter", "litern", "litre", "litres", "liters", "ltr"}, "L", U);
+        add(d, {"liter", "litern", "litre", "litres", "liters"}, "L", U);
+        add(d, {"ltr"}, "L", U, New);
         add(d, {"milliliter", "millilitre", "milliliters"}, "mL", U);
         add(d, {"zentiliter", "centiliter"}, "cL", U);
         add(d, {"deziliter", "deciliter"}, "dL", U);
@@ -155,23 +167,23 @@ const Dictionary &words() {
         add(d, {"quadratkilometer"}, "km^2", U);
         add(d, {"quadratzentimeter"}, "cm^2", U);
         add(d, {"hektar", "hectare", "hectares"}, "ha", U);
-        add(d, {"acre", "acres"}, "acre", U);
-        add(d, {"cups"}, "cup_US", U);
-        add(d, {"tablespoon", "tablespoons"}, "tbsp_US", U);
-        add(d, {"teaspoon", "teaspoons"}, "tsp_US", U);
-        add(d, {"pint", "pints"}, "liq_pt", U);
-        add(d, {"quart", "quarts"}, "liq_qt", U);
+        add(d, {"acre", "acres"}, "acre", U, New);
+        add(d, {"cups"}, "cup_US", U, New);
+        add(d, {"tablespoon", "tablespoons"}, "tbsp_US", U, New);
+        add(d, {"teaspoon", "teaspoons"}, "tsp_US", U, New);
+        add(d, {"pint", "pints"}, "liq_pt", U, New);
+        add(d, {"quart", "quarts"}, "liq_qt", U, New);
         // Speed
         add(d, {"stundenkilometer"}, "km/h", U);
         add(d, {"knoten", "knot", "knots"}, "knot", U);
         // Energy, power, electricity, pressure
         add(d, {"watt"}, "W", U);
         add(d, {"kilowatt"}, "kW", U);
-        add(d, {"megawatt"}, "MW", U);
-        add(d, {"gigawatt"}, "GW", U);
-        add(d, {"pferdestärke", "pferdestärken"}, "PS", U);
-        add(d, {"horsepower"}, "hp", U);
-        add(d, {"newton", "newtons"}, "N", U);
+        add(d, {"megawatt"}, "MW", U, New);
+        add(d, {"gigawatt"}, "GW", U, New);
+        add(d, {"pferdestärke", "pferdestärken"}, "PS", U, New);
+        add(d, {"horsepower"}, "hp", U, New);
+        add(d, {"newton", "newtons"}, "N", U, New);
         add(d, {"kilowattstunde", "kilowattstunden", "kilowatthour", "kilowatthours"}, "(kW*h)", U);
         add(d, {"wattstunde", "wattstunden"}, "(W*h)", U);
         add(d, {"joule"}, "J", U);
@@ -183,8 +195,8 @@ const Dictionary &words() {
         add(d, {"ampere", "amp", "amps"}, "A", U);
         add(d, {"pascal"}, "Pa", U);
         add(d, {"hektopascal", "hectopascal"}, "hPa", U);
-        add(d, {"bar"}, "bar", U); // "Bar" written as a German noun
-        add(d, {"millibar"}, "mbar", U);
+        add(d, {"bar"}, "bar", U, New); // "Bar" written as a German noun
+        add(d, {"millibar"}, "mbar", U, New);
         // Data
         add(d, {"byte", "bytes"}, "B", U);
         add(d, {"kilobyte", "kilobytes"}, "kB", U);
@@ -194,7 +206,8 @@ const Dictionary &words() {
         add(d, {"kibibyte", "kibibytes"}, "KiB", U);
         add(d, {"mebibyte", "mebibytes"}, "MiB", U);
         add(d, {"gibibyte", "gibibytes"}, "GiB", U);
-        add(d, {"bit", "bits"}, "bit", U);
+        add(d, {"bits"}, "bit", U);
+        add(d, {"bit"}, "bit", U, New); // "Bit"; "bit" is a symbol of 0.6.4
         add(d, {"kilobit", "kilobits"}, "kbit", U);
         add(d, {"megabit", "megabits"}, "Mbit", U);
         add(d, {"gigabit", "gigabits"}, "Gbit", U);
@@ -236,17 +249,17 @@ const Dictionary &words() {
         add(d, {"hoch"}, "^", Kind::Operator);
         add(d, {"pro", "per"}, "/", Kind::Operator);
         add(d, {"prozent", "percent", "pct"}, "%", Kind::Postfix);
-        add(d, {"promille", "permille"}, "‰", Kind::Postfix);
-        add(d, {"mod", "modulo"}, "mod", Kind::Operator);
-        add(d, {"divided"}, "/", Kind::Operator);
-        add(d, {"multiplied"}, "*", Kind::Operator);
-        add(d, {"squared"}, "^2", Kind::Postfix);
-        add(d, {"cubed"}, "^3", Kind::Postfix);
+        add(d, {"promille", "permille"}, "‰", Kind::Postfix, New);
+        add(d, {"mod", "modulo"}, "mod", Kind::Operator, New);
+        add(d, {"divided"}, "/", Kind::Operator, New);
+        add(d, {"multiplied"}, "*", Kind::Operator, New);
+        add(d, {"squared"}, "^2", Kind::Postfix, New);
+        add(d, {"cubed"}, "^3", Kind::Postfix, New);
         // Amounts in words after a number: "1,5 Mio", "3 Millionen".
         const Kind M = Kind::Multiplier;
-        add(d, {"tsd", "tsd.", "tausend", "thousand", "thousands"}, "1000", M);
-        add(d, {"mio", "mio.", "million", "millionen", "millions"}, "1000000", M);
-        add(d, {"mrd", "mrd.", "milliarde", "milliarden"}, "1000000000", M);
+        add(d, {"tsd", "tsd.", "tausend", "thousand", "thousands"}, "1000", M, New);
+        add(d, {"mio", "mio.", "million", "millionen", "millions"}, "1000000", M, New);
+        add(d, {"mrd", "mrd.", "milliarde", "milliarden"}, "1000000000", M, New);
         add(d, {"wurzel", "quadratwurzel"}, "√", Kind::Prefix);
         // Conversion words: which of them is the conversion is decided
         // from where they stand.
@@ -288,17 +301,26 @@ struct Token {
     // hyphen), pasted from a web page: it separates like a space, but
     // counts as no space typed.
     bool invisible = false;
+    // Read by a dictionary entry calc has only since after 0.6.4.
+    bool newWord = false;
+    // A number with an amount in words joined to it ("2 Mrd").
+    bool multiplied = false;
 };
 
+// Every format character (zero-width space, byte order mark, the marks
+// and isolates of right-to-left text) and the soft hyphen.
 bool isInvisible(QChar c) {
-    const char16_t u = c.unicode();
-    return (u >= 0x200B && u <= 0x200D) || u == 0xFEFF || u == 0x2060 || u == 0x00AD;
+    return c.category() == QChar::Other_Format || c.unicode() == 0x00AD;
 }
 
 // Abbreviations that may end in a full stop ("Std.", "Mio."); the stop is
-// part of the word then, not a decimal point or a sentence's end.
+// part of the word then, not a decimal point or a sentence's end. Not
+// "SEK.": in capitals that is the Swedish krona at a sentence's end, never
+// seconds.
 bool takesFullStop(const QString &word) {
     static const QSet<QString> words = {"std", "min", "sek", "mio", "mrd", "tsd"};
+    if (word.toLower() == QLatin1String("sek"))
+        return word == QLatin1String("sek") || word == QLatin1String("Sek");
     return words.contains(word.toLower());
 }
 
@@ -312,9 +334,11 @@ bool isWordChar(QChar c) {
 }
 
 // The numbers as typed: digits with '.' or ',' between them, or a leading
-// separator (",5"), and an optional exponent ("1e5", "2,5E-3").
+// separator (",5"), and an optional exponent ("1e5", "2,5E-3", and
+// "3e−20" with the minus sign calc itself prints).
 const QRegularExpression &numberPattern() {
-    static const QRegularExpression re(QStringLiteral("\\G(?:\\d+(?:[.,]\\d+)*|[.,]\\d+)(?:[eE][+-]?\\d+)?"));
+    static const QRegularExpression re(
+        QStringLiteral("\\G(?:\\d+(?:[.,]\\d+)*|[.,]\\d+)(?:[eE][+\\-\\x{2212}]?\\d+)?"));
     return re;
 }
 
@@ -368,7 +392,10 @@ QList<Token> tokenize(const QString &input) {
             continue;
         }
         Token t;
-        if (input.mid(i, 2) == QLatin1String("->") || input.mid(i, 2) == QLatin1String("=>")) {
+        // "**" typed together is the power, as in many programming
+        // languages ("2**3" is 8); "* *" with a space stays two operators.
+        if (input.mid(i, 2) == QLatin1String("->") || input.mid(i, 2) == QLatin1String("=>")
+            || input.mid(i, 2) == QLatin1String("**")) {
             t.text = input.mid(i, 2);
             i += 2;
         } else if (c.isHighSurrogate() && i + 1 < input.size() && input.at(i + 1).isLowSurrogate()) {
@@ -411,13 +438,14 @@ QString lower(const QString &s) { return s.toLower(); }
 // or a thousands separator; then the answer in choices decides, or a
 // question is raised. Anything else malformed returns an empty string.
 QString readNumber(const QString &typed, const QMap<QString, QString> &choices, FreeText::Translation &out) {
-    static const QRegularExpression exponentPattern(QStringLiteral("[eE][+-]?\\d+$"));
+    static const QRegularExpression exponentPattern(QStringLiteral("[eE][+\\-\\x{2212}]?\\d+$"));
     QString mantissa = typed;
     QString exponent;
     const QRegularExpressionMatch e = exponentPattern.match(typed);
     if (e.hasMatch()) {
         exponent = e.captured().toLower();
         mantissa.chop(exponent.size());
+        exponent.replace(QChar(0x2212), QLatin1Char('-'));
     }
     if (mantissa.startsWith(QLatin1Char('.')) || mantissa.startsWith(QLatin1Char(',')))
         mantissa.prepend(QLatin1Char('0'));
@@ -552,8 +580,15 @@ QSet<QString> &currencyCodeSet() {
     return codes;
 }
 
-std::function<bool(const QString &, const QString &)> &sameKindCheck() {
-    static std::function<bool(const QString &, const QString &)> check;
+std::function<double(const QString &, const QString &)> &unitRatio() {
+    static std::function<double(const QString &, const QString &)> ratio;
+    return ratio;
+}
+
+// Roots of units that come out as a plain amount ("m^2", "L" for a cube
+// root), as Qalc answers.
+std::function<bool(const QString &, int)> &plainRoot() {
+    static std::function<bool(const QString &, int)> check;
     return check;
 }
 
@@ -578,6 +613,54 @@ void joinCurrencyNames(QList<Token> &tokens) {
     }
 }
 
+// A power word or sign after another power applies to the whole value
+// before it, as spoken: "2 cubed squared" and "2³ squared" are (2³)² = 64,
+// "2 squared hoch 3" (2²)³; libqalculate would read 2^3^2 as 2^(3^2).
+// Powers typed with '^' only ("2^3^2") keep libqalculate's reading.
+void groupPowers(QStringList &parts, QList<bool> &spaced) {
+    auto isPower = [](const QString &p) { return p.size() > 1 && p.startsWith(QLatin1Char('^')); };
+    auto isSign = [](const QString &p) { return p == QLatin1String("-") || p == QLatin1String("+"); };
+    // Where the term that ends at part e starts.
+    std::function<int(int)> termStart = [&](int e) -> int {
+        if (parts.at(e) == QLatin1String(")")) {
+            int depth = 0;
+            for (int m = e; m >= 0; --m) {
+                depth += parts.at(m) == QLatin1String(")") ? 1 : parts.at(m) == QLatin1String("(") ? -1 : 0;
+                if (depth == 0)
+                    return m > 0 && (functionNames().contains(parts.at(m - 1)) || parts.at(m - 1) == QStringLiteral("√"))
+                               ? m - 1
+                               : m;
+            }
+            return 0;
+        }
+        if ((isPower(parts.at(e)) || parts.at(e) == QLatin1String("!")) && e > 0)
+            return termStart(e - 1);
+        return e;
+    };
+    // The power before s, if any: where its base ends.
+    auto baseBefore = [&](int s) {
+        if (s >= 2 && parts.at(s - 1) == QLatin1String("^"))
+            return s - 2;
+        if (s >= 3 && isSign(parts.at(s - 1)) && parts.at(s - 2) == QLatin1String("^"))
+            return s - 3;
+        return -1;
+    };
+    for (int k = 1; k < parts.size(); ++k) {
+        const bool afterPower = isPower(parts.at(k - 1)) || baseBefore(termStart(k - 1)) >= 0;
+        if (!((isPower(parts.at(k)) && afterPower) || (parts.at(k) == QLatin1String("^") && isPower(parts.at(k - 1)))))
+            continue;
+        int start = termStart(k - 1);
+        for (int base = baseBefore(start); base >= 0; base = baseBefore(start))
+            start = termStart(base);
+        parts.insert(k, QStringLiteral(")"));
+        spaced.insert(k, false);
+        parts.insert(start, QStringLiteral("("));
+        spaced.insert(start, spaced.at(start));
+        spaced[start + 1] = false;
+        k += 2;
+    }
+}
+
 } // namespace
 
 namespace {
@@ -592,8 +675,13 @@ void FreeText::setCurrencyCodes(const QSet<QString> &codes) {
     ++readingGeneration();
 }
 
-void FreeText::setSameKind(std::function<bool(const QString &, const QString &)> check) {
-    sameKindCheck() = std::move(check);
+void FreeText::setUnitRatio(std::function<double(const QString &, const QString &)> ratio) {
+    unitRatio() = std::move(ratio);
+    ++readingGeneration();
+}
+
+void FreeText::setPlainRoot(std::function<bool(const QString &, int)> check) {
+    plainRoot() = std::move(check);
     ++readingGeneration();
 }
 
@@ -621,14 +709,18 @@ bool FreeText::isReserved(const QString &name) {
             if (w == QLatin1String("x") || w == QLatin1String("von") || w == QLatin1String("of"))
                 return true;
             const auto it = words().constFind(w);
-            return it != words().cend()
+            return it != words().cend() && !it->isNew
                    && (it->kind == Kind::Operator || it->kind == Kind::Candidate || it->kind == Kind::Prefix);
         };
         return joins(parts.constFirst()) || joins(parts.constLast());
     }
-    // "kb", "Pfund": words that ask what they mean, in any case.
+    // "kb", "Pfund": words that ask what they mean, in any case. A word calc
+    // reads only since after 0.6.4 may name a line, as it could then.
     static const QSet<QString> asking = {"kb", "mb", "gb", "tb", "pfund", "pfd"};
-    return symbols().contains(n) || words().contains(lower(n)) || asking.contains(lower(n))
+    const auto symbol = symbols().constFind(n);
+    const auto word = words().constFind(lower(n));
+    return (symbol != symbols().cend() && !symbol->isNew) || (word != words().cend() && !word->isNew)
+           || asking.contains(lower(n))
            || lower(n) == QLatin1String("x") || lower(n) == QLatin1String("von") || lower(n) == QLatin1String("of");
 }
 
@@ -691,10 +783,16 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 const Entry &e = symbols().value(t.text);
                 t.kind = e.kind;
                 t.english = e.english;
+                t.newWord = e.isNew;
+            } else if (lower(t.text) == QLatin1String("mm") && t.text.at(0) == QLatin1Char('M')) {
+                // "Mm" would be the megametre, a billion times "mm"; "MM"
+                // could be either. Neither is read as millimetres.
+                t.kind = Kind::Unknown;
             } else if (words().contains(lower(t.text))) {
                 const Entry &e = words().value(lower(t.text));
                 t.kind = e.kind;
                 t.english = e.english;
+                t.newWord = e.isNew;
             } else if (lower(t.text) == QLatin1String("x")) {
                 t.kind = Kind::Operator; // checked below: only between values
                 t.english = QStringLiteral("*");
@@ -715,7 +813,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             {"·", {"*", Kind::Operator}}, {"⋅", {"*", Kind::Operator}}, {"/", {"/", Kind::Operator}},
             {"÷", {"/", Kind::Operator}}, {":", {"/", Kind::Operator}}, {"^", {"^", Kind::Operator}},
             {"(", {"(", Kind::Open}},     {")", {")", Kind::Close}},     {"%", {"%", Kind::Postfix}},
-            {"‰", {"‰", Kind::Postfix}},
+            {"‰", {"‰", Kind::Postfix}},  {"**", {"^", Kind::Operator}},
             {"!", {"!", Kind::Postfix}},  {"²", {"^2", Kind::Postfix}},  {"³", {"^3", Kind::Postfix}},
             {"√", {"√", Kind::Prefix}},   {"→", {"to", Kind::Candidate}}, {"->", {"to", Kind::Candidate}},
             {"=>", {"to", Kind::Candidate}}, {"€", {"EUR", Kind::Currency}}, {"$", {"USD", Kind::Currency}},
@@ -736,6 +834,34 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         if (!t.space && t.kind == Kind::Currency
             && (t.english == QLatin1String("eurocent") || currencyCodeSet().contains(t.english)))
             t.kind = Kind::Unit;
+
+    // "Bar 50 €", "Min. 5 €": a word calc reads as a unit only since after
+    // 0.6.4, at the start of a line before a number, is a label there more
+    // likely than a unit, so it stays not understood, as in 0.6.4. The old
+    // ones keep their reading ("kg 5", "EUR 20").
+    if (const int first = nextSolid(tokens, 0); first >= 0) {
+        Token &t = tokens[first];
+        const int n = nextSolid(tokens, first + 1);
+        if (t.newWord && (t.kind == Kind::Unit || t.kind == Kind::Currency) && n >= 0
+            && tokens.at(n).kind == Kind::Number)
+            t.kind = Kind::Unknown;
+    }
+
+    // "Cent", "cents", "ct" are euro cents. Beside another currency they
+    // could be that currency's cents ("99 cents + 1 dollar"): not understood.
+    {
+        bool otherCurrency = false;
+        for (const Token &t : std::as_const(tokens))
+            if (!t.space && (t.kind == Kind::Currency || t.kind == Kind::Unit)
+                && t.english != QLatin1String("EUR") && t.english != QLatin1String("eurocent")
+                && (t.kind == Kind::Currency || currencyCodeSet().contains(t.english)))
+                otherCurrency = true;
+        if (otherCurrency)
+            for (Token &t : tokens)
+                if (!t.space && t.kind == Kind::Unit && t.english == QLatin1String("eurocent")
+                    && QStringList{"cent", "cents", "ct"}.contains(lower(t.text)))
+                    t.kind = Kind::Unknown;
+    }
 
     // 2. Phrases of several words.
     for (int i = 0; i < tokens.size(); ++i) {
@@ -805,7 +931,9 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                     || w == QLatin1String("kubikwurzel"))
                    && (next == QLatin1String("aus") || next == QLatin1String("von") || next == QLatin1String("of"))) {
             swallowNext();
-        } else if (w == QLatin1String("grad") && (next == QLatin1String("celsius") || next == QLatin1String("fahrenheit"))) {
+        } else if ((w == QLatin1String("grad") || w == QLatin1String("degree") || w == QLatin1String("degrees"))
+                   && (next == QLatin1String("celsius") || next == QLatin1String("fahrenheit"))) {
+            // "100 Grad Celsius", "100 degrees Fahrenheit": the scale alone.
             t.kind = Kind::Operator;
             t.english.clear();
         } else if ((t.kind == Kind::Postfix && (t.english == QLatin1String("%") || t.english == QStringLiteral("‰")))
@@ -843,18 +971,33 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
 
     // "1,5 Mio", "3 Tausend": the amount in words belongs to the number
     // right before it, as one value, so "2 Mrd / 80 Mio" is 25. Anywhere
-    // else ("Mio Euro", the exponent in "10 ^ 2 Mio") it is not understood.
+    // else ("Mio Euro", the exponent in "10 ^ 2 Mio" or "2^-1 Tsd") it is
+    // not understood. After a division only when what is divided is an
+    // amount in words too: "1/2 Mio" may be half a million or one two-
+    // millionth, "100 / 2 Mio" fifty million or 0.00005.
     for (int i = 0; i < tokens.size(); ++i) {
         if (tokens.at(i).space || tokens.at(i).kind != Kind::Multiplier)
             continue;
         const int p = previousSolid(tokens, i - 1);
-        const int before = p >= 0 ? previousSolid(tokens, p - 1) : -1;
-        const bool exponent = before >= 0 && tokens.at(before).kind == Kind::Operator
-                              && tokens.at(before).english == QLatin1String("^");
-        if (p < 0 || tokens.at(p).kind != Kind::Number || exponent) {
+        int before = p >= 0 ? previousSolid(tokens, p - 1) : -1;
+        auto isOperator = [&tokens](int at, const char *english) {
+            return at >= 0 && tokens.at(at).kind == Kind::Operator && tokens.at(at).english == QLatin1String(english);
+        };
+        // A sign belongs to the number: "2 ^ -1 Mio" is still an exponent.
+        if (isOperator(before, "-") || isOperator(before, "+")) {
+            const int sign = before;
+            const int operand = previousSolid(tokens, sign - 1);
+            if (operand >= 0 && tokens.at(operand).kind == Kind::Operator)
+                before = operand;
+        }
+        const bool exponent = isOperator(before, "^");
+        const int dividend = isOperator(before, "/") ? previousSolid(tokens, before - 1) : -1;
+        const bool divisor = isOperator(before, "/") && !(dividend >= 0 && tokens.at(dividend).multiplied);
+        if (p < 0 || tokens.at(p).kind != Kind::Number || exponent || divisor) {
             tokens[i].kind = Kind::Unknown;
             continue;
         }
+        tokens[p].multiplied = true;
         tokens[p].english = QStringLiteral("(%1*%2)").arg(tokens.at(p).english, tokens.at(i).english);
         // One token from here on, with the text as typed ("1,5 Mio").
         for (int j = p + 1; j <= i; ++j)
@@ -889,12 +1032,50 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         if (previousSolid(tokens, i - 1) < 0)
             continue;
         // "0,25 in %", "3/4 as percent": the value shown in percent, never
-        // the inch. Qalc refuses it for a value with a unit.
+        // the inch. Qalc refuses it for a value with a unit. Around the
+        // whole line, parentheses change nothing ("(1/4 in %)"); anything
+        // else after it ("0,5 in % * 2", "1/4 in % von 200") has no reading
+        // calc could be sure of.
         const int target = nextSolid(tokens, i + 1);
-        if (target >= 0 && nextSolid(tokens, target + 1) < 0 && tokens.at(target).kind == Kind::Postfix
-            && tokens.at(target).english == QLatin1String("%")) {
-            conversion = i;
-            tokens[target].kind = Kind::Unit;
+        if (target >= 0 && tokens.at(target).kind == Kind::Postfix && tokens.at(target).english == QLatin1String("%")) {
+            QList<int> closes, opens;
+            bool other = false;
+            for (int j = nextSolid(tokens, target + 1); j >= 0; j = nextSolid(tokens, j + 1)) {
+                if (tokens.at(j).kind == Kind::Close)
+                    closes << j;
+                else
+                    other = true;
+            }
+            for (int j = nextSolid(tokens, 0); j >= 0 && opens.size() < closes.size(); j = nextSolid(tokens, j + 1)) {
+                if (tokens.at(j).kind != Kind::Open)
+                    break;
+                opens << j;
+            }
+            // The leading parentheses must be the ones the trailing close.
+            int depth = 0;
+            bool enclosing = !other && opens.size() == closes.size();
+            for (int j = opens.isEmpty() ? i : opens.last() + 1; enclosing && j < i; ++j) {
+                if (tokens.at(j).space)
+                    continue;
+                depth += tokens.at(j).kind == Kind::Open ? 1 : tokens.at(j).kind == Kind::Close ? -1 : 0;
+                enclosing = depth >= 0;
+            }
+            if (enclosing && depth == 0) {
+                for (int k = closes.size() - 1; k >= 0; --k)
+                    tokens.removeAt(closes.at(k));
+                for (int k = opens.size() - 1; k >= 0; --k)
+                    tokens.removeAt(opens.at(k));
+                conversion = i - int(opens.size());
+                tokens[target - opens.size()].kind = Kind::Unit;
+            } else {
+                QString typed;
+                for (int j = i; j <= target; ++j)
+                    if (!tokens.at(j).invisible)
+                        typed += tokens.at(j).text;
+                if (out.unknownWord.isEmpty())
+                    out.unknownWord = typed.trimmed();
+                tokens[i].kind = Kind::Unknown;
+            }
             break;
         }
         bool unit = false;
@@ -968,17 +1149,42 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             out.unknownWord = what;
     };
 
-    // Amounts next to each other with nothing between them. Of one kind
-    // they are one amount and added up, as spoken: "2 kg 500 g" is 2.5 kg,
-    // "1 h 30 min" 90 min (libqalculate itself would add only some pairs
-    // and multiply the rest: 2 kg × 500 g). The sum is one value in
-    // parentheses, so "1 h 30 min * 2" doubles all of it. Amounts of two
-    // kinds ("2 kg 3 m"), and a bare number after an amount ("5 Euro 50",
-    // "1 m 80"), have no reading calc could be sure of: not understood.
+    // Amounts next to each other with nothing between them. Of one kind,
+    // each unit smaller than the one before, they are one amount and added
+    // up, as spoken: "2 kg 500 g" is 2.5 kg, "1 h 30 min" 90 min
+    // (libqalculate itself would add only some pairs and multiply the
+    // rest: 2 kg × 500 g). The sum is one value in parentheses, so
+    // "1 h 30 min * 2" doubles all of it. Amounts of two kinds ("2 kg 3 m"),
+    // the same or a larger unit again ("4 m 5 m" may be a room of 4 by 5,
+    // "30 min 1 h"), and a bare number after an amount ("5 Euro 50",
+    // "1 m 80") have no reading calc could be sure of: not understood.
+    auto isOperator = [&tokens](int at, const char *english) {
+        return at >= 0 && tokens.at(at).kind == Kind::Operator && tokens.at(at).english == QLatin1String(english);
+    };
+    // Where the term that ends at token at begins: a number, a name, or a
+    // whole parenthesis; -1 for anything else.
+    auto termStart = [&tokens](int at) {
+        if (at < 0)
+            return -1;
+        if (tokens.at(at).kind == Kind::Number || tokens.at(at).kind == Kind::Value)
+            return at;
+        if (tokens.at(at).kind != Kind::Close)
+            return -1;
+        int depth = 0;
+        for (int j = at; j >= 0; --j) {
+            depth += tokens.at(j).kind == Kind::Close ? 1 : tokens.at(j).kind == Kind::Open ? -1 : 0;
+            if (depth == 0)
+                return j;
+        }
+        return -1;
+    };
     for (int a = 0; a < tokens.size(); ++a) {
         if (tokens.at(a).space || tokens.at(a).kind != Kind::Number)
             continue;
-        const int b = nextSolid(tokens, a + 1);
+        // "2² m 50 cm": the power belongs to the number.
+        int b = nextSolid(tokens, a + 1);
+        while (b >= 0 && tokens.at(b).kind == Kind::Postfix && tokens.at(b).english.startsWith(QLatin1Char('^')))
+            b = nextSolid(tokens, b + 1);
         if (b < 0 || tokens.at(b).kind != Kind::Unit)
             continue;
         const int c = nextSolid(tokens, b + 1);
@@ -1001,7 +1207,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                                          || tokens.at(d + 1).english == QLatin1String("^")))
                                     || (tokens.at(d + 1).kind == Kind::Postfix
                                         && tokens.at(d + 1).english.startsWith(QLatin1Char('^'))));
-            if (goesOn || !sameKindCheck() || !sameKindCheck()(tokens.at(unit).english, tokens.at(d).english)) {
+            if (goesOn || !unitRatio() || !(unitRatio()(tokens.at(unit).english, tokens.at(d).english) > 1)) {
                 refuse(typed(a, d));
                 refused = true;
                 break;
@@ -1018,6 +1224,44 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             a = number;
             continue;
         }
+        // A power or a fraction in front belongs to the first number, as
+        // in "2^2 m" or "1/2 kg" alone: "3^2 m 20 cm" is 9.2 m, "1/2 kg
+        // 500 g" 1 kg. The sum then starts with the whole power or
+        // fraction, never in its exponent or denominator. A spaced
+        // division divides by the whole amount ("10 / 2 kg 500 g"); a
+        // root takes the first number ("Wurzel aus 2 m 50 cm").
+        int start = a;
+        for (bool more = true; more;) {
+            more = false;
+            int before = previousSolid(tokens, start - 1);
+            if (isOperator(before, "-") || isOperator(before, "+")) {
+                const int operand = previousSolid(tokens, before - 1);
+                if (isOperator(operand, "^"))
+                    before = operand;
+            }
+            const bool fraction = isOperator(before, "/") && before == start - 1 && before > 0
+                                  && !tokens.at(before - 1).space && tokens.at(before - 1).kind == Kind::Number;
+            if (isOperator(before, "^") || fraction) {
+                const int base = termStart(previousSolid(tokens, before - 1));
+                if (base < 0) {
+                    refuse(typed(before, end));
+                    refused = true;
+                    break;
+                }
+                start = base;
+                more = true; // "2^3^2 m 5 cm"
+            } else if (before >= 0
+                       && ((tokens.at(before).kind == Kind::Prefix && tokens.at(before).english == QStringLiteral("√"))
+                           || (tokens.at(before).kind == Kind::Function
+                               && (tokens.at(before).english == QLatin1String("sqrt")
+                                   || tokens.at(before).english == QLatin1String("cbrt"))))) {
+                start = before;
+            }
+        }
+        if (refused) {
+            a = number;
+            continue;
+        }
         Token open, close, plus;
         open.kind = Kind::Open;
         open.english = QStringLiteral("(");
@@ -1028,7 +1272,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         tokens.insert(end + 1, close);
         for (int k = pluses.size() - 1; k >= 0; --k)
             tokens.insert(pluses.at(k) + 1, plus);
-        tokens.insert(a, open);
+        tokens.insert(start, open);
         a = end + int(pluses.size()) + 2;
     }
 
@@ -1119,53 +1363,141 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             const int n = nextSolid(tokens, i + 1);
             if (n >= 0 && tokens.at(n).kind == Kind::Number) {
                 // The argument is the number with the powers and factorial
-                // right after it, as in written maths ("log 10^3" is 3,
-                // "sqrt 3!" the root of 6). A root takes the whole amount:
-                // "Wurzel aus 16 m²" is 4 m, "Wurzel aus 25 %" 0.5. Any
-                // other function takes an angle unit with the number.
+                // right after it, as in written maths ("log 10^3" and
+                // "log 10^(1+2)" are 3, "sqrt 3!" the root of 6). Any other
+                // function takes an angle unit with the number. A root takes
+                // the unit after the number only when the root of the unit is
+                // a plain unit again: "Wurzel aus 16 m²" is 4 m, "Wurzel aus
+                // 16 m²/s²" 4 m/s, "Wurzel aus 25 %" 0.5; otherwise the unit
+                // follows the root of the number, as in 0.6.4 ("√16 km/h" is
+                // 4 km/h, "√9 m" 3 m).
                 int end = n;
-                QString argument = tokens.at(n).english;
+                QStringList argument{tokens.at(n).english};
+                QList<bool> argumentSpaced{false};
                 while (true) {
                     const int j = nextSolid(tokens, end + 1);
                     if (j < 0)
                         break;
                     const Token &u = tokens.at(j);
                     if (u.kind == Kind::Postfix && (u.english.startsWith(QLatin1Char('^')) || u.english == QLatin1String("!"))) {
-                        argument += u.english;
+                        argument << u.english;
+                        argumentSpaced << false;
                         end = j;
                         continue;
                     }
                     if (u.kind == Kind::Operator && u.english == QLatin1String("^")) {
                         int k = nextSolid(tokens, j + 1);
                         QString sign;
-                        if (k >= 0 && tokens.at(k).kind == Kind::Operator && tokens.at(k).english == QLatin1String("-")) {
-                            sign = QStringLiteral("-");
+                        if (k >= 0 && tokens.at(k).kind == Kind::Operator
+                            && (tokens.at(k).english == QLatin1String("-") || tokens.at(k).english == QLatin1String("+"))) {
+                            sign = tokens.at(k).english;
                             k = nextSolid(tokens, k + 1);
                         }
-                        if (k < 0 || tokens.at(k).kind != Kind::Number)
+                        if (k < 0)
+                            break; // "log 10^": still being typed
+                        QString exponent;
+                        if (tokens.at(k).kind == Kind::Number || tokens.at(k).kind == Kind::Value) {
+                            exponent = tokens.at(k).english;
+                        } else if (tokens.at(k).kind == Kind::Open) {
+                            // "log 10^(1+2)": the parenthesis whole, when it
+                            // holds plain arithmetic only.
+                            int level = 0;
+                            int close = -1;
+                            bool plain = true;
+                            QStringList group;
+                            for (int m = k; m < tokens.size() && close < 0; ++m) {
+                                const Token &g = tokens.at(m);
+                                if (g.space)
+                                    continue;
+                                if (g.kind == Kind::Open)
+                                    ++level;
+                                else if (g.kind == Kind::Close && --level == 0)
+                                    close = m;
+                                else if (!(g.kind == Kind::Number || g.kind == Kind::Value || g.kind == Kind::Close
+                                           || (g.kind == Kind::Operator && !g.english.isEmpty())))
+                                    plain = false;
+                                group << g.english;
+                            }
+                            exponent = group.join(QLatin1Char(' '));
+                            if (close < 0)
+                                break; // still being typed: libqalculate closes it
+                            if (!plain) {
+                                refuse(typed(i, close));
+                                break;
+                            }
+                            k = close;
+                        } else {
+                            // "f(n)^…" would be the power of the function's
+                            // value, not of its argument.
+                            refuse(typed(i, k));
                             break;
-                        argument += QLatin1Char('^') + sign + tokens.at(k).english;
+                        }
+                        argument << QStringLiteral("^") << sign + exponent;
+                        argumentSpaced << false << false;
                         end = k;
                         continue;
                     }
+                    if (root && u.kind == Kind::Unit) {
+                        // The unit as written: "m²", "m^2", "m²/s²", "km/h".
+                        QString unit = u.english;
+                        int last = j;
+                        while (true) {
+                            const int v = last + 1;
+                            if (v >= tokens.size() || tokens.at(v).space)
+                                break;
+                            const Token &w = tokens.at(v);
+                            if (w.kind == Kind::Postfix && w.english.startsWith(QLatin1Char('^'))) {
+                                unit += w.english;
+                                last = v;
+                            } else if (w.kind == Kind::Operator && w.english == QLatin1String("^") && v + 1 < tokens.size()
+                                       && tokens.at(v + 1).kind == Kind::Number) {
+                                unit += w.english + tokens.at(v + 1).english;
+                                last = v + 1;
+                            } else if (w.kind == Kind::Operator && w.english == QLatin1String("/") && v + 1 < tokens.size()
+                                       && tokens.at(v + 1).kind == Kind::Unit) {
+                                unit += w.english + tokens.at(v + 1).english;
+                                last = v + 1;
+                            } else {
+                                break;
+                            }
+                        }
+                        // "sqrt 16 m^2": the power spaced from the unit.
+                        const int power = nextSolid(tokens, last + 1);
+                        if (power >= 0 && last + 1 < power && tokens.at(power).kind == Kind::Operator
+                            && tokens.at(power).english == QLatin1String("^") && nextSolid(tokens, power + 1) >= 0
+                            && tokens.at(nextSolid(tokens, power + 1)).kind == Kind::Number) {
+                            unit += QLatin1Char('^') + tokens.at(nextSolid(tokens, power + 1)).english;
+                            last = nextSolid(tokens, power + 1);
+                        }
+                        if (plainRoot() && plainRoot()(unit, t.english == QLatin1String("cbrt") ? 3 : 2)) {
+                            argument << unit;
+                            argumentSpaced << true;
+                            end = last;
+                        }
+                        break;
+                    }
                     const bool angle = u.kind == Kind::Unit
                                        && (u.english == QLatin1String("deg") || u.english == QLatin1String("rad"));
-                    if ((root && u.kind == Kind::Unit) || (!root && angle)) {
-                        argument += QLatin1Char(' ') + u.english;
+                    if (!root && angle) {
+                        argument << u.english;
+                        argumentSpaced << true;
                         end = j;
-                        if (root)
-                            continue;
                         break;
                     }
                     if (root && u.kind == Kind::Postfix && u.english == QLatin1String("%")) {
-                        argument += u.english;
+                        argument << u.english;
+                        argumentSpaced << false;
                         end = j;
                     }
                     break;
                 }
+                groupPowers(argument, argumentSpaced);
+                QString joined;
+                for (int a = 0; a < argument.size(); ++a)
+                    joined += (argumentSpaced.at(a) ? QStringLiteral(" ") : QString()) + argument.at(a);
                 parts << (root ? (t.english == QLatin1String("cbrt") ? QStringLiteral("cbrt") : QStringLiteral("sqrt"))
                                : t.english)
-                             + QLatin1Char('(') + argument + QLatin1Char(')');
+                             + QLatin1Char('(') + joined + QLatin1Char(')');
                 i = end;
                 continue;
             }
@@ -1192,6 +1524,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         parts << t.english;
     }
     Q_ASSERT(parts.size() == spaced.size());
+    groupPowers(parts, spaced);
 
     // 7. A line that stops half-way: the complete part is calculated and
     // shown pale.

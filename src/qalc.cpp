@@ -234,9 +234,33 @@ bool isAmountOf(const MathStructure &m, Unit *unit) {
     return m.isMultiplication() && m.size() == 2 && m[0].isNumber() && m[1].isUnit() && m[1].unit() == unit;
 }
 
+// A unit raised to a power that is no whole number ("4 × √(m)" out of
+// "√(16 m)"), or a power with a unit in its exponent ("2^(3 m)"): no
+// amount anybody can read.
+bool unitPowerUnresolved(const MathStructure &m) {
+    if (m.isPower() && m.size() == 2) {
+        std::set<Unit *> base, exponent;
+        collectUnits(m[0], base);
+        collectUnits(m[1], exponent);
+        if (!exponent.empty())
+            return true;
+        if (!base.empty() && !(m[1].isNumber() && m[1].number().isInteger()))
+            return true;
+    }
+    for (size_t i = 0; i < m.size(); ++i)
+        if (unitPowerUnresolved(m[i]))
+            return true;
+    return false;
+}
+
 // A result calc may show: numbers and units joined by arithmetic, nothing
 // left unevaluated. why says what is wrong otherwise.
 bool isPlain(const MathStructure &m, QString &why) {
+    if (unitPowerUnresolved(m)) {
+        if (why.isEmpty())
+            why = QStringLiteral("No plain result");
+        return false;
+    }
     switch (m.type()) {
     case STRUCT_NUMBER: {
         const Number &n = m.number();
@@ -651,8 +675,11 @@ Qalc::Qalc() : d(new Private) {
     if (Unit *hp = CALCULATOR->getUnit("hp"); hp && hp->subtype() == SUBTYPE_ALIAS_UNIT)
         static_cast<AliasUnit *>(hp)->setExpression("745.69987158227022");
 
-    // "2 kg 500 g" is one amount only when both units are of one kind.
-    FreeText::setSameKind([this](const QString &a, const QString &b) { return sameKind(a, b); });
+    // "2 kg 500 g" is one amount only when both units are of one kind,
+    // the second smaller than the first.
+    FreeText::setUnitRatio([this](const QString &a, const QString &b) { return unitRatio(a, b); });
+    // "Wurzel aus 16 m²" takes the unit into the root, "√16 km/h" does not.
+    FreeText::setPlainRoot([this](const QString &unit, int degree) { return rootIsPlain(unit, degree); });
 
     EvaluationOptions &eo = d->eo;
     eo.approximation = APPROXIMATION_APPROXIMATE;
@@ -777,6 +804,10 @@ void Qalc::clearReference(int index) {
 }
 
 bool Qalc::sameKind(const QString &a, const QString &b) {
+    return unitRatio(a, b) > 0;
+}
+
+double Qalc::unitRatio(const QString &a, const QString &b) {
     const CNumericLocale cLocale;
     QString message;
     d->takeMessages(message);
@@ -796,12 +827,14 @@ bool Qalc::sameKind(const QString &a, const QString &b) {
         collectUnits(first, firstUnits);
         collectUnits(second, secondUnits);
         if (firstUnits.size() != 1 || secondUnits.size() != 1 || !first.isUnit() || !second.isUnit())
-            return false;
+            return 0;
         bool rated = false, fixed = false;
         const QString code = currencyOf(*firstUnits.begin(), d->rates, rated, fixed);
-        return !code.isEmpty() && code == currencyOf(*secondUnits.begin(), d->rates, rated, fixed);
+        if (code.isEmpty() || code != currencyOf(*secondUnits.begin(), d->rates, rated, fixed))
+            return 0;
+        // One currency: the ratio of its units is fixed (1 € = 100 ct).
     }
-    static QHash<QString, bool> known;
+    static QHash<QString, double> known;
     const QString key = a + QLatin1Char('|') + b;
     const auto found = known.constFind(key);
     if (found != known.cend())
@@ -814,8 +847,35 @@ bool Qalc::sameKind(const QString &a, const QString &b) {
     const std::string expression = QStringLiteral("(%1)/(%2)").arg(a, b).toStdString();
     const bool same = CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo) && !d->takeMessages(message)
                       && ratio.isNumber() && ratio.number().isReal() && ratio.number().isPositive();
-    known.insert(key, same);
-    return same;
+    const double value = same ? ratio.number().floatValue() : 0;
+    // Money is not kept: a rate can change; units of one currency do not.
+    if (!money)
+        known.insert(key, value);
+    return value;
+}
+
+bool Qalc::rootIsPlain(const QString &unit, int degree) {
+    const CNumericLocale cLocale;
+    static QHash<QString, bool> known;
+    const QString key = unit + QLatin1Char('|') + QString::number(degree);
+    const auto found = known.constFind(key);
+    if (found != known.cend())
+        return *found;
+    QString message;
+    d->takeMessages(message);
+    MathStructure root;
+    EvaluationOptions eo = d->eo;
+    eo.keep_prefixes = false;
+    eo.auto_post_conversion = POST_CONVERSION_OPTIMAL;
+    const std::string expression = QStringLiteral("(1 %1)^(1/%2)").arg(unit).arg(degree).toStdString();
+    std::set<Unit *> units;
+    QString why;
+    const bool plain = CALCULATOR->calculate(&root, expression, TimeoutMs, eo) && !d->takeMessages(message)
+                       && isPlain(root, why);
+    collectUnits(root, units);
+    const bool result = plain && !units.empty();
+    known.insert(key, result);
+    return result;
 }
 
 Qalc::Result Qalc::evaluate(const QString &english) {
@@ -1021,7 +1081,10 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                     break;
             }
         }
-        if (foreign && !retyped) {
+        // A root of a unit left as it is ("2 × cbrt(L)" out of the cube
+        // root of 8 L) may come out plain in other units (0.2 m).
+        const bool rootLeft = unitPowerUnresolved(value);
+        if ((foreign || rootLeft) && !retyped) {
             eo.auto_post_conversion = POST_CONVERSION_OPTIMAL;
             MathStructure again;
             if (d->calculate(again, expression, eo) && !d->takeMessages(message))
@@ -1057,7 +1120,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             value[1].setPrefix(typedPrefix);
             autoPrefixes = false;
         }
-        if (foreign || retyped || mixed) {
+        if (foreign || rootLeft || retyped || mixed) {
             resultUnits.clear();
             collectUnits(value, resultUnits);
         }

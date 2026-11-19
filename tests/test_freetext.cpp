@@ -209,6 +209,14 @@ private slots:
             {"log(0)", "Invalid input"},
             {"9^9^9", "Overflow"},
             {"10^10^10", "Overflow"},
+            // Review round 1, RFT-4, CNP-4: a root of a unit in parentheses
+            // that is no plain unit.
+            {"√(16 m)", "No plain result"},
+            {"Wurzel(4 kg)", "No plain result"},
+            {"sqrt(16 km/h)", "No plain result"},
+            {"cbrt(8 m)", "No plain result"},
+            // CNP-1: never a unit in an exponent.
+            {"2^(3 m)", "No plain result"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -593,6 +601,104 @@ private slots:
             {"5 +⁠ 3", "8"},
             {"5­ + 3", "8"},
             {"5 + ‌‍3", "8"},
+            // Review round 1, RFT-9: every format character, as left-to-right
+            // and right-to-left marks and isolates from pasted text.
+            {"5\u200E+ 3", "8"},
+            {"5 + 3\u200F", "8"},
+            {"\u20665 + 3\u2069", "8"},
+            {"\u202A5 + 3\u202C", "8"},
+            // RFT-3: a power word or sign after another power applies to
+            // the whole value before it. Typed '^' chains stay libqalculate's.
+            {"2 cubed squared", "64"},
+            {"3 squared cubed", "729"},
+            {"2³ squared", "64"},
+            {"2 squared cubed", "64"},
+            {"2 hoch 3 im Quadrat", "64"},
+            {"2³ im Quadrat", "64"},
+            {"2^3 squared", "64"},
+            {"2 squared hoch 3", "64"},
+            {"2³^2", "64"},
+            {"2 cubed squared squared", "4,096"},
+            {"(1 + 1) cubed squared", "64"},
+            {"2^3^2", "512"},
+            {"2 hoch 3 hoch 2", "512"},
+            {"(2^3)^2", "64"},
+            {"2^-3 squared", "0.015625"},
+            {"5 - 3 squared", "−4"},
+            // RFT-4, CNP-4: a root takes the unit when its root is a plain
+            // unit; otherwise the root of the number, as in 0.6.4.
+            {"√25 Quadratmeter", "5 m"},
+            {"Wurzel aus 16 m²/s²", "4 m/s"},
+            {"√16 m²/s²", "4 m/s"},
+            {"√16 km/h", "4 km/h"},
+            {"√16 m/s", "4 m/s"},
+            {"√9 m", "3 m"},
+            {"√4 kg", "2 kg"},
+            {"√16 m * 2", "8 m"},
+            {"√9 kg + 1 kg", "4 kg"},
+            {"sqrt 9 kg", "3 kg"},
+            {"√2 m", "1.414213562373095 m"},
+            {"Wurzel aus 2 m 50 cm", "1.914213562373095 m"},
+            {"Wurzel aus 16 m", "4 m"},
+            {"Kubikwurzel aus 8 Liter", "0.2 m"},
+            {"Wurzel aus 1 ha", "100 m"},
+            {"√4 €", "2 €"},
+            // RFT-7, CNP-5: compound amounts, each unit smaller than the last.
+            {"1 h 30 min 15 s", "5,415 s"},
+            {"5 Euro 50 Cent", "5.50 €"},
+            // CNP-1, SEN-1: a power or an unspaced fraction in front belongs
+            // to the first number.
+            {"3^2 m 20 cm", "9.2 m"},
+            {"2^3 h 30 min", "510 min"},
+            {"2^2 m 50 cm", "4.5 m"},
+            {"10^3 m 5 cm", "1,000.05 m"},
+            {"2^-1 h 15 min", "45 min"},
+            {"2² m 50 cm", "4.5 m"},
+            {"1/2 kg 500 g", "1 kg"},
+            {"1/2 h 15 min", "45 min"},
+            {"3/4 h 15 min", "60 min"},
+            {"1/2 cup 2 tbsp", "10 tbsp US"},
+            {"3/4 cup 2 tbsp in ml", "207.0147069375 mL"},
+            {"1/2 mi 100 yd in m", "896.112 m"},
+            {"-2 m 50 cm", "−2.5 m"},
+            {"3 * 2 m 50 cm", "7.5 m"},
+            {"10 / 2 kg 500 g", "4 kg^−1"}, // recorded: divides by the whole amount
+            // RFT-8, SDE-5, SEN-2: "**" typed together is the power.
+            {"2**3", "8"},
+            {"2 ** 3", "8"},
+            {"5 ** 2", "25"},
+            {"10**-3", "0.001"},
+            {"3 m ** 2", "3 m²"},
+            // SDE-4: "in %" around the whole line.
+            {"(1/4 in %)", "25 %"},
+            {"((0,5 in Prozent))", "50 %"},
+            // SEN-5: "degrees" before a temperature scale.
+            {"100 degrees Celsius in Fahrenheit", "212 °F"},
+            {"100 degrees Fahrenheit in Celsius", "37.77777777777778 °C"},
+            {"100 degree celsius", "100 °C"},
+            // SEN-10: kitchen measures with a capital as in recipes.
+            {"1 Cup in ml", "236.5882365 mL"},
+            {"1 Tbsp in ml", "14.78676478125 mL"},
+            {"1 Tsp in ml", "4.92892159375 mL"},
+            {"2 Cups + 1 cup", "3 cup US"},
+            // CNP-6: a parenthesised exponent goes with the number too.
+            {"log 10^(3)", "3"},
+            {"log 10^(1+2)", "3"},
+            {"log 10^-(2)", "−2"},
+            {"log 10^-2", "−2"},
+            {"ln e^(2)", "2"},
+            // CNP-8: calc's own printed exponent.
+            {"3e−20", "3e−20"},
+            {"8.271806125530277e−25", "8.271806125530277e−25"},
+            {"3e−20 * 2", "6e−20"},
+            // SDE-6: words of 0.6.4 before a number keep their reading.
+            {"kg 5", "5 kg"},
+            {"EUR 20", "20 €"},
+            // SEN-4: "mm" stays millimetres.
+            {"1 mm in km", "0.000001 km"},
+            // RFT-1: an amount in words after a division by one in words.
+            {"6 Mio / 2 Tsd", "3,000"},
+            {"1,5 Mio / 3", "500,000"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -660,6 +766,48 @@ private slots:
             {"10 ^ 2 Mio", "Mio"},
             // "Billion" is a thousand times more in German than in English.
             {"2 Billion", "Billion"},
+            // Review round 1, RFT-1: no guess between half a million and one
+            // over two million.
+            {"1/2 Mio", "Mio"},
+            {"1 / 2 Mio", "Mio"},
+            {"1:2 Mio", "Mio"},
+            {"3/4 Mio €", "Mio"},
+            {"100 / 2 Mio", "Mio"},
+            {"10 durch 2 Mio", "Mio"},
+            {"2 Mio - 1/2 Mio", "Mio"},
+            {"1/2 Tausend", "Tausend"},
+            // RFT-2: a sign between "^" and the number is still an exponent.
+            {"2^-1 Tsd", "Tsd"},
+            {"2 ^ -1 Mio", "Mio"},
+            {"10 ^ -2 Mio", "Mio"},
+            {"10 ^ +2 Mio", "Mio"},
+            // RFT-7, CNP-5: the same or a larger unit again.
+            {"4 m 5 m", "4 m 5 m"},
+            {"2 m 3 m", "2 m 3 m"},
+            {"3 € 2 €", "3 € 2 €"},
+            {"30 min 1 h", "30 min 1 h"},
+            {"20 cm 1 m", "20 cm 1 m"},
+            {"500 g 2 kg", "500 g 2 kg"},
+            {"1 ft 1 m", "1 ft 1 m"},
+            {"1 h 30 min 1 h", "1 h 30 min 1 h"},
+            {"10 kg 5 kg - 3 kg", "10 kg 5 kg"},
+            // SDE-4: "in %" with more after it.
+            {"0,5 in % * 2", "in %"},
+            {"0,5 in Prozent * 2", "in Prozent"},
+            {"1/4 in % von 200", "in %"},
+            {"3 in % von 50", "in %"},
+            {"1/2 in % + 3", "in %"},
+            {"2 * (1/4 in %)", "in %"},
+            // SDE-6: a unit word new after 0.6.4 at the start, before a number.
+            {"Bar 50 €", "Bar"},
+            {"Min. 5 €", "Min."},
+            {"N 5", "N"},
+            {"qm 20", "qm"},
+            // SEN-4: no millimetres from "Mm" or "MM".
+            {"1 Mm in km", "Mm"},
+            {"1 MM in km", "MM"},
+            // CNP-6: a function's power is plain arithmetic or nothing.
+            {"log 10^(sin 30)", "log 10^(sin 30)"},
             // NPEN-17: an emoji is named whole.
             {"5 + 3 🙂", "🙂"},
         };
@@ -990,6 +1138,44 @@ private slots:
         pad.setText("M = 5\nM * 2 m");
         QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("10 m"));
         QVERIFY(pad.lines().at(1).toMap().value("readAs").toString().startsWith("M "));
+    }
+
+    // Review round 1, RFT-5, RNP-3, CNP-11, SDE-2: a notepad written with
+    // 0.6.4 keeps its numbers. A word calc reads only since then may name a
+    // line again, and below that line the name holds, as in 0.6.4 (the
+    // results are 0.6.4's, line by line). Words calc read in 0.6.4 already
+    // stay refused as names.
+    void namesNewAfter064() {
+        Notepad pad(m_dir.filePath("none.json"));
+        auto results = [&pad]() {
+            QStringList list;
+            for (const QVariant &l : pad.lines()) {
+                const QVariantMap map = l.toMap();
+                list << (map.value("state").toString() == "ok" ? map.value("result").toString()
+                                                               : map.value("state").toString());
+            }
+            return list;
+        };
+        pad.setText("Karte = 300 €\nBar = 200 €\nKarte + Bar\nBar * 2\nPromille = 0,8\nPromille * 2\nN = 12\n"
+                    "100 € / N\nN * 2\nn = 3\n5 N\n2 * N");
+        QCOMPARE(results(), QStringList({"300 €", "200 €", "500 €", "400 €", "0.8", "1.6", "12", "8.33 €", "24", "3",
+                                         "15", "6"}));
+        pad.setText("qm = 80\nqm * 12 €\nDM = 100\nDM * 2\ncup = 4\ncup * 3\nAh = 2\nAh * 3\nhp = 7\nhp * 2\n"
+                    "au = 3\nau + 1\nmod = 5\nmod + 1\nMio = 5\nMio * 2\nTausend = 2\nTausend + 1\nsquared = 3\n"
+                    "squared * 2\nBit = 8\nBit * 2\nstone = 6\nstone + 1\nZentner = 9\nZentner / 3");
+        QCOMPARE(results(), QStringList({"80", "960 €", "100", "200", "4", "12", "2", "6", "7", "14", "3", "4", "5", "6",
+                                         "5", "10", "2", "3", "3", "6", "8", "16", "6", "7", "9", "3"}));
+        // Above the definition, and without one, the word is calc's.
+        pad.setText("5 N\nN = 2\n5 N\n2 Bar in hPa");
+        QCOMPARE(results(), QStringList({"5 N", "2", "10", "2,000 hPa"}));
+        // Words calc read in 0.6.4 already stay refused, and keep their
+        // meaning below.
+        pad.setText("kg = 5\nkg * 2\nbar = 3\n2 bar\nbit = 4\nStunden = 2\nLiter = 2\nm = 1\nh = 8");
+        const QStringList refused = results();
+        for (const int i : {0, 2, 4, 5, 6, 7, 8})
+            QVERIFY2(refused.at(i) == "error", qPrintable(QString::number(i) + ": " + refused.at(i)));
+        QCOMPARE(refused.at(1), QString("2 kg"));
+        QCOMPARE(refused.at(3), QString("2 bar"));
     }
 
     // NPEN-12: a name of several words cannot take over calc's own words.
