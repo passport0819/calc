@@ -154,7 +154,14 @@ private:
         QString name;
         int slot;
         bool valid;
+        // A line that is exactly a percentage ("Rabatt = 15 %"): the
+        // percentage as calc types it ("15"), else empty. A use of the name
+        // reads as if it had been typed there, so "Preis - Rabatt" takes
+        // 15 % off.
+        QString percent;
     };
+    // A name's entry from the map of its line.
+    static Env envOf(const QVariantMap &map, int line);
     // The names of the lines above one line, for looking up the words of
     // that line: built once per recalculation and grown line by line, so a
     // line costs one pass over its words, however many names there are.
@@ -171,6 +178,17 @@ private:
         QHash<QString, QString> placeholders;  // reference -> name as defined
         QString unusable;                      // a name used that has no result
         QList<int> used;                       // the reference slots used
+        // Where the names stood: in the typed expression and in text.
+        struct Span {
+            int typedStart;
+            int typedEnd;
+            int start;
+            int end;
+        };
+        QList<Span> spans;                     // left to right
+        // The place in the typed expression of a place in text; -1 inside
+        // what took the place of a name.
+        int typedAt(int at) const;
     };
     Resolved resolve(const QString &expr, const Names &names) const;
     // What a line's result is calculated from, as one text: the line, the

@@ -934,6 +934,50 @@ private slots:
         QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("25"));
     }
 
+    // Review round 1, leftover of the first round: a name whose line is
+    // exactly a percentage keeps acting as one. A use reads as if the
+    // percentage had been typed there ("200 € - 15 %"), with FreeText's
+    // percent rules; 0.6.4 showed "200 € − 0.15", the first round refused.
+    void namedPercentagesActAsTyped() {
+        Notepad pad(m_dir.filePath("none.json"));
+        auto results = [&pad](const QString &text) {
+            pad.setText(text);
+            QStringList out;
+            for (const QVariant &l : pad.lines()) {
+                const QVariantMap map = l.toMap();
+                out << (map.value("state").toString() == "ok" ? map.value("result").toString()
+                                                             : map.value("state").toString() + ": " + map.value("message").toString());
+            }
+            return out;
+        };
+        QCOMPARE(results("Rabatt = 15 %\nPreis = 200 €\nPreis - Rabatt\n200 € - Rabatt\nPreis + Rabatt\nPreis * Rabatt\n"
+                         "Rabatt\nRabatt * 2\nRabatt * Preis\nPreis × (1 − Rabatt)\nPreis / Rabatt\n2 Rabatt\nRabatt²\n"
+                         "Rabatt in %\n-Rabatt"),
+                 QStringList({"0.15", "200 €", "170 €", "170 €", "230 €", "30 €", "0.15", "0.3", "30 €", "170 €",
+                              "1,333.33 €", "0.3", "0.0225", "15 %", "−0.15"}));
+        // The percent word, a decimal comma, a sign, a trailing '=', any
+        // case, a name of several words.
+        QCOMPARE(results("MwSt = 19 Prozent\nNetto = 100 €\nNetto + MwSt\nnetto + mwst\nSkonto = 2,5 % =\nNetto - Skonto\n"
+                         "Zuschlag = -5 %\nNetto - Zuschlag\nErmäßigter Satz = 7 percent\nNetto + Ermäßigter Satz"),
+                 QStringList({"0.19", "100 €", "119 €", "119 €", "0.025", "97.50 €", "−0.05", "105 €", "0.07", "107 €"}));
+        // A percentage that FreeText would ask about when typed again
+        // (12.345) is used as the value calculated, without a question.
+        QCOMPARE(results("Satz = 12,3450 %\nPreis = 1000 €\nPreis - Satz"),
+                 QStringList({"0.12345", "1,000 €", "876.55 €"}));
+        // A change of the percentage reaches the lines below.
+        QCOMPARE(results("Rabatt = 20 %\nPreis = 200 €\nPreis - Rabatt"), QStringList({"0.2", "200 €", "160 €"}));
+        // Controls: a name whose line is more than a percentage stays its
+        // value, and a sum that cannot be added is refused, never shown
+        // as "200 € − 30".
+        QCOMPARE(results("Anteil = 15 % von 200\nPreis = 200 €\nPreis - Anteil\nAnteil * 2\nQuote = 15 % * 2\nPreis * Quote\n"
+                         "Preis - Quote"),
+                 QStringList({"30", "200 €", "error: Cannot add 200 € and −30", "60", "0.3", "60 €",
+                              "error: Cannot add 200 € and −0.3"}));
+        // "read as" shows the name of a value that is not a percentage.
+        pad.setText("Rabatt = 15 %\nPreis = 200 €\nPreis - Rabatt");
+        QVERIFY(pad.lines().at(2).toMap().value("readAs").toString().startsWith("Preis"));
+    }
+
     // G47: a line that stops half-way shows the complete part, pale.
     void halfTypedLinesArePartial_data() {
         QTest::addColumn<QString>("input");
@@ -1319,6 +1363,27 @@ private slots:
         QCOMPARE(key("12 + 3", "negate"), P("−(12 + 3)", "−15"));
         QCOMPARE(key("Miete in Berlin = 5\nMiete in Berlin × 2", "negate").first,
                  QString("Miete in Berlin = 5\n−(Miete in Berlin × 2)"));
+
+        // Review round 1, RNP-2: the conversion word is found as the line is
+        // calculated, with the names taken out. "Gewicht in kg / Tag" is the
+        // name divided by a day, no conversion, so the keys act on all of it
+        // (as in 0.6.4): 1/(80 kg/d), not 1/(80 kg)/d.
+        const QString weight = "Gewicht in kg = 80 kg\n";
+        QCOMPARE(key(weight + "Gewicht in kg / Tag", "inverse"),
+                 P(weight + "1 ÷ (Gewicht in kg / Tag)", "0.0125 d/kg"));
+        QCOMPARE(key(weight + "Gewicht in kg / Tag", "sqrt").first, weight + "√(Gewicht in kg / Tag)");
+        QCOMPARE(key(weight + "Gewicht in kg / Tag", "negate"), P(weight + "−(Gewicht in kg / Tag)", "−80 kg/d"));
+        QCOMPARE(key(weight + "Gewicht in kg / Tag", "square"), P(weight + "(Gewicht in kg / Tag)²", "6,400 kg²/d²"));
+        // Controls: a real conversion after such a name is still one, and
+        // the key acts on the amount before it.
+        QCOMPARE(key(weight + "Gewicht in kg in lb", "negate"),
+                 P(weight + "−(Gewicht in kg) in lb", "−176.3698097479021 lb"));
+        QCOMPARE(key("Weg = 5 km\nWeg in m", "negate"), P("Weg = 5 km\n−Weg in m", "−5,000 m"));
+        QCOMPARE(key("Weg = 5 km\n2 × Weg in m", "negate"), P("Weg = 5 km\n−(2 × Weg) in m", "−10,000 m"));
+        // A named percentage stands for more characters than its name: the
+        // conversion word is still found in the typed line.
+        QCOMPARE(key("Anteil = 50 %\nWeg = 4 km\nWeg - Anteil in m", "negate"),
+                 P("Anteil = 50 %\nWeg = 4 km\n−(Weg - Anteil) in m", "−2,000 m"));
     }
 
     // NPEN-1: a name that differs from a unit only in case is still a name
@@ -1576,7 +1641,9 @@ private slots:
         QStringList terms;
         for (int i = 0; i < 10000; ++i)
             terms << "1";
-        const QString sum = terms.join(" + ");
+        // 4,000 terms (15,997 characters): beyond 20,000 characters a line
+        // is not read at all (below).
+        const QString sum = terms.mid(0, 4000).join(" + ");
         const QString nested = QString(5000, '(') + "1" + QString(5000, ')');
         Notepad pad(m_dir.filePath("none.json"));
         for (const QString &line : {sum, nested, "Summe = " + sum}) {
@@ -1601,6 +1668,44 @@ private slots:
         pad.setText(QString(999, '(') + "1" + QString(999, ')'));
         QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("1"));
         pad.setText("# " + QString(3000, 'x'));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+
+        // Review round 1, RNP-5: the limit is for what would be calculated.
+        // A long line of words without anything to calculate stays a note,
+        // as in 0.6.4, however long it is; beyond 20,000 characters a line
+        // is a note without being read at all, so a pasted book costs no
+        // time.
+        QStringList words;
+        for (int i = 0; i < 2000; ++i)
+            words << "Einkaufsliste fuer das Wochenende mit vielen Dingen";
+        for (const int count : {45, 380, 1900}) { // 2,339, 19,759 and 98,799 characters
+            const QString prose = words.mid(0, count).join(' ');
+            for (const QString &line : {prose, "Liste = " + prose}) {
+                QElapsedTimer timer;
+                timer.start();
+                pad.setText(line);
+                const qint64 ms = timer.elapsed();
+                QVERIFY2(ms < 1000, qPrintable(QString("%1 characters: %2 ms").arg(line.size()).arg(ms)));
+                QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+            }
+        }
+        // A long line that holds something to calculate is still refused.
+        pad.setText(words.mid(0, 45).join(' ') + " 5 + 3");
+        QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(),
+                 QString("Too long: more than 2,000 characters"));
+        pad.setText("Preis = 5\n" + words.mid(0, 45).join(' ') + " Preis");
+        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Too long: more than 2,000 characters"));
+        // A sum beyond the hard limit (10,000 terms, 39,997 characters) is
+        // not read at all either.
+        {
+            QElapsedTimer timer;
+            timer.start();
+            pad.setText(terms.join(" + "));
+            QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+            QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+        }
+        // Short prose stays a note (control).
+        pad.setText("Einkaufsliste fuer das Wochenende");
         QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
     }
 
