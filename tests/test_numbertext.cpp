@@ -48,6 +48,10 @@ private slots:
         QTest::newRow("minus before the currency") << QString::fromUtf8("-€5") << "-5";
         QTest::newRow("minus after the currency") << QString::fromUtf8("€-5") << "-5";
         QTest::newRow("zeros kept") << "0.000" << "0.000";
+        QTest::newRow("zero") << "0" << "0";
+        QTest::newRow("zero, decimal comma") << "0,5" << "0.5";
+        QTest::newRow("zero, decimal point") << "0.5" << "0.5";
+        QTest::newRow("zero, lone comma, three digits") << "0,123" << "0.123";
 
         // Refused rather than guessed.
         QTest::newRow("empty") << "" << "";
@@ -85,6 +89,16 @@ private slots:
         QTest::newRow("hex") << "0x1F" << "";
         QTest::newRow("two exponents") << "1e5e5" << "";
         QTest::newRow("date") << "12.03.2026" << "";
+        // No grouping style writes a first group of 0: these are two
+        // numbers, a code or a version, not grouped digits.
+        QTest::newRow("zero group, space") << "0 123" << "";
+        QTest::newRow("zero group, space, 500") << "0 500" << "";
+        QTest::newRow("zeros group, space") << "00 000" << "";
+        QTest::newRow("zero group, apostrophe") << "0'123" << "";
+        QTest::newRow("zero group, points") << "0.123.456" << "";
+        QTest::newRow("zero group, commas") << "0,123,456" << "";
+        QTest::newRow("zero group, German with cents") << "0.123,45" << "";
+        QTest::newRow("zero group, English with cents") << "0,123.45" << "";
     }
 
     void readsPastedNumbers() {

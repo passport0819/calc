@@ -96,41 +96,30 @@ public:
     // Γ(x + 1): n! for whole numbers, and the gamma extension otherwise.
     Real factorial() const;
 
-    // True when an operation on the way to this value had to round its
-    // result (1 ÷ 3, √2, 10^99 + 90, which 256 bits hold only as 10^99).
-    // Typed and pasted numbers are not "rounded" in this sense even when
-    // binary cannot hold them (0.1, 10^5000): they stand for the decimal
-    // that was typed, see isShortDecimal(). A value computed only from
-    // exact operations (2^200, 10^61 + 7, 50!) is not rounded either.
-    bool isRounded() const { return m_rounded; }
-
-    // The decimal number this value stands for. A value lies next to the
-    // decimal it stands for: a typed decimal within half a unit in the last
-    // of its 256 bits, a result such as 0.1 × 3, 3.3 ÷ 0.3 or tan 45° within
-    // the few units of rounding noise its operations left. So a value that
-    // differs from a decimal of at most 40 significant digits by no more
-    // than 2^-240 of itself (about 10^-72) stands for that decimal; such a
-    // value is "short". Anything farther off is a number of its own: 1 ÷ 3,
-    // π, and 1 + 10^-61, whose last digit is as real as the 1. A whole
-    // number that the 256 bits hold exactly and that no rounding produced
-    // (10^61 + 7) stands only for itself, and is short only when it is a
-    // short decimal exactly.
-    bool isShortDecimal() const;
-    // The short decimal this value stands for, or the value itself when it
-    // is not short. Functions that cut at whole numbers (floor, ceil, n!)
-    // read their operand through it, so 10.999…9 from 3.3 ÷ 0.3 counts as
+    // The number this value stands for, which is what floor, ceil, n! and
+    // Mod act on, by one rule taken in this order:
+    //  1. A whole number below 2^256 in magnitude is held exactly by the 256
+    //     bits and is exactly that number (10^61 + 7, 2^200, 50!).
+    //  2. A value of 2^256 or more has lost its last digits, so its place
+    //     between two whole numbers is unknown (3^200, 10^99 + 90, a typed
+    //     10^99 too): floor and ceil leave it as it is, and its remainder
+    //     is unknown.
+    //  3. Any other value that agrees with a decimal of at most 40
+    //     significant digits in its first 60 is that decimal: binary noise
+    //     sits in the last dozen or so of the 77 digits a value holds, so
+    //     0.1 × 3 is 0.3, 3.3 ÷ 0.3 is 11 and (100000.3 − 100000) × 10 is 3.
+    //     Otherwise it is the value itself (1 ÷ 3, √2, π). A typed value
+    //     that differs from a short decimal only beyond its 60th digit
+    //     (1 + 10^-61) counts as that decimal too.
+    // denoised() returns that number, so 10.999…9 from 3.3 ÷ 0.3 floors to
     // the 11 the display shows while a typed 2.9999999 stays below 3.
     Real denoised() const;
-    // The remainder of this value divided by `divisor`, with the sign of the
-    // dividend, as the numbers they stand for give it. Short decimals and
-    // exact whole numbers are divided exactly (1 mod 0.1 = 0, 10^99 mod
-    // 360 = 280, 2^200 mod 7 = 4, (10^61 + 7) mod 10 = 7). Any other value
-    // is known to about 2^-240 of the larger operand, and a remainder
-    // within that of 0 or of the divisor is 0. *known becomes false when
-    // the remainder cannot be known to the digits the display shows: when
-    // that uncertainty, or the rounding a rounded dividend went through,
-    // is more than 10^-34 of the divisor or of the remainder (3^200 mod 7,
-    // (10^99 + 90) mod 360, e^2000 mod 7).
+    // The remainder of the numbers this value and `divisor` stand for (see
+    // denoised), with the sign of the dividend. Decimals and whole numbers
+    // are divided exactly (1 mod 0.1 = 0, 2^200 mod 7 = 4, 1.1 × 10^45
+    // mod 7 = 1); any other value by what is stored, like fmod. *known
+    // becomes false for a dividend of 2^256 or more (rule 2), and for a
+    // quotient beyond about 10^19728.
     Real decimalRemainder(const Real &divisor, bool *known) const;
 
     // Zero when this value is pure rounding noise next to `scale`, for
@@ -171,5 +160,4 @@ public:
 
 private:
     mpfr_t m_value;
-    bool m_rounded = false;
 };

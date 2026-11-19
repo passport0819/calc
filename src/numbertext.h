@@ -24,8 +24,10 @@
 //     and may occur once; the other one groups ("1.234,56", "1,234.56");
 //   - one of them several times: it groups ("1.000.000", "1,234,567");
 //   - one of them once: it is the decimal sign ("1,5", "1.5", "1,234" = 1.234);
-//   - groups must be groups of three digits after 1-3 leading digits,
-//     otherwise the text is refused rather than guessed ("1,23,4", "1.2.3");
+//   - groups must be groups of three digits after 1-3 leading digits that
+//     do not start with 0, otherwise the text is refused rather than
+//     guessed ("1,23,4", "1.2.3", "0 123", "0.123.456"); no grouping style
+//     writes a first group of 0, so such a text is two numbers or a code;
 //   - an exponent "e-7" / "E+3" may follow.
 namespace NumberText {
 
@@ -65,7 +67,7 @@ inline QString plain(const QString &pasted) {
         QString whole = t.left(end);
         const QString rest = t.mid(end);
         const QString digit = QStringLiteral("[0-9]");
-        const QRegularExpression groups(QStringLiteral("^%1{1,3}(?:%2%1{3})+$")
+        const QRegularExpression groups(QStringLiteral("^[1-9]%1{0,2}(?:%2%1{3})+$")
                                             .arg(digit, QRegularExpression::escape(QString(separator))));
         if (!groups.match(whole).hasMatch())
             return {};
@@ -109,7 +111,7 @@ inline QString plain(const QString &pasted) {
     if (!group.isNull()) {
         if (fraction.contains(group))
             return {};
-        static const QRegularExpression groups(QStringLiteral("^[0-9]{1,3}(?:[.,][0-9]{3})+$"));
+        static const QRegularExpression groups(QStringLiteral("^[1-9][0-9]{0,2}(?:[.,][0-9]{3})+$"));
         if (!groups.match(integer).hasMatch())
             return {};
         integer.remove(group);
