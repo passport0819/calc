@@ -97,6 +97,10 @@ private slots:
             // NPU-4, NPDE-9: watt-hours come back as watt-hours.
             {"3500 kWh", "3,500 kWh"},
             {"1 kWh + 1000 Wh", "2 kWh"},
+            // A new unit word as the unit of an amount stays one before a
+            // parenthesis (control of the label rule).
+            {"3 qm (2)", "6 m²"},
+            {"5 cups (2 + 1)", "15 cup US"},
             {"2 kWh * 0,30", "0.6 kWh"},
             {"2 kWh * 0,30 €/kWh", "0.60 €"},
             {"2 kW * 3 h", "6 kWh"},
@@ -1050,6 +1054,11 @@ private slots:
             {"(N 5)", "N"},
             {"- N 5", "N"},
             {"- Min. 5 €", "Min."},
+            // Final check of round 3: before a parenthesis as well.
+            {"Bar (50 €)", "Bar"},
+            {"Bar(50 €)", "Bar"},
+            {"qm (20)", "qm"},
+            {"2 * cup (2)", "cup"},
             {"Quadratmeter 20", "Quadratmeter 20"},
             {"2 * Kubikmeter 3", "Kubikmeter 3"},
             {"20 qm 300 €", "20 qm 300 €"},
@@ -1150,6 +1159,35 @@ private slots:
         QCOMPARE(results("MwSt = 19 Prozent\nNetto = 100 €\nNetto + MwSt\nnetto + mwst\nSkonto = 2,5 % =\nNetto - Skonto\n"
                          "Zuschlag = -5 %\nNetto - Zuschlag\nErmäßigter Satz = 7 percent\nNetto + Ermäßigter Satz"),
                  QStringList({"0.19", "100 €", "119 €", "119 €", "0.025", "97.50 €", "−0.05", "105 €", "0.07", "107 €"}));
+        // Review round 2, QNP-3: a no-break or narrow no-break space before
+        // the percent sign, the percent words, and the "−(15 %)" the ± key
+        // writes (a negative percentage) are named percentages too.
+        QCOMPARE(results(QString("Rabatt = 15\u00a0%\nPreis = 200 €\nPreis - Rabatt\n200 - Rabatt\n"
+                                 "Satz = 15\u202f%\nPreis - Satz\nSatz2 = 15\u2009%\nPreis - Satz2")),
+                 QStringList({"0.15", "200 €", "170 €", "170", "0.15", "170 €", "0.15", "170 €"}));
+        QCOMPARE(results("Rabatt = 15 Prozent\nPreis = 200 €\nPreis - Rabatt\nR2 = 15 percent\nPreis - R2\n"
+                         "R3 = 15 PROZENT\nPreis + R3"),
+                 QStringList({"0.15", "200 €", "170 €", "0.15", "170 €", "0.15", "230 €"}));
+        QCOMPARE(results("Rabatt = −(15 %)\n200 - Rabatt\nPreis = 200 €\nPreis - Rabatt\nR2 = -(15 %)\nPreis + R2\n"
+                         "R3 = −(15\u00a0%)\nPreis - R3\nR4 = −15 %\n200 - R4"),
+                 QStringList({"−0.15", "230", "200 €", "230 €", "−0.15", "170 €", "−0.15", "230 €", "−0.15", "230"}));
+        // The ± key on such a line writes that form, and it stays a percentage.
+        {
+            QString text("Rabatt = 15 %\nPreis = 200 €\nPreis - Rabatt");
+            pad.setText(text);
+            const QVariantMap edit = pad.applyKey("negate", int(QString("Rabatt = 15 %").size()));
+            const int start = edit.value("start").toInt();
+            text.replace(start, edit.value("end").toInt() - start, edit.value("text").toString());
+            QCOMPARE(text.section('\n', 0, 0), QString("Rabatt = −(15 %)"));
+            pad.setText(text);
+            QCOMPARE(pad.lines().at(2).toMap().value("result").toString(), QString("230 €"));
+        }
+        // Controls: a positive percentage in parentheses, or one with more
+        // around it, stays a plain value.
+        QCOMPARE(results("Anteil = (15 %)\nPreis = 200 €\nPreis - Anteil\nFaktor = −(15 %) + 1\nPreis * Faktor\n"
+                         "Preis - Faktor"),
+                 QStringList({"0.15", "200 €", "error: Cannot add 200 € and −0.15", "0.85", "170 €",
+                              "error: Cannot add 200 € and −0.85"}));
         // A percentage that FreeText would ask about when typed again
         // (12.345) is used as the value calculated, without a question.
         QCOMPARE(results("Satz = 12,3450 %\nPreis = 1000 €\nPreis - Satz"),
@@ -1965,8 +2003,34 @@ private slots:
         pad.setText(words.mid(0, 45).join(' ') + " 5 + 3");
         QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(),
                  QString("Too long: more than 2,000 characters"));
+        // Review round 2, QNP-2: decided by its digits alone, never read as
+        // a whole. A pasted row of amounts took FreeText 3 s before the
+        // refusal, on every edit of the line; a name or a number word
+        // without a digit leaves the line a note.
+        {
+            QString row;
+            while (row.size() < 19990)
+                row += "5 € ";
+            for (const QString &line : {row, "Summe = " + row, row.left(15000), "5,50 € " + row.left(12000)}) {
+                QElapsedTimer timer;
+                timer.start();
+                pad.setText(line);
+                const qint64 ms = timer.elapsed();
+                QVERIFY2(ms < 300, qPrintable(QString("%1 characters: %2 ms").arg(line.size()).arg(ms)));
+                QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(),
+                         QString("Too long: more than 2,000 characters"));
+            }
+        }
         pad.setText("Preis = 5\n" + words.mid(0, 45).join(' ') + " Preis");
-        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Too long: more than 2,000 characters"));
+        QCOMPARE(pad.lines().at(1).toMap().value("state").toString(), QString("note"));
+        pad.setText(words.mid(0, 45).join(' ') + " fünf Euro");
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+        // Only the part that is calculated counts: digits in a long
+        // comment or label do not make a short calculation too long.
+        pad.setText("Summe: 5 + 3 # " + words.mid(0, 45).join(" 1 "));
+        QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("8"));
+        pad.setText("# 2026 " + words.mid(0, 45).join(' '));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
         // A sum beyond the hard limit (10,000 terms, 39,997 characters) is
         // not read at all either.
         {

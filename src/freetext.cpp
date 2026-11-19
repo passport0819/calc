@@ -863,18 +863,20 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             && (t.english == QLatin1String("eurocent") || currencyCodeSet().contains(t.english)))
             t.kind = Kind::Unit;
 
-    // "Bar 50 €", "- qm 20", "(Min. 5 €)": a word calc reads as a unit only
-    // since after 0.6.4, before a number and not itself the unit of an
-    // amount, is a label there more likely than a unit, so it stays not
-    // understood, as in 0.6.4. The old ones keep their reading ("kg 5",
-    // "EUR 20"); within an amount the new ones are units ("1 cup 2 tbsp").
+    // "Bar 50 €", "- qm 20", "(Min. 5 €)", "Bar (50 €)": a word calc reads
+    // as a unit only since after 0.6.4, before a number or a parenthesis
+    // and not itself the unit of an amount, is a label there more likely
+    // than a unit, so it stays not understood, as in 0.6.4. The old ones
+    // keep their reading ("kg 5", "EUR 20"); within an amount the new ones
+    // are units ("1 cup 2 tbsp", "3 qm (2)").
     for (int i = 0; i < tokens.size(); ++i) {
         Token &t = tokens[i];
         if (t.space || !t.newWord || !(t.kind == Kind::Unit || t.kind == Kind::Currency))
             continue;
         const int n = nextSolid(tokens, i + 1);
         const int p = previousSolid(tokens, i - 1);
-        if (n >= 0 && tokens.at(n).kind == Kind::Number && (p < 0 || tokens.at(p).kind != Kind::Number))
+        if (n >= 0 && (tokens.at(n).kind == Kind::Number || tokens.at(n).kind == Kind::Open)
+            && (p < 0 || tokens.at(p).kind != Kind::Number))
             t.kind = Kind::Unknown;
     }
 

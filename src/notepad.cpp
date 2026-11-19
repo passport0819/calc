@@ -215,12 +215,11 @@ QString percentText(const QString &number) {
 // What is calculated in one line is refused beyond this many characters:
 // reading 10,000 terms ("1 + 1 + …", a pasted column) takes libqalculate
 // seconds, and 5,000 nested parentheses as long, while the window waits.
-// A long line of words without anything to calculate is no calculation
-// and stays a note.
+// Such a line is never read as a whole, not even by FreeText (a pasted row
+// of "5 € 5 € …" takes it seconds): one with a digit is refused at once,
+// one without any is a long line of words and stays a note.
 constexpr int MaxExpressionLength = 2000;
-// A line longer than this is a note without being read at all: FreeText
-// reads 100,000 characters of pasted text in seconds, 20,000 in a fraction
-// of one.
+// A line longer than this is a note without being looked at at all.
 constexpr int MaxLineLength = 20000;
 
 // A letter, a decimal digit or '_' (the characters of a name), as one
@@ -498,7 +497,8 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names) co
     const LineParts parts = split(line);
     QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
     expr.remove(trailingEquals());
-    const Resolved r = expr.size() > MaxLineLength ? Resolved() : resolve(expr, names);
+    // A line too long to be calculated depends on nothing but its text.
+    const Resolved r = expr.size() > MaxExpressionLength ? Resolved() : resolve(expr, names);
     QString key;
     QTextStream out(&key);
     // The unit separator between the parts, a character nobody types.
@@ -660,8 +660,15 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         return map;
     }
 
-    if (expr.size() > MaxLineLength) {
-        map["state"] = QStringLiteral("note");
+    if (expr.size() > MaxExpressionLength) {
+        const bool digit = expr.size() <= MaxLineLength
+                           && std::any_of(expr.cbegin(), expr.cend(), [](QChar c) { return c.isDigit(); });
+        if (!digit) {
+            map["state"] = QStringLiteral("note");
+            return map;
+        }
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("Too long: more than %1 characters").arg(QLocale(QLocale::English).toString(MaxExpressionLength));
         return map;
     }
 
@@ -683,16 +690,6 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 
     const QMap<QString, QString> choices = choicesFor(choiceKey);
     const FreeText::Translation t = FreeText::translate(withReferences, choices);
-    if (expr.size() > MaxExpressionLength) {
-        // Text without anything to calculate stays a note.
-        if (!t.hasValue) {
-            map["state"] = QStringLiteral("note");
-            return map;
-        }
-        map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("Too long: more than %1 characters").arg(QLocale(QLocale::English).toString(MaxExpressionLength));
-        return map;
-    }
 
     QVariantList remembered;
     const QMap<QString, QString> once = m_lineChoices.value(choiceKey);
@@ -744,9 +741,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     map["hasUnit"] = r.hasUnit;
     // "Rabatt = 15 %": a name for a percentage, used as one below. Only a
     // line that is exactly a number and a percent sign or word, not a
-    // share calculated ("15 % von 200").
-    static const QRegularExpression percentage(QStringLiteral("^[+\\-−]?\\s*\\d[\\d.,]*\\s*(?:%|prozent|percent|pct)$"),
-                                               QRegularExpression::CaseInsensitiveOption);
+    // share calculated ("15 % von 200"); any space between them (a no-break
+    // space in German typography), and the "−(15 %)" the ± key writes.
+    static const QRegularExpression percentage(
+        QStringLiteral("^(?:[+\\-−]?\\s*[0-9][0-9.,]*\\s*(?:%|prozent|percent|pct)"
+                       "|[\\-−]\\s*\\(\\s*[0-9][0-9.,]*\\s*(?:%|prozent|percent|pct)\\s*\\))$"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     if (!parts.name.isEmpty() && !t.partial && !r.hasUnit && percentage.match(expr.trimmed()).hasMatch()) {
         const QString percent = percentText(r.number);
         if (!percent.isEmpty())
