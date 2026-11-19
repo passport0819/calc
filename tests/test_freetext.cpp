@@ -154,6 +154,78 @@ private slots:
             // NPU-11: a negative amount of money carries the minus sign.
             {"5 € - 10,50 €", "−5.50 €"},
             {"-5 kg", "−5 kg"},
+            // Review round 1, RQA-2: only one temperature of a scale plus or
+            // minus kelvins is shown in that scale; a difference of two
+            // temperatures is kelvins, and the other mixed forms give what
+            // 0.6.4 gave (python: (30 − 20) + 5 = 15; (20 + 5 + 273.15) / 5
+            // = 59.63; 2 × 293.15 + 5 = 591.3; 293.15 / 2 + 5 = 151.575).
+            {"30 °C - 20 °C + 5 K", "15 K"},
+            {"(20 °C + 5 K) - 20 °C", "5 K"},
+            {"20 °C + 5 K - 20 °C", "5 K"},
+            {"(20 °C + 5 K) / 5", "59.63 K"},
+            {"(20 °C + 5 K) * 2", "596.3 K"},
+            {"2 * 20 °C + 5 K", "591.3 K"},
+            {"20 °C / 2 + 5 K", "151.575 K"},
+            {"-20 °C + 5 K", "−15 °C"},
+            {"20 °C + 5 K + 2 K", "27 °C"},
+            {"68 °F + 5 K", "77 °F"},
+            {"20 °C * 2", "40 °C"},
+            {"30 °C - 20 °C", "10 °C"},
+            // SEN-9: down to absolute zero, and differences in kelvins.
+            {"-273.15 °C in K", "0 K"},
+            {"0 K in °C", "−273.15 °C"},
+            {"-40 °C in °F", "−40 °F"},
+            {"-5 K in K", "−5 K"},
+            {"-300 °C", "−300 °C"},
+            // RNP-4, CNP-2, SDE-1: grams stay grams.
+            {"5 g", "5 g"},
+            {"250 g", "250 g"},
+            {"0,5 g", "0.5 g"},
+            {"0 g", "0 g"},
+            {"250 g * 2", "500 g"},
+            {"2 g * 3", "6 g"},
+            {"250 g / 2", "125 g"},
+            {"500 g / 4 * 6", "750 g"},
+            {"100 g + 50 g", "150 g"},
+            {"500 g + 250 g", "750 g"},
+            {"5000 g", "5,000 g"},
+            {"7,4 g / 100 km * 250 km", "18.5 g"},
+            {"2 mg + 3 g", "3.002 g"},
+            {"1 kg - 300 g", "0.7 kg"},
+            {"250 mg * 2", "500 mg"},
+            {"2 kg", "2 kg"},
+            // RQA-7: no thousands separators in an exponent.
+            {"10^-1000", "1e−1000"},
+            {"10^-99999", "1e−99999"},
+            {"10^99999", "1e+99999"},
+            // CNP-7: noise is 0 also when scaled or carrying a unit; an
+            // honest tiny value stays.
+            {"sin(180) * 1e30", "0"},
+            {"sin(180) * 1e60", "0"},
+            {"sin(180) * 1e65", "0"},
+            {"(√2 × √2 − 2) * 1e60", "0"},
+            {"cos(90) * 10 N", "0 N"},
+            {"1e-30 * 2", "2e−30"},
+            {"1e30 - (1e30 - 1)", "1"},
+            {"sin(180) + 1e-60", "1e−60"},
+            // CNP-3, SEN-3: the mmHg is 133.322387415 Pa, as in the converter
+            // (python's Decimal: 101300 / 133.322387415 = 759.81237633164987).
+            {"1 mmHg in Pa", "133.322387415 Pa"},
+            {"1013 hPa in mmHg", "759.8123763316499 mmHg"},
+            {"760 mmHg in hPa", "1,013.250144354 hPa"},
+            // SDE-7: a typed quotient of units comes back in it.
+            {"0,32 €/kWh", "0.32 €/kWh"},
+            {"32 ct/kWh", "32 ct/kWh"},
+            {"6,5 l/100 km", "0.065 L/km"},
+            {"100 km / 8 L", "12.5 km/L"},
+            {"40 h/Woche * 4 Wochen", "160 h"},
+            {"4 € / 2 kg", "2 €/kg"},
+            {"50 km/h", "50 km/h"},
+            {"3500 kWh * 32 ct/kWh", "112,000 ct"},
+            {"6 l/100km * 250 km", "15 L"},
+            {"0,5 kW * 30 min", "900,000 J"},
+            {"60 Ah * 12 V", "2,592,000 J"},
+            {"2 h + 30 min", "150 min"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -217,6 +289,25 @@ private slots:
             {"cbrt(8 m)", "No plain result"},
             // CNP-1: never a unit in an exponent.
             {"2^(3 m)", "No plain result"},
+            // Review round 1, RQA-6: no internal names in a message.
+            {"5 m in ct", "Cannot convert to ct"},
+            {"5 m in Cent", "Cannot convert to ct"},
+            // SEN-6: a conversion lands in the target and nothing else.
+            {"1 ft lb in J", "Cannot convert to J"},
+            {"1 J in N", "Cannot convert to N"},
+            {"1 m in ft in", "Cannot convert to ft·in"},
+            {"5 kg in m/s", "Cannot convert to m/s"},
+            // CNP-12: the terms as typed, where they can be found.
+            {"(5 € + 1) * 2", "Cannot add 5 € and 1"},
+            {"2 * (3 kg + 4 m)", "Cannot add 3 kg and 4 m"},
+            {"5 € * 2 + 1", "Cannot add 10 € and 1"},
+            {"2 * (5 € + 1) + 3 m", "Cannot add 5 € and 1"},
+            // Too many terms to try each pair: only the kinds.
+            {"5 € + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1", "Cannot add an amount in € and a plain number"},
+            // SEN-9: no temperature below absolute zero.
+            {"-300 °C in K", "Below absolute zero"},
+            {"-300 °C in °F", "Below absolute zero"},
+            {"-500 °F in °C", "Below absolute zero"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -560,7 +651,8 @@ private slots:
             {"1 pint in mL", "473.176473 mL"},
             {"1 quart in L", "0.946352946 L"},
             {"1 stone in kg", "6.35029318 kg"},
-            {"1 mmHg in hPa", "1.333223684210526 hPa"},
+            // Review round 1, CNP-3: the converter's mmHg, not the torr.
+            {"1 mmHg in hPa", "1.33322387415 hPa"},
             {"1 sq ft in m2", "0.09290304 m²"},
             {"10 sqm", "10 m²"},
             {"1 sqft in cm2", "929.0304 cm²"},
@@ -930,6 +1022,127 @@ private slots:
         pad.setText("Strom: 45 + 12 # April\nEinkauf");
         QCOMPARE(pad.lines().at(0).toMap().value("result").toString(), QString("57"));
         QCOMPARE(pad.lines().at(1).toMap().value("state").toString(), QString("note"));
+    }
+
+    // Review round 1, RQA-1: a name used twice in every line, built on names
+    // that do the same, calculates as fast as plain lines. Before, the typed
+    // forms were walked again for every use: the compound-interest sheet
+    // gave "Too complex" from year 12 on. Expected values: python's Decimal,
+    // 1000 × 1.05^n rounded half up to cents.
+    void chainsOfNamesStayFast() {
+        const QStringList years = {"1,050", "1,102.50", "1,157.63", "1,215.51", "1,276.28", "1,340.10",
+                                   "1,407.10", "1,477.46", "1,551.33", "1,628.89", "1,710.34", "1,795.86",
+                                   "1,885.65", "1,979.93", "2,078.93", "2,182.87", "2,292.02", "2,406.62",
+                                   "2,526.95", "2,653.30", "2,785.96", "2,925.26", "3,071.52", "3,225.10",
+                                   "3,386.35", "3,555.67", "3,733.46", "3,920.13", "4,116.14", "4,321.94"};
+        QStringList sheet = {"Start = 1000 €", "Jahr1 = Start + Start * 0,05"};
+        for (int i = 2; i <= 30; ++i)
+            sheet << QString("Jahr%1 = Jahr%2 + Jahr%2 * 0,05").arg(i).arg(i - 1);
+        Notepad pad(m_dir.filePath("none.json"));
+        QElapsedTimer timer;
+        timer.start();
+        pad.setText(sheet.join('\n'));
+        const qint64 sheetMs = timer.elapsed();
+        for (int i = 1; i <= 30; ++i)
+            QCOMPARE(pad.lines().at(i).toMap().value("result").toString(), years.at(i - 1) + " €");
+
+        // Doubling 39 times: 2^39 m = 549,755,813,888 m.
+        QStringList doubling = {"Stufe1 = 1 m"};
+        for (int i = 2; i <= 40; ++i)
+            doubling << QString("Stufe%1 = Stufe%2 + Stufe%2").arg(i).arg(i - 1);
+        timer.restart();
+        pad.setText(doubling.join('\n'));
+        const qint64 doublingMs = timer.elapsed();
+        QCOMPARE(pad.lines().at(19).toMap().value("result").toString(), QString("524,288 m"));
+        QCOMPARE(pad.lines().at(39).toMap().value("result").toString(), QString("549,755,813,888 m"));
+
+        // Three uses per line, then one line with 60 uses: 3^8 × 60 m.
+        QStringList three = {"Ebene1 = 1 m"};
+        for (int i = 2; i <= 9; ++i)
+            three << QString("Ebene%1 = Ebene%2 + Ebene%2 + Ebene%2").arg(i).arg(i - 1);
+        QStringList uses;
+        for (int i = 0; i < 60; ++i)
+            uses << "Ebene9";
+        three << uses.join(" + ");
+        timer.restart();
+        pad.setText(three.join('\n'));
+        const qint64 threeMs = timer.elapsed();
+        QCOMPARE(pad.lines().at(9).toMap().value("result").toString(), QString("393,660 m"));
+        qInfo("31-line sheet %lld ms, 40 doublings %lld ms, 60 uses %lld ms", sheetMs, doublingMs, threeMs);
+        // A few milliseconds a line; generous for a busy machine, far below
+        // what walking every use took (seconds, then "Too complex").
+        QVERIFY2(sheetMs < 3000, qPrintable(QString::number(sheetMs)));
+        QVERIFY2(doublingMs < 3000, qPrintable(QString::number(doublingMs)));
+        QVERIFY2(threeMs < 2000, qPrintable(QString::number(threeMs)));
+
+        // What is remembered of each name is replaced, never added to: the
+        // same sheet calculated again with other values holds no more.
+        pad.setText(sheet.join('\n'));
+        const int held = Qalc::instance().typedFormsHeld();
+        for (int round = 2; round < 12; ++round) {
+            sheet[0] = QString("Start = %1 €").arg(round * 1000);
+            pad.setText(sheet.join('\n'));
+        }
+        QCOMPARE(pad.lines().at(30).toMap().value("result").toString(), QString("47,541.37 €"));
+        QCOMPARE(Qalc::instance().typedFormsHeld(), held);
+    }
+
+    // Review round 1, RQA-2: names of temperatures. A difference of two
+    // temperatures is kelvins; one temperature changed by kelvins stays in
+    // its scale.
+    void temperatureNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Innen = 21 °C\nAussen = 5 °C\nInnen - Aussen + 2 K\nInnen - 3 K - Aussen\nTs = 20 °C + 5 K\nTs\n"
+                    "Innen + 2 K\nTs - 20 °C\nT = -300 °C\nT in K");
+        auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(result(2), QString("18 K"));
+        QCOMPARE(result(3), QString("13 K"));
+        QCOMPARE(result(4), QString("25 °C"));
+        QCOMPARE(result(5), QString("25 °C"));
+        QCOMPARE(result(6), QString("23 °C"));
+        // A name holding 25 °C less 20 °C, like 30 °C − 20 °C = 10 °C.
+        QCOMPARE(result(7), QString("5 °C"));
+        QCOMPARE(pad.lines().at(9).toMap().value("message").toString(), QString("Below absolute zero"));
+    }
+
+    // RQA-4: "read as" shows the digits typed; only results have 16.
+    void readAsKeepsTypedDigits() {
+        const QVariantMap map = line("12345678901234567 - 12345678901234566");
+        QCOMPARE(map.value("result").toString(), QString("1"));
+        QCOMPARE(map.value("readAs").toString(), QString("12345678901234567 − 12345678901234566"));
+        QCOMPARE(line("99999999999999999").value("result").toString(), QString("1e+17"));
+    }
+
+    // SEN-6, CNP-1: a unit inside an exponent is never a result, however it
+    // got there.
+    void unitInExponentNeverShown() {
+        for (const char *english : {"11.2^m", "2^(m/m * m)", "11.2^m to m", "e^(1 m)"}) {
+            const Qalc::Result r = Qalc::instance().evaluate(QString::fromUtf8(english));
+            QVERIFY2(!r.ok, qPrintable(QString("%1 -> %2").arg(QLatin1String(english), r.text)));
+        }
+    }
+
+    // RNP-4: every unit libqalculate gives a default prefix (gram: kilo,
+    // are: hecto, darcy and metre of mercury: milli) is shown as typed.
+    void unitsWithADefaultPrefixAsTyped() {
+        const QList<QPair<const char *, const char *>> cases = {
+            {"250 g", "250 g"}, {"5 are", "5 a"}, {"3 darcy", "3 darcy"}, {"2 mHg", "2 mHg"}, {"5 hectare", "5 ha"}};
+        for (const auto &c : cases)
+            QCOMPARE(Qalc::instance().evaluate(QString::fromUtf8(c.first)).text, QString::fromUtf8(c.second));
+    }
+
+    // SDE-7: a typed quotient of units holds through names.
+    void typedQuotientsThroughNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Arbeitspreis = 0,32 €/kWh\nArbeitspreis\n3500 kWh * Arbeitspreis\nVerbrauch = 6,5 l/100 km\n"
+                    "Strecke = 420 km\nStrecke * Verbrauch\nVerbrauch * 100 km");
+        auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(result(0), QString("0.32 €/kWh"));
+        QCOMPARE(result(1), QString("0.32 €/kWh"));
+        QCOMPARE(result(2), QString("1,120 €"));
+        QCOMPARE(result(3), QString("0.065 L/km"));
+        QCOMPARE(result(5), QString("27.3 L"));
+        QCOMPARE(result(6), QString("6.5 L"));
     }
 
     // G50: questions, "this time", "always", forgetting.
@@ -1309,9 +1522,15 @@ private slots:
     // line, printing too. A result it would print digit for digit for up to
     // a minute (6.8e+150514997) is "Too complex" at once, typed or restored
     // at start; large results that print quickly keep their value.
+    // Review round 1, RNP-6, RQA-3, CNP-10, CEN-5: which of the two a line
+    // gets depends on the size of its numbers alone, never on how busy the
+    // machine is: printable are sizes up to about 1e±100000, which print in
+    // about a millisecond; 1e999999 took up to 300 ms on a busy machine.
     void hugeResultsEndInTime() {
         const QStringList huge = {"sqrt(2)^(10^9)", "3^(10^8) m in ft", "2^(10^8) kg", "7^(10^7)",
-                                  "sqrt(2)^(10^9) J * 5 h", "1e-2000000", "1e999999 m in mm"};
+                                  "sqrt(2)^(10^9) J * 5 h", "1e-2000000", "1e999999 m in mm", "1e999999",
+                                  "1e500000 m", "1e999999 m in km", "1e100001", "1e-100001", "2^1000000",
+                                  "10^-100001"};
         Notepad pad(m_dir.filePath("none.json"));
         for (const QString &line : huge) {
             QElapsedTimer timer;
@@ -1335,9 +1554,11 @@ private slots:
             {"2^1000", "1.071508607186267e+301"},
             {"2^(10^5)", "9.990020930143845e+30102"},
             {"3^(10^5) m in ft", "4.379827474509191e+47712 ft"},
-            {"1e999999", "1e+999999"},
-            {"1e500000 m", "1e+500000 m"},
-            {"1e999999 m in km", "1e+999996 km"},
+            {"1e99999", "1e+99999"},
+            {"1e100000", "1e+100000"},
+            {"1e99999 m", "1e+99999 m"},
+            {"1e99999 m in km", "1e+99996 km"},
+            {"1e-99999", "1e−99999"},
             {"1e-400", "1e−400"},
         };
         for (const auto &[line, result] : kept) {
