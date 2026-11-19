@@ -524,18 +524,20 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     const QString prefix = line.left(parts.exprStart);
     const QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
     // Only the names of earlier lines that this line uses go out, never
-    // their values: every definition whose name stands in the line, in
-    // the order of the lines.
+    // their values, in the order of the lines: the names calc itself reads
+    // in the line (resolve()), so a name inside a longer one ("Miete" in
+    // "Miete Juni") or spelled as one of calc's words ("m" with the name
+    // M) is not sent. sentSlots: the reference each one stands for.
+    const Resolved own = resolve(expr, env);
     QList<int> defined;
-    phrasesOf(expr, env.maxWords, [&](int start, int end) {
-        defined << env.all.value(expr.mid(start, end - start).toLower());
-    });
+    for (const QString &name : own.placeholders)
+        defined << env.latest.value(name.toLower());
     std::sort(defined.begin(), defined.end());
     QStringList names;
+    QList<int> sentSlots;
     for (const int at : std::as_const(defined)) {
-        const Env &e = env.env.at(at);
-        if (e.valid && !names.contains(e.name))
-            names << e.name;
+        names << env.env.at(at).name;
+        sentSlots << m_slotBase + env.env.at(at).slot;
     }
     const Ai::Masked masked = Ai::mask(expr.trimmed());
     // A digit calc cannot replace by a placeholder ("A4711", "Q3", a name
@@ -555,20 +557,18 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
             map["aiNote"] = QStringLiteral("AI: no calculation");
             return map;
         }
-        QString aiLine = Ai::unmask(cached.expression, masked.numbers);
-        // The answer's names: only those sent, each one sent; a typed minus
-        // kept (Ai::namesKept, Ai::signsKept).
         QStringList known;
         for (const Env &e : env.env)
             known << e.name;
-        if (!aiLine.isEmpty()
-            && (!Ai::namesKept(cached.expression, names, known) || !Ai::signsKept(masked.text, cached.expression, names)))
-            aiLine.clear();
-        // Only an expression: calc's own label, name or comment in it would
-        // leave part of the answer uncalculated or name the line.
+        QString aiLine = aiAnswerLine(cached.expression, masked, names, known);
+        // As calc calculates it, the answer uses exactly the names sent, each
+        // as that name: the same references the line's own names stand for.
         if (!aiLine.isEmpty()) {
-            const LineParts own = split(aiLine);
-            if (own.label || own.comment || !own.name.isEmpty() || own.exprStart != 0 || own.exprEnd != aiLine.size())
+            QList<int> answerSlots = resolve(aiLine, env).used;
+            QList<int> wanted = sentSlots;
+            std::sort(answerSlots.begin(), answerSlots.end());
+            std::sort(wanted.begin(), wanted.end());
+            if (answerSlots != wanted)
                 aiLine.clear();
         }
         if (!aiLine.isEmpty()) {
@@ -1050,6 +1050,31 @@ bool Notepad::storeAiKey(const QString &key) {
     emit aiChanged();
     recalculate(0);
     return true;
+}
+
+QString Notepad::aiAnswerLine(const QString &expression, const Ai::Masked &masked, const QStringList &sent,
+                              const QStringList &known, QString *why) {
+    const auto fail = [why](const QString &reason) {
+        if (why)
+            *why = reason;
+        return QString();
+    };
+    QString error;
+    const QString line = Ai::unmask(expression, masked.numbers, &error);
+    if (line.isEmpty())
+        return fail(error);
+    // The answer's names: only those sent, each one sent; a typed minus
+    // kept.
+    if (!Ai::namesKept(expression, sent, known, &error) || !Ai::signsKept(masked.text, expression, sent, &error))
+        return fail(error);
+    // Only an expression: calc's own label, name or comment in it would
+    // leave part of the answer uncalculated or name the line.
+    const LineParts own = split(line);
+    if (own.label || own.comment || !own.name.isEmpty() || own.exprStart != 0 || own.exprEnd != line.size())
+        return fail(QStringLiteral("label, name or comment in the answer"));
+    if (why)
+        why->clear();
+    return line;
 }
 
 QVariantMap Notepad::aiReplacement(int line) {

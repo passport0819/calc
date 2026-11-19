@@ -36,26 +36,34 @@ Masked mask(const QString &line);
 
 // True when the masked line and the names hold no digit of the user any
 // more: none glued to a word ("A4711", "Q3"), none in another script
-// ("１２３"), no other number sign ("½", "⁶", "①", "Ⅻ"; "²" and "³" are
-// unit exponents and stay), no typed "N1" that would pass for a
-// placeholder. Units spelled with a digit ("m2", "km2", "CO2") are wording. A line that
-// is not clean is never sent.
+// ("１２３", "𝟏𝟐𝟑"), no other number sign ("½", "⁶", "①", "🄂", "Ⅻ"; "²"
+// and "³" right after a letter are unit exponents and stay, "m²", "cm³",
+// but not after a number or a space: "10³", "²²³³"), no typed "N1" that
+// would pass for a placeholder. Units spelled with a digit ("m2", "km2",
+// "CO2") are wording. A line that is not clean is never sent.
 bool clean(const Masked &masked, const QStringList &names = {});
 
 // Puts the numbers back into a model's expression. Fails (empty result,
 // *error set) when a placeholder is missing or one is used that was never
 // sent: the model has lost or invented a number; also for a comment or a
 // name ("#", "//", "="), a percent divided by 100 twice and money divided
-// by a year.
+// by a year (in any spelling: "EUR", "eur", "Euro", "€", a plain number or
+// a name; only an amount that is clearly no money, "N1 km / 1 year", and
+// a year a multiplied time takes back, "N1 EUR * N2 month / year", pass).
 QString unmask(const QString &expression, const QStringList &numbers, QString *error = nullptr);
 
 // True when every number typed with a minus before it ("Kontostand -500",
 // "−5 Grad", masked "-N1" with no operand before the minus) is negated or
-// subtracted in the model's expression too; names are the earlier lines'
-// names the line uses (an operand before a minus like a number).
+// subtracted in the model's expression too, once and not twice ("N2 - -N1"
+// and "-(-N1)" take the sign back); names are the earlier lines' names the
+// line uses (an operand before a minus like a number), and so is an amount
+// with its unit or currency ("N1 € - N2 %": the minus subtracts).
 bool signsKept(const QString &maskedLine, const QString &expression, const QStringList &names, QString *error = nullptr);
 // True when the model's expression uses every name sent with the line
-// (sent) and no other name of the notepad (known).
+// (sent) and no other name of the notepad (known), read as the notepad
+// reads them: the longest first, a name only where it stands on its own
+// ("Miete" inside "Miete Juni" is no use of "Miete"), and a spelling that
+// is one of calc's words is calc's ("e" is Euler's number, not the name E).
 bool namesKept(const QString &expression, const QStringList &sent, const QStringList &known, QString *error = nullptr);
 
 // The instructions for the model: the line syntax calc reads, the JSON form
