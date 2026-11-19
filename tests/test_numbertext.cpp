@@ -38,6 +38,11 @@ private slots:
         QTest::newRow("no-break space groups") << QString::fromUtf8("1 234,5") << "1234.5";
         QTest::newRow("narrow no-break space groups") << QString::fromUtf8("1 234") << "1234";
         QTest::newRow("Swiss groups") << "1'234.50" << "1234.50";
+        QTest::newRow("Swiss groups, typographic") << QString::fromUtf8("1’234’567") << "1234567";
+        QTest::newRow("thin space groups") << QString::fromUtf8("10\u2009000") << "10000";
+        QTest::newRow("space groups, ten thousand") << "10 000" << "10000";
+        QTest::newRow("space groups, exponent") << "1 234e3" << "1234e3";
+        QTest::newRow("space groups, negative") << "-1 234,5" << "-1234.5";
         QTest::newRow("euro behind") << QString::fromUtf8("12,50 €") << "12.50";
         QTest::newRow("dollar in front") << "$1,234.50" << "1234.50";
         QTest::newRow("minus before the currency") << QString::fromUtf8("-€5") << "-5";
@@ -50,8 +55,27 @@ private slots:
         QTest::newRow("only a point") << "." << "";
         QTest::newRow("word") << "abc" << "";
         QTest::newRow("number and word") << "12 kg" << "";
-        // A space between digits groups, so this is "1.52.5": no valid grouping.
         QTest::newRow("two numbers") << "1.5 2.5" << "";
+        // Grouping is 1-3 digits, then groups of exactly three, in the whole
+        // part only, with one kind of separator throughout; never a line or
+        // cell break. Anything else between digits is two numbers.
+        QTest::newRow("two numbers, space") << "10 20" << "";
+        QTest::newRow("two digits, space") << "1 5" << "";
+        QTest::newRow("decimal and number") << "1.5 2" << "";
+        QTest::newRow("year and month") << "2026 11" << "";
+        QTest::newRow("feet and inches") << "5'10" << "";
+        QTest::newRow("two lines") << "10\n20" << "";
+        QTest::newRow("two cells") << "10\t20" << "";
+        QTest::newRow("two lines, converter") << "12\n34" << "";
+        QTest::newRow("line break in groups") << "1\n234" << "";
+        QTest::newRow("tab in groups") << "1\t234" << "";
+        QTest::newRow("Windows line break") << "1\r\n234" << "";
+        QTest::newRow("short last group") << "1 234 56" << "";
+        QTest::newRow("long first group") << "1234 567" << "";
+        QTest::newRow("mixed separators") << "1 234'567" << "";
+        QTest::newRow("space group in the fraction") << "1.234 567" << "";
+        QTest::newRow("space and comma groups") << "1 234,567,890" << "";
+        QTest::newRow("double space") << "1  234" << "";
         QTest::newRow("bad groups") << "1,23,4" << "";
         QTest::newRow("bad point groups") << "1.2.3" << "";
         QTest::newRow("group in the fraction") << "1.5,000,000" << "";

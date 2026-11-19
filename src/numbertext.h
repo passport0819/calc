@@ -11,8 +11,14 @@
 // (ASCII digits, '.' as the decimal point, no grouping), or an empty string
 // when the text is not one number. The rule follows the notepad's FreeText
 // and the owner's recorded choice that a lone comma is a decimal comma:
-//   - white space, no-break spaces and apostrophes between digits are grouping
-//     and dropped; a currency sign (€ $ £ ¥) at either end is dropped;
+//   - a space, no-break space (U+00A0, U+202F), thin space (U+2009) or
+//     apostrophe (' ’) between digits groups them, and is dropped, only in
+//     the whole-number part, only in the shape 1-3 digits then groups of
+//     exactly three, and only one kind of separator throughout ("1 234 567",
+//     "1'234.50"); anything else between digits, a line break or tab among
+//     them, means two numbers and the text is refused ("10 20", "5'10",
+//     "10\n20");
+//   - a currency sign (€ $ £ ¥) at either end is dropped;
 //     "−" counts as "-", a leading "+" is allowed;
 //   - '.' and ',' both present: the one that comes last is the decimal sign
 //     and may occur once; the other one groups ("1.234,56", "1,234.56");
@@ -42,8 +48,34 @@ inline QString plain(const QString &pasted) {
         while (!t.isEmpty() && currency.contains(t.at(0)))
             t = t.mid(1).trimmed();
     }
-    static const QRegularExpression grouping(QStringLiteral("(?<=[0-9])[\\s\\x{00A0}\\x{202F}\\x{2009}'’](?=[0-9])"));
-    t.remove(grouping);
+    // Space-like grouping. Only these characters group, never a line break
+    // or a tab: two lines or two spreadsheet cells are two numbers.
+    static const QString separators = QStringLiteral(" \u00A0\u202F\u2009'\u2019");
+    static const QRegularExpression separatorBetweenDigits(
+        QStringLiteral("(?<=[0-9])[ \\x{00A0}\\x{202F}\\x{2009}'\\x{2019}](?=[0-9])"));
+    const QRegularExpressionMatch separated = separatorBetweenDigits.match(t);
+    if (separated.hasMatch()) {
+        const QChar separator = separated.captured(0).at(0);
+        // The whole-number part runs up to the first character that is
+        // neither a digit nor this separator.
+        int end = 0;
+        while (end < t.size()
+               && ((t.at(end) >= QLatin1Char('0') && t.at(end) <= QLatin1Char('9')) || t.at(end) == separator))
+            ++end;
+        QString whole = t.left(end);
+        const QString rest = t.mid(end);
+        const QString digit = QStringLiteral("[0-9]");
+        const QRegularExpression groups(QStringLiteral("^%1{1,3}(?:%2%1{3})+$")
+                                            .arg(digit, QRegularExpression::escape(QString(separator))));
+        if (!groups.match(whole).hasMatch())
+            return {};
+        for (const QChar c : rest) {
+            if (separators.contains(c))
+                return {};
+        }
+        whole.remove(separator);
+        t = whole + rest;
+    }
 
     static const QRegularExpression shape(QStringLiteral("^([0-9.,]+)(?:[eE]([-+]?)([0-9]+))?$"));
     const QRegularExpressionMatch m = shape.match(t);

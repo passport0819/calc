@@ -141,6 +141,55 @@ private slots:
         QVERIFY(!known);
     }
 
+    // Only rounding noise makes a value stand for a short decimal; real
+    // digits beyond the 60th, and exact whole numbers, stay.
+    void exactValuesAreNotCleaned() {
+        bool known = false;
+        const Real big = Real(10).pow(Real(61)) + Real(7);
+        QVERIFY(!big.isRounded());
+        QVERIFY(!big.isShortDecimal());
+        QVERIFY(big.denoised() == big);
+        QCOMPARE(big.decimalRemainder(Real(10), &known).toString(32), QString("7"));
+        QVERIFY(known);
+        QCOMPARE(Real(2).pow(Real(200)).decimalRemainder(Real(7), &known).toString(32), QString("4"));
+        QVERIFY(known);
+        QCOMPARE(Real(50).factorial().decimalRemainder(Real(7), &known).toString(32), QString("0"));
+        QVERIFY(known);
+        QVERIFY(!Real(50).factorial().isRounded());
+        // An exact whole number is short only when it is the decimal exactly.
+        QVERIFY(Real(10).pow(Real(61)).isShortDecimal());
+        QVERIFY(Real(11).isShortDecimal());
+
+        const Real above = Real(1) + Real::parse("1e-61");
+        QVERIFY(!above.isShortDecimal());
+        QCOMPARE(above.denoised().ceil().toString(32), QString("2"));
+        const Real below = Real(1) - Real::parse("1e-61");
+        QCOMPARE(below.denoised().floor().toString(32), QString("0"));
+        // Within the noise allowed (2^-240, about 10^-72) it is the decimal.
+        QVERIFY((Real(1) + Real::parse("1e-75")).isShortDecimal());
+
+        // Rounding is remembered; typed numbers stand for what was typed.
+        QVERIFY(!Real::parse("0.1").isRounded());
+        QVERIFY((Real::parse("0.1") * Real(3)).isRounded());
+        QVERIFY((Real(1) / Real(3)).isRounded());
+        QVERIFY(Real::pi().isRounded());
+        QVERIFY(!Real::parse("1e99").isRounded());
+        QVERIFY((-(Real(1) / Real(3))).isRounded());
+        Real copy;
+        copy = Real(1) / Real(3);
+        QVERIFY(copy.isRounded());
+
+        // Whole numbers whose last digits the 256 bits lost.
+        Real(3).pow(Real(200)).decimalRemainder(Real(7), &known);
+        QVERIFY(!known);
+        (Real(2).pow(Real(300)) + Real(1)).decimalRemainder(Real(2), &known);
+        QVERIFY(!known);
+        (Real::parse("1e99") + Real(90)).decimalRemainder(Real(360), &known);
+        QVERIFY(!known);
+        QCOMPARE(Real::parse("1e99").decimalRemainder(Real(360), &known).toString(32), QString("280"));
+        QVERIFY(known);
+    }
+
     void functions() {
         QCOMPARE(Real(-8).root(Real(3)).format(16), QString("-2"));
         QCOMPARE(Real(20).factorial().format(32), QString("2432902008176640000"));

@@ -939,7 +939,7 @@ private slots:
         QCOMPARE(calc.display(), QString("15"));
     }
 
-    // floor, ceil, n! and Mod act on the number the display shows. A
+    // floor, ceil, n! and Mod act on the number a value stands for. A
     // computed whole number (3.3 ÷ 0.3 = 11, tan 45° = 1) is a hair off
     // inside the 256-bit value; Windows holds it as an exact rational, and
     // calc must cut it as the whole number it shows. Honest non-integers
@@ -1008,12 +1008,75 @@ private slots:
         QTest::newRow("mod 10^99 by 7") << "1 EE 99 mod 7 =" << "6";
         QTest::newRow("mod sqrt 2 by 1") << "2 sqrt mod 1 =" << "0.4142135623730950488016887242097";
         QTest::newRow("mod 1/3 by 1") << "1 / 3 = mod 1 =" << "0.33333333333333333333333333333333";
-        // A dividend that is not a clean decimal and 10^30 times the divisor
-        // has a remainder whose digits would be guesses.
+        // A dividend that is not a clean decimal, with rounding noise of
+        // 2^-240 of itself, and 3·10^38 times the divisor has a remainder
+        // whose last shown digits would be guesses.
         QTest::newRow("mod unknowable") << "1 / 3 = * 1 EE 40 = mod 7 =" << "Invalid input";
     }
 
     void computedWholeNumbersCountAsShown() {
+        QFETCH(QString, sequence);
+        QFETCH(QString, display);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, sequence);
+        QCOMPARE(calc.display(), display);
+    }
+
+    // Only rounding noise is cleaned away. A whole number that the 256 bits
+    // hold exactly is exact, whatever its length, and a typed value just off
+    // a whole number is what was typed; 0.6.4 got these right. Whole numbers
+    // whose last digits are gone in the 256 bits stay refused, and so does a
+    // remainder or angle that an earlier rounding has made unknowable.
+    void exactValuesKeepTheirDigits_data() {
+        QTest::addColumn<QString>("sequence");
+        QTest::addColumn<QString>("display");
+
+        QTest::newRow("(10^61+7) mod 10") << "10 pow 61 = + 7 = mod 10 =" << "7";
+        QTest::newRow("(10^65+3) mod 7") << "10 pow 65 = + 3 = mod 7 =" << "1";
+        QTest::newRow("2^200 mod 7") << "2 pow 200 = mod 7 =" << "4";
+        QTest::newRow("2^200 mod 3") << "2 pow 200 = mod 3 =" << "1";
+        QTest::newRow("3^100 mod 7") << "3 pow 100 = mod 7 =" << "4";
+        QTest::newRow("7^50 mod 10") << "7 pow 50 = mod 10 =" << "9";
+        QTest::newRow("2^140 mod 7") << "2 pow 140 = mod 7 =" << "4";
+        QTest::newRow("2^133 mod 7") << "2 pow 133 = mod 7 =" << "2";
+        QTest::newRow("50! mod 7") << "50 fact mod 7 =" << "0";
+        QTest::newRow("(10^40+1) mod 2") << "1 EE 40 + 1 = mod 2 =" << "1";
+        QTest::newRow("(10^50+1) mod 7") << "10 pow 50 = + 1 = mod 7 =" << "3";
+        QTest::newRow("(2^200+1) mod 2") << "2 pow 200 = + 1 = mod 2 =" << "1";
+        QTest::newRow("2^200 mod 0.3") << "2 pow 200 = mod 0.3 =" << "0.1";
+        // (10^61 + 7) mod 360 = 287, 2^140 mod 360 = 256, (10^40+1) mod 360 = 281.
+        QTest::newRow("sin(10^61+7)") << "10 pow 61 = + 7 = sin" << "-0.95630475596303548133865081661842";
+        QTest::newRow("sin(2^140)") << "2 pow 140 = sin" << "-0.97029572627599647230637787403399";
+        QTest::newRow("sin(10^40+1)") << "1 EE 40 + 1 = sin" << "-0.98162718344766395349650489981814";
+        QTest::newRow("sin(50!)") << "50 fact sin" << "0";
+        // 2^140 mod 400 = 176 gradians.
+        QTest::newRow("grad cos(2^140)") << "GRAD 2 pow 140 = cos" << "-0.92977648588825140366094255622199";
+        QTest::newRow("sin(10^99) from pow") << "10 pow 99 = sin" << "-0.98480775301220805936674302458952";
+        QTest::newRow("ceil(1+1e-61)") << "1 + 1 EE 61 negate = ceil" << "2";
+        QTest::newRow("floor(1-1e-61)") << "1 - 1 EE 61 negate = floor" << "0";
+        QTest::newRow("ceil(5+1e-60)") << "5 + 1 EE 60 negate = ceil" << "6";
+        QTest::newRow("floor(1+1e-61)") << "1 + 1 EE 61 negate = floor" << "1";
+        QTest::newRow("ceil(1-1e-61)") << "1 - 1 EE 61 negate = ceil" << "1";
+        QTest::newRow("floor(1-1e-40)") << "1 - 1 EE 40 negate = floor" << "0";
+        QTest::newRow("sqrt2 x 10^35 mod 7") << "2 sqrt * 1 EE 35 = mod 7 =" << "3.8569671875376948073176679737991";
+        // 22.884197169399375105820974944592… degrees.
+        QTest::newRow("sin(pi x 10^33)") << "pi * 1 EE 33 = sin" << "0.38886986188321536426458606432054";
+
+        // Their last digits are gone in 256 bits: 0.6.4 showed 5 and 0.
+        QTest::newRow("3^200 mod 7") << "3 pow 200 = mod 7 =" << "Invalid input";
+        QTest::newRow("(2^300+1) mod 2") << "2 pow 300 = + 1 = mod 2 =" << "Invalid input";
+        // 10^99 + 90 is held as 10^99, so the angle's place in the turn is
+        // unknown (it is 10 degrees, 10^99 alone is 280).
+        QTest::newRow("tan(10^99+90)") << "10 pow 99 = + 90 = tan" << "Invalid input";
+        QTest::newRow("tan(1e99+80)") << "1 EE 99 + 80 = tan" << "Invalid input";
+        QTest::newRow("sin(10^99+80)") << "10 pow 99 = + 80 = sin" << "Invalid input";
+        QTest::newRow("(1e99+90) mod 7") << "1 EE 99 + 90 = mod 7 =" << "Invalid input";
+        // Only about 11 of the remainder's digits are known.
+        QTest::newRow("(1+1e-61) mod 1") << "1 + 1 EE 61 negate = mod 1 =" << "Invalid input";
+    }
+
+    void exactValuesKeepTheirDigits() {
         QFETCH(QString, sequence);
         QFETCH(QString, display);
         CalcEngine calc;
@@ -1042,8 +1105,8 @@ private slots:
         QTest::newRow("grad sin 1e99") << "GRAD 1 EE 99 sin" << "0";
         QTest::newRow("grad cos 1e99") << "GRAD 1 EE 99 cos" << "1";
         QTest::newRow("grad tan 1e99") << "GRAD 1 EE 99 tan" << "0";
-        // An angle that is not a clean decimal, from 10^30 turns on, cannot
-        // be placed in its turn: refused rather than guessed.
+        // An angle that is not a clean decimal, from about 10^38 turns on,
+        // cannot be placed in its turn: refused rather than guessed.
         QTest::newRow("unknowable angle") << "1 / 3 = * 1 EE 50 = sin" << "Invalid input";
         QTest::newRow("unknowable grad angle") << "GRAD 1 / 3 = * 1 EE 50 = cos" << "Invalid input";
 
@@ -1092,6 +1155,15 @@ private slots:
         QTest::newRow("two points") << "1.2.3" << "";
         QTest::newRow("number and word") << "12 kg" << "";
         QTest::newRow("too long after reading") << "1.234.567.890.123.456.789" << "";
+        // Two numbers are not one: refused, as 0.6.4 did.
+        QTest::newRow("two numbers") << "10 20" << "";
+        QTest::newRow("two digits") << "1 5" << "";
+        QTest::newRow("decimal and number") << "1.5 2" << "";
+        QTest::newRow("year and month") << "2026 11" << "";
+        QTest::newRow("feet and inches") << "5'10" << "";
+        QTest::newRow("two lines") << "10\n20" << "";
+        QTest::newRow("two cells") << "12\t7,5" << "";
+        QTest::newRow("Swiss groups") << "1'234.50" << "1,234.50";
     }
 
     void pasteReadsGermanAndGroupedNumbers() {
