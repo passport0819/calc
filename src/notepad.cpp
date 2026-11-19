@@ -836,8 +836,18 @@ void Notepad::loadSettings() {
         return;
     }
     const QJsonObject ai = root.value("ai").toObject();
-    if (ai.value("enabled").isBool())
+    // The same holds for a switch that is there but is no true or false
+    // ("false" in quotes, 0, "ai": false): the file might mean "off". Only a
+    // missing switch means the default. saveSettings() then writes it as
+    // off, so a file is never turned into "on" without the owner's say.
+    if ((root.contains("ai") && !root.value("ai").isObject())
+        || (ai.contains("enabled") && !ai.value("enabled").isBool())) {
+        m_aiEnabled = false;
+        qWarning("calc: cannot read the AI switch in %s, the AI fallback is off this time",
+                 qPrintable(m_settingsPath));
+    } else if (ai.contains("enabled")) {
         m_aiEnabled = ai.value("enabled").toBool();
+    }
     if (!ai.value("model").toString().trimmed().isEmpty())
         m_aiModel = ai.value("model").toString().trimmed();
     const QJsonObject always = root.value("freetext").toObject().value("always").toObject();

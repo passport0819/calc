@@ -610,6 +610,93 @@ private slots:
         QVERIFY(fresh.aiEnabled());
         QVERIFY(!QFileInfo::exists(none));
     }
+
+    // RSE-2: a readable file whose AI switch is there but in a form calc
+    // cannot read as on or off ("ai" no object, "enabled" no true/false)
+    // keeps the AI off for the run with the warning an unreadable file
+    // gets, and saving writes the switch as off, never as on.
+    void unreadableAiSwitchKeepsTheAiOff() {
+        const QList<QByteArray> cases {
+            R"({"ai":{"enabled":"false"}})",
+            R"({"ai":{"enabled":"true"}})",
+            R"({"ai":{"enabled":0}})",
+            R"({"ai":{"enabled":1}})",
+            R"({"ai":{"enabled":null}})",
+            R"({"ai":{"enabled":{}}})",
+            R"({"ai":false})",
+            R"({"ai":true})",
+            R"({"ai":"off"})",
+            R"({"ai":null})",
+            R"({"ai":[]})",
+            R"({"ai":0})",
+        };
+        int n = 0;
+        for (const QByteArray &content : cases) {
+            const QString settings = m_dir.filePath(QStringLiteral("settings%1/switch%2.json").arg(m_run).arg(++n));
+            writeFile(settings, content);
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression("cannot read .*switch\\d+.json, the AI fallback is off"));
+            Notepad notepad(settings);
+            QVERIFY2(!notepad.aiEnabled(), content.constData());
+            // Only read: the file stays as it is.
+            QCOMPARE(readFile(settings), content);
+        }
+
+        // Saving keeps everything else and writes the switch as off.
+        const QString settings = m_dir.filePath(QStringLiteral("settings%1/save.json").arg(m_run));
+        writeFile(settings, R"({"ai":{"enabled":"false","model":"x/y"},"mine":1})");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*save.json, the AI fallback is off"));
+        {
+            Notepad notepad(settings);
+            QVERIFY(!notepad.aiEnabled());
+            QCOMPARE(notepad.aiModel(), QString("x/y"));
+            notepad.setText("1,234 + 1");
+            notepad.answer(0, "comma3", "thousands", true);
+        }
+        QJsonObject root = readJson(settings);
+        QCOMPARE(root.value("mine").toInt(), 1);
+        QCOMPARE(root.value("ai").toObject().value("model").toString(), QString("x/y"));
+        QCOMPARE(root.value("ai").toObject().value("enabled"), QJsonValue(false));
+        QCOMPARE(root.value("freetext").toObject().value("always").toObject().value("comma3").toString(),
+                 QString("thousands"));
+
+        const QString plain = m_dir.filePath(QStringLiteral("settings%1/plain.json").arg(m_run));
+        writeFile(plain, R"({"ai":false,"mine":2})");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*plain.json, the AI fallback is off"));
+        {
+            Notepad notepad(plain);
+            notepad.setText("1,234 + 1");
+            notepad.answer(0, "comma3", "thousands", true);
+            QCOMPARE(readJson(plain).value("ai").toObject().value("enabled"), QJsonValue(false));
+            // Switched on by hand, it is on and written as on.
+            notepad.setAiEnabled(true);
+        }
+        root = readJson(plain);
+        QCOMPARE(root.value("mine").toInt(), 2);
+        QCOMPARE(root.value("ai").toObject().value("enabled"), QJsonValue(true));
+        QVERIFY(Notepad(plain).aiEnabled());
+    }
+
+    // Controls for RSE-2: a missing "ai" or a missing "enabled" still means
+    // the default (on), without a warning; a real true or false is read.
+    void missingAiSwitchMeansOn() {
+        const QList<QPair<QByteArray, bool>> cases {
+            {R"({})", true},
+            {R"({"mine":1})", true},
+            {R"({"ai":{}})", true},
+            {R"({"ai":{"model":"x/y"}})", true},
+            {R"({"ai":{"Enabled":false}})", true}, // another key; "enabled" itself is missing
+            {R"({"ai":{"enabled":true}})", true},
+            {R"({"ai":{"enabled":false}})", false},
+        };
+        int n = 0;
+        for (const auto &[content, on] : cases) {
+            const QString settings = m_dir.filePath(QStringLiteral("settings%1/missing%2.json").arg(m_run).arg(++n));
+            writeFile(settings, content);
+            Notepad notepad(settings);
+            QVERIFY2(notepad.aiEnabled() == on, content.constData());
+        }
+    }
 };
 
 CALC_TEST(SessionTests)
@@ -694,6 +781,45 @@ private slots:
             QVERIFY2(out.contains("saving and quitting"), out.constData());
             QVERIFY2(!QFileInfo::exists(lock), qPrintable(QString::number(signal)));
         }
+    }
+
+    // RSE-1: a signal that was set to "ignore" when calc started stays
+    // ignored ("nohup calc &" outlives its terminal, a shell script ignores
+    // Ctrl+C for "calc &"). SIGTERM, not ignored, still saves and quits.
+    void ignoredSignalsStayIgnored() {
+        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
+        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QProcess calc;
+        calc.setProcessEnvironment(appEnvironment(dir));
+        calc.setProcessChannelMode(QProcess::MergedChannels);
+        // What nohup and a non-interactive shell do before they start a
+        // program: the ignore is inherited through exec.
+        calc.setChildProcessModifier([] {
+            ::signal(SIGHUP, SIG_IGN);
+            ::signal(SIGINT, SIG_IGN);
+        });
+        calc.start(app, {});
+        QVERIFY(calc.waitForStarted(5000));
+        const QString lock = dir.filePath("state/calc/session.json.lock");
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(lock), 10000);
+        QTest::qWait(500); // the window is up
+        const pid_t pid = pid_t(calc.processId());
+        QCOMPARE(::kill(pid, SIGHUP), 0);
+        QCOMPARE(::kill(pid, SIGINT), 0);
+        QVERIFY2(!calc.waitForFinished(2000), calc.readAll().constData());
+        QCOMPARE(calc.state(), QProcess::Running);
+        QVERIFY(QFileInfo::exists(lock));
+
+        QCOMPARE(::kill(pid, SIGTERM), 0);
+        QVERIFY(calc.waitForFinished(5000));
+        const QByteArray out = calc.readAll();
+        QCOMPARE(calc.exitStatus(), QProcess::NormalExit);
+        QCOMPARE(calc.exitCode(), 0);
+        QVERIFY2(out.contains("received SIGTERM, saving and quitting"), out.constData());
+        QVERIFY2(!out.contains("SIGHUP") && !out.contains("SIGINT"), out.constData());
+        QVERIFY(!QFileInfo::exists(lock));
     }
 
     // "calc --version" and "calc -v" print the version and quit at once,
