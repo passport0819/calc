@@ -191,7 +191,15 @@ private slots:
             {"5000 g", "5,000 g"},
             {"7,4 g / 100 km * 250 km", "18.5 g"},
             {"2 mg + 3 g", "3.002 g"},
-            {"1 kg - 300 g", "0.7 kg"},
+            // As since 0.6.3: the largest typed prefix that keeps the
+            // number at 1 or more.
+            {"1 kg - 300 g", "700 g"},
+            {"1 km - 300 m", "700 m"},
+            {"1 L - 300 mL", "700 mL"},
+            {"1 m - 30 cm", "70 cm"},
+            {"2 km - 1500 m", "500 m"},
+            {"1 kg + 300 g", "1.3 kg"},
+            {"300 g + 1 kg", "1.3 kg"},
             {"250 mg * 2", "500 mg"},
             {"2 kg", "2 kg"},
             // RQA-7: no thousands separators in an exponent.

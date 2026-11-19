@@ -472,40 +472,6 @@ void usePrefix(MathStructure &m, const std::set<Prefix *> &typed) {
     setTypedPrefix(m[1], best);
 }
 
-// The prefix of the largest term when parsed is a sum of amounts of this
-// one unit typed with different prefixes: "1 kg − 300 g" is 0.7 kg, "2 mg
-// + 3 g" 3.002 g, "500 mL + 1 L" 1.5 L. found is false for any other line.
-Prefix *largestTermPrefix(const MathStructure &parsed, Unit *unit, bool &found) {
-    found = false;
-    if (!parsed.isAddition())
-        return nullptr;
-    Prefix *largest = nullptr;
-    Number most;
-    for (size_t i = 0; i < parsed.size(); ++i) {
-        const MathStructure *term = &parsed[i];
-        if (term->isNegate() && term->size() == 1)
-            term = &(*term)[0];
-        const MathStructure *unitPart = term->isUnit() ? term : nullptr;
-        Number amount(1, 1);
-        if (term->isMultiplication() && term->size() == 2 && (*term)[0].isNumber() && (*term)[1].isUnit()) {
-            unitPart = &(*term)[1];
-            amount = (*term)[0].number();
-        }
-        if (!unitPart || unitPart->unit() != unit || !amount.isReal())
-            return nullptr;
-        Prefix *prefix = prefixOf(*unitPart);
-        amount.abs();
-        if (prefix)
-            amount *= prefix->value();
-        if (i == 0 || amount.isGreaterThan(most)) {
-            most = amount;
-            largest = prefix;
-        }
-    }
-    found = true;
-    return largest;
-}
-
 // The units of a structure raised to a power (m in m³).
 void poweredUnits(const MathStructure &m, std::set<Unit *> &units) {
     if (m.isPower() && m.size() == 2 && m[0].isUnit())
@@ -1500,19 +1466,10 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                                && std::find(typed.begin(), typed.end(), hour) != typed.end();
         if (d->wattHour && watt && prefixes.count(watt))
             prefixes[d->wattHour] = prefixes[watt];
-        // The prefix a unit chosen for the result is shown with.
-        auto choosePrefix = [&](MathStructure &amount, Unit *typedUnit) {
-            bool sum = false;
-            Prefix *largest = largestTermPrefix(parsed, typedUnit, sum);
-            if (!sum || !amount.isMultiplication() || amount.size() != 2 || !amount[0].isNumber()
-                || !amount[1].isUnit() || prefixOf(amount[1])) {
-                usePrefix(amount, prefixes[typedUnit]);
-                return;
-            }
-            if (largest)
-                amount[0].number() /= largest->value();
-            setTypedPrefix(amount[1], largest);
-        };
+        // The prefix a unit chosen for the result is shown with: the largest
+        // typed one that keeps the number at 1 or more, as since 0.6.3
+        // (1 kg − 300 g = 700 g, 1 km − 300 m = 700 m, 500 mL + 1 L = 1.5 L).
+        auto choosePrefix = [&](MathStructure &amount, Unit *typedUnit) { usePrefix(amount, prefixes[typedUnit]); };
         bool retyped = false;
         if (foreign || unadded || newPower || mixed || wattHours) {
             for (Unit *typedUnit : typed) {
