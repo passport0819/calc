@@ -732,9 +732,8 @@ private slots:
     }
 
     // Review round 1, RFT-6: "SEK." in capitals at a sentence's end is never
-    // seconds; "Sek." stays seconds. SEN-7: "cents" beside another currency
-    // than the euro could be that currency's cents. SEN-10: "CUP" stays the
-    // peso. SDE-6: currency signs and codes before a number stay money.
+    // seconds; "Sek." stays seconds. "Cent", "cents" and "ct" are euro
+    // cents beside any currency. SEN-10: "CUP" stays the peso. SDE-6: currency signs and codes before a number stay money.
     void readingsBesideCurrencies() {
         QTemporaryDir dir;
         writeFile(dir.filePath("rates.json"),
@@ -756,9 +755,11 @@ private slots:
                      qPrintable(at(i).value("state").toString() + " " + at(i).value("result").toString()));
         }
         QCOMPARE(at(2).value("result").toString(), QString("0.5 min"));
-        QCOMPARE(at(3).value("message").toString(), QString("not understood: “cents”"));
-        QCOMPARE(at(4).value("message").toString(), QString("not understood: “ct”"));
-        QCOMPARE(at(5).value("message").toString(), QString("not understood: “Cent”"));
+        // Review round 2, QFT-9, KNP-8, KNP-9: euro cents everywhere, as in
+        // 0.6.4 and the SPEC (1 € = 1.25 $ here).
+        QCOMPARE(at(3).value("result").toString(), QString("1.79 €"));
+        QCOMPARE(at(4).value("result").toString(), QString("1.30 €"));
+        QCOMPARE(at(5).value("result").toString(), QString("1.30 €"));
         QCOMPARE(at(6).value("result").toString(), QString("0.50 €"));
         QCOMPARE(at(7).value("result").toString(), QString("1.50 €"));
         QCOMPARE(at(8).value("result").toString(), QString("5.50 €"));
@@ -767,6 +768,11 @@ private slots:
         QCOMPARE(at(11).value("result").toString(), QString("20 $"));
         QCOMPARE(at(12).value("result").toString(), QString("20 €"));
         QCOMPARE(at(13).value("result").toString(), QString("100 SEK"));
+        pad.setText("50 ct in USD\n2 € + 50 ct in $\n10 ct/kWh * 100 kWh in USD\nPreis = 5 $\nPreis + 50 ct");
+        QCOMPARE(at(0).value("result").toString(), QString("0.63 $"));
+        QCOMPARE(at(1).value("result").toString(), QString("3.13 $"));
+        QCOMPARE(at(2).value("result").toString(), QString("12.50 $"));
+        QCOMPARE(at(4).value("result").toString(), QString("4.50 €"));
     }
 
     // The error names the currency without a rate, not "in".

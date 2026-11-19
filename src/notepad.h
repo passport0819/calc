@@ -186,6 +186,9 @@ private:
         QString text;                          // the expression with the references
         QHash<QString, QString> placeholders;  // reference -> name as defined
         QString unusable;                      // a name used that has no result
+        // A name that calc could read as its own words, right after an
+        // amount ("1000 € pro Kopf" with the name "pro Kopf").
+        QString afterAmount;
         QList<int> used;                       // the reference slots used
         // Where the names stood: in the typed expression and in text.
         struct Span {

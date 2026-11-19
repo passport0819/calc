@@ -1,0 +1,3611 @@
+19,99 € * 3	ok	59.97 €
+19 % von 249 €	ok	47.31 €
+249 € + 19 %	ok	296.31 €
+249 € - 19 %	ok	201.69 €
+249 € * 1,19	ok	296.31 €
+249 € / 1,19	ok	209.24 €
+1.234,56 € + 19 %	ok	1,469.13 €
+1.234,56 € * 0,19	ok	234.57 €
+Brutto 119 € / 1,19	error	
+119 € - 19 %	ok	96.39 €
+20 % Rabatt auf 80 €	error	
+80 € - 20 %	ok	64 €
+80 € minus 20 %	ok	64 €
+80 € abzüglich 20 %	error	
+15 % von 1.200	question	
+15 % von 1.200 €	question	
+3 % Skonto von 2.500 €	question	
+2.500 € - 3 %	question	
+7 % von 12,50 €	ok	0.88 €
+12,50 € + 7 %	ok	13.38 €
+4,99 € mal 6	ok	29.94 €
+4,99 € * 6 + 2,50 €	ok	32.44 €
+12 * 0,89 €	ok	10.68 €
+3 x 1,29 €	ok	3.87 €
+3 × 1,29 €	ok	3.87 €
+2,49 € / 500 g * 1 kg	ok	4.98 €
+2,99 €/kg * 750 g	ok	2.24 €
+1,49 €/l * 45 l	ok	67.05 €
+45 l * 1,749 €	question	
+45 Liter * 1,749 €	question	
+10 % von 50	ok	5
+50 + 10 %	ok	55
+50 € + 10 % + 5 %	ok	57.75 €
+100 € * 1,05 * 1,05	ok	110.25 €
+100 € * 1,05^10	ok	162.89 €
+1000 € * (1 + 3 %)^5	ok	1,159.27 €
+1000 € * 1,03^5	ok	1,159.27 €
+5 % von 300 € pro Monat	ok	15 €/month
+300 € * 12	ok	3,600 €
+1.200 € / 12	question	
+1200 € durch 12	ok	100 €
+1200 € geteilt durch 12	ok	100 €
+1200 / 12	ok	100
+899 € - 899 € * 15 %	ok	764.15 €
+(899 € - 100 €) * 1,19	ok	950.81 €
+Trinkgeld 10 % von 47,80 €	error	
+47,80 € * 10 %	ok	4.78 €
+47,80 € + 10 %	ok	52.58 €
+0,5 % von 250.000 €	question	
+250.000 € * 3,5 % / 12	question	
+3,5 % von 250000	ok	8,750
+250000 * 0,035 / 12	ok	729.1666666666667
+2 % von 1 Mio	ok	20,000
+2 % von 1 Mio €	ok	20,000 €
+1,5 Mio € * 2 %	ok	30,000 €
+3 Tsd € + 500 €	ok	3,500 €
+12 Mrd / 80 Mio	ok	150
+19 % von 0	ok	0
+100 € / 3	ok	33.33 €
+100 € / 3 * 3	ok	100 €
+10 € / 4	ok	2.50 €
+0,1 € + 0,2 €	ok	0.30 €
+1,99 € + 2,99 € + 0,49 €	ok	5.47 €
+-5 € + 3 €	ok	−2 €
+5 € - 8 €	ok	−3 €
+33,3 % von 900	ok	299.7
+1/3 von 900	error	
+900 / 3	ok	300
+25 % von 25 %	ok	0.0625
+50 % von 50 % von 100	ok	25
+100 € * 50 %	ok	50 €
+100 € + 100 %	ok	200 €
+200 € - 200 %	ok	−200 €
+110 € ist 10 % mehr als	error	
+was sind 19 % von 100	error	
+19 Prozent von 100	ok	19
+19 Prozent von 100 €	ok	19 €
+100 € plus 19 Prozent	ok	119 €
+100 € minus 19 Prozent	ok	81 €
+19 vom Hundert von 200	error	
+1,9 ‰ von 1000 €	ok	1.90 €
+0,5 Promille von 2000	ok	1
+Preis pro Stück 24 € / 12	error	
+24 € / 12 Stück	error	
+59,90 € * 2 - 10 %	ok	107.82 €
+(59,90 € * 2) - 10 %	ok	107.82 €
+39 € + 4,95 € Versand	error	
+39 € + 4,95 €	ok	43.95 €
+1.000 € - 1.000 € * 0,25	question	
+1000 € netto + 19 % MwSt	error	
+5,5 % von 3.000 €	question	
+3.000 € + 5,5 %	question	
+2 * 3,99 € + 3 * 1,49 €	ok	12.45 €
+0,79 € * 24	ok	18.96 €
+24 * 0,25 €	ok	6 €
+0,5 in % * 2	error	
+1/2 in % + 3	error	
+0,5 in Prozent * 2	error	
+1/4 in % von 200	error	
+3 in % von 50	error	
+(1/4 in %)	ok	25 %
+1/4 in %.	error	
+1/4 in % =	ok	25 %
+1/4 in Prozent =	ok	25 %
+1/4 als Prozent	ok	25 %
+1/4 zu %	ok	25 %
+1/4 nach %	ok	25 %
+2 in Prozent	ok	200 %
+0,07 als Prozent	ok	7 %
+1 / 3 in % 	ok	33.33333333333333 %
+45 von 60 als Prozent	error	
+5 in	ok	5 in
+5 in in	error	
+5 in in cm	ok	12.7 cm
+12 in in mm	ok	304.8 mm
+1 in in cm	ok	2.54 cm
+5 in + 2 in	ok	7 in
+5 Zoll + 2 Zoll	ok	7 in
+2 in * 3	ok	6 in
+3 Stück à 4,99 €	error	
+3 à 4,99 €	error	
+3 je 4,99 €	error	
+3 x 4,99 €	ok	14.97 €
+3 x 5 m	ok	15 m
+2 x 3 x 4 m	ok	24 m
+€ 5,99	ok	5.99 €
+5,99 EUR	ok	5.99 €
+EUR 5,99 * 2	ok	11.98 €
+5,99 Euro * 2	ok	11.98 €
+599 Cent in Euro	ok	5.99 €
+599 ct in €	ok	5.99 €
+5,99 € in Cent	ok	599 ct
+1,99 € + 99 Cent	ok	2.98 €
+1 € - 1 ct	ok	0.99 €
+2,50 € + 50 ct + 1 €	ok	4 €
+0,5 € * 3	ok	1.50 €
+1.299 € - 10 %	question	
+1.299,00 € - 10 %	ok	1,169.10 €
+1.299,99 €	ok	1,299.99 €
+12.345,67 € / 12	ok	1,028.81 €
+12345,67 € / 12	ok	1,028.81 €
+1.000.000 € * 2 %	ok	20,000 €
+-12,50 € * 2	ok	−25 €
+-12,50 €	ok	−12.50 €
+12,50 € * -1	ok	−12.50 €
+Saldo: -250 € + 100 €	ok	−150 €
+100 € - 250 €	ok	−150 €
+20 °C - 25 °C	ok	−5 °C
+-5 °C + 10 °C	ok	5 °C
+-5 °C - 10 °C	ok	−15 °C
+30 °C - 20 °C	ok	10 °C
+30 °C * 2	ok	60 °C
+20 °C in K	ok	293.15 K
+20 °F + 10 °F	ok	30 °F
+20 °C + 10 °F	error	
+Temperatur 21,5 °C in °F	error	
+21,5 °C in °F	ok	70.7 °F
+36,6 °C	ok	36.6 °C
+-273,15 °C in K	ok	0 K
+5 Grad	ok	5°
+5 Grad Celsius	ok	5 °C
+5 °	ok	5°
+90 Grad in rad	ok	1.570796326794897 rad
+180° in rad	ok	3.141592653589793 rad
+1 rad in Grad	ok	57.29577951308232°
+50 km/h * 30 min	ok	25 km
+50 km/h * 30 min in km	ok	25 km
+0,5 h * 50 km/h	ok	25 km
+130 km/h in m/s	ok	36.11111111111111 m/s
+200 km in 2 h	error	
+200 km / 2 h	ok	100 km/h
+1 km / 4 min in km/h	ok	15 km/h
+4:30 min/km	ok	0.1333333333333333 min/km
+5 min/km in km/h	ok	12 km/h
+12 km/h in min/km	ok	5 min/km
+1 kg Äpfel kostet 2,99 €	error	
+2,99 € pro kg * 1,5 kg	ok	4.49 €
+2,99 € / kg * 1,5 kg	ok	4.49 €
+2,99 € je kg * 1,5 kg	error	
+1,5 kg * 2,99 €/kg	ok	4.49 €
+0,79 € / 100 g * 250 g	ok	1.98 €
+0,79 €/100 g * 250 g	ok	1.98 €
+3,49 € / 0,75 l	ok	4.653333333333333 €/L
+3,49 € / 0,75 l in €/l	ok	4.653333333333333 €/L
+1,29 € / 1,5 l * 1 l	ok	0.86 €
+19,99 € / 3 kg	ok	6.663333333333333 €/kg
+500 g für 3,49 € in €/kg	error	
+3,49 € / 500 g in €/kg	ok	6.98 €/kg
+3,49 € / 500 g	ok	6.98 €/kg
+12 Eier / 6	error	
+30 Tage * 2,5 €	ok	75 d·€
+365 * 1,80 €	ok	657 €
+52 * 7,50 €	ok	390 €
+12 * 49 €	ok	588 €
+49 € * 12	ok	588 €
+Deutschlandticket 58 € * 12	error	
+58 € * 12	ok	696 €
+4,5 m * 3,2 m	ok	14.4 m²
+4,5 m mal 3,2 m	ok	14.4 m²
+4,50 m x 3,20 m	ok	14.4 m²
+12 m² * 24,99 €	ok	299.88 €·m²
+12 qm * 24,99 €	ok	299.88 €·m²
+12 m2 * 24,99 €	ok	299.88 €·m²
+2,5 m * 4 m * 2,6 m	ok	26 m³
+2,5 m * 4 m * 2,6 m in Liter	ok	26,000 L
+3 m * 2 m in cm²	ok	60,000 cm²
+20 m² / 0,5 m²	ok	40
+20 qm / 2,5 qm pro Paket	error	
+1 m² in cm²	ok	10,000 cm²
+1 m³ in Liter	ok	1,000 L
+1 m³ in l	ok	1,000 L
+1000 l in m³	ok	1 m³
+10 cm * 10 cm * 10 cm in l	ok	1 L
+30 cm * 20 cm * 15 cm in Liter	ok	9 L
+50 cm * 40 cm * 30 cm	ok	60,000 cm³
+1 Liter in ml	ok	1,000 mL
+0,33 l in ml	ok	330 mL
+250 ml in l	ok	0.25 L
+2 l + 500 ml	ok	2.5 L
+1,5 l - 330 ml	ok	1.17 L
+3 * 0,75 l	ok	2.25 L
+6 * 1,5 l	ok	9 L
+2,40 m - 85 cm	ok	1.55 m
+2 m 40 cm - 85 cm	ok	1.55 m
+1 m 80 cm in cm	ok	180 cm
+1,80 m in cm	ok	180 cm
+180 cm in m	ok	1.8 m
+5 mm + 2 cm	ok	2.5 cm
+3 cm in mm	ok	30 mm
+12 Zoll in cm	ok	30.48 cm
+55 Zoll in cm	ok	139.7 cm
+27 zoll in cm	ok	68.58 cm
+1 Fuß in cm	ok	30.48 cm
+6 ft in m	ok	1.8288 m
+5 ft 11 in in cm	ok	180.34 cm
+100 m in km	ok	0.1 km
+2,5 km in m	ok	2,500 m
+42,195 km in Meilen	question	
+10 Meilen in km	ok	16.09344 km
+1 Meile in m	ok	1,609.344 m
+1 Seemeile in km	ok	1.852 km
+1 ha in m²	ok	10,000 m²
+1 Hektar in m²	ok	10,000 m²
+2,5 ha in qm	ok	25,000 m²
+1 km² in ha	ok	100 ha
+500 m² in ha	ok	0.05 ha
+1 Ar in m²	error	
+1 Morgen in m²	error	
+Wurzel aus 49 m²	ok	7 m
+Wurzel aus 50 m²	ok	7.071067811865475 m
+Wurzel aus 2	ok	1.414213562373095
+Wurzel aus 16	ok	4
+Wurzel aus 144 qm	ok	12 m
+5 m im Quadrat	ok	5 m²
+5 im Quadrat	ok	25
+5 hoch 2	ok	25
+2 hoch 10	ok	1,024
+2 hoch 0,5	ok	1.414213562373095
+10 hoch -3	ok	0.001
+3 m hoch 2	ok	3 m²
+pi * 0,5 m^2	ok	1.570796326794897 m²
+pi * (0,5 m)^2	ok	0.7853981633974483 m²
+pi * 30 cm * 30 cm	ok	2,827.433388230814 cm²
+3,14 * 2 m	ok	6.28 m
+2 * pi * 6371 km	ok	40,030.17359204115 km
+4/3 * pi * (10 cm)^3 in l	ok	4.188790204786391 L
+Umfang 2 * pi * 0,35 m	error	
+0,35 m * 2 * pi	ok	2.199114857512855 m
+1 kg in g	ok	1,000 g
+2,5 kg in g	ok	2,500 g
+750 g in kg	ok	0.75 kg
+1 lb in g	ok	453.59237 g
+10 lb in kg	ok	4.5359237 kg
+1 oz in g	ok	28.349523125 g
+1 Unze in g	ok	28.349523125 g
+1 Tonne in kg	ok	1,000 kg
+2,5 t in kg	ok	2,500 kg
+1 Zentner in kg	ok	50 kg
+3 Zentner in kg	ok	150 kg
+25 kg Sack * 40	error	
+40 * 25 kg	ok	1,000 kg
+40 * 25 kg in t	ok	1 t
+1 Ster in m³	error	
+2,5 m³ * 89 €	ok	222.5 €·m³
+2,5 m³ Beton * 2,4 t/m³	error	
+30 kg / 25 kg pro Sack	error	
+12 Fliesen * 0,36 m²	error	
+0,6 m * 0,6 m * 35	ok	12.6 m²
+1,2 m * 0,8 m + 0,5 m * 0,5 m	ok	1.21 m²
+250 g Mehl * 1,5	error	
+250 g * 1,5	ok	375 g
+500 g / 4 * 6	ok	750 g
+200 ml * 3 / 4	ok	150 mL
+3 EL in ml	error	
+1 TL in ml	error	
+1 Tasse in ml	error	
+1 cup in ml	ok	236.5882365 mL
+2 cups in ml	ok	473.176473 mL
+1 Esslöffel in ml	error	
+1 Teelöffel in ml	error	
+1 Prise	error	
+125 g Butter / 4 Personen * 6 Personen	error	
+125 g / 4 * 6	ok	187.5 g
+1,5 kg Braten * 25 min/kg	error	
+40 min / kg * 2,5 kg	ok	100 min
+2,5 kg * 40 min/kg	ok	100 min
+180 °C in °F	ok	356 °F
+350 °F in °C	ok	176.6666666666667 °C
+200 Grad in Fahrenheit	error	
+-18 °C in °F	ok	−0.4 °F
+37,5 °C in °F	ok	99.5 °F
+0 °C in K	ok	273.15 K
+100 °F in °C	ok	37.77777777777778 °C
+20 °C + 5 °C	ok	25 °C
+20 °C - 5 K	ok	15 °C
+450 km / 6 l/100km	ok	750 m^−3
+450 km * 6 l / 100 km	ok	27 L
+450 km * 6 l/100 km	ok	27 L
+6 l/100 km * 450 km	ok	27 L
+450 km * 6,5 l / 100 km * 1,79 €/l	ok	52.36 €
+450 km * 6,5 / 100 * 1,79 €	ok	52.3575 km·€
+45 l / 600 km * 100 km	ok	7.5 L
+45 l / 600 km * 100	ok	7.5 L/km
+600 km / 45 l	ok	13.33333333333333 km/L
+120 km/h * 2,5 h	ok	300 km
+120 km/h * 2 h 30 min	ok	300 km
+300 km / 100 km/h	ok	3 h
+300 km / 100 km/h in min	ok	180 min
+300 km / 80 km/h	ok	3.75 h
+100 km/h in m/s	ok	27.77777777777778 m/s
+30 m/s in km/h	ok	108 km/h
+1 Knoten in km/h	ok	1.852 km/h
+50 km / 4 h	ok	12.5 km/h
+5 km in 25 min	error	
+5 km / 25 min in km/h	ok	12 km/h
+42,195 km / 3 h 30 min	question	
+42,195 km / 3,5 h	question	
+3 h 30 min in min	ok	210 min
+3,5 h in min	ok	210 min
+90 min in h	ok	1.5 h
+2 h 15 min + 1 h 50 min	ok	245 min
+2 Std 15 Min + 1 Std 50 Min	ok	245 min
+2 Std. 15 Min. + 1 Std. 50 Min.	ok	245 min
+8 h * 5	ok	40 h
+8 h * 5 * 4	ok	160 h
+38,5 h / 5	ok	7.7 h
+38,5 Stunden / 5 Tage	ok	0.3208333333333333
+7,5 h * 22	ok	165 h
+40 h * 4,33	ok	173.2 h
+40 h * 15,50 €/h	ok	620 €
+15,50 € / h * 40 h	ok	620 €
+15,50 €/h * 160 h	ok	2,480 €
+12,41 € * 40 * 4,33	ok	2,149.41 €
+2500 € / 160 h	ok	15.625 €/h
+45 min * 3	ok	135 min
+45 Minuten * 3 in Stunden	ok	2.25 h
+1 Tag in h	ok	24 h
+1 Woche in Stunden	ok	168 h
+1 Jahr in Tagen	ok	365.25 d
+1 Jahr in Tage	ok	365.25 d
+365 Tage in Wochen	ok	52.14285714285714 week
+365 * 24 h	ok	8,760 h
+24 h * 7	ok	168 h
+1 Monat in Tagen	ok	30.4375 d
+3 Monate in Wochen	ok	13.04464285714286 week
+2 Jahre 3 Monate in Monaten	ok	27 month
+1 Jahr 6 Monate	ok	1.5 year
+1,5 Jahre in Monate	ok	18 month
+86400 s in h	ok	24 h
+3600 s in min	ok	60 min
+1000 s in min	ok	16.66666666666667 min
+2 h - 45 min	ok	75 min
+17:30 - 8:15	ok	0.03333333333333333
+8 h 15 min - 30 min Pause	error	
+8 Stunden 15 Minuten - 30 Minuten	ok	465 min
+10 Tage * 8 h	ok	1,920 h²
+230 Tage * 2 * 15 km	ok	6,900 km·d
+230 * 2 * 15 km * 0,30 €/km	ok	2,070 €
+220 Tage * 30 km * 0,30 €/km	ok	1,980 d·€
+220 * 30 * 0,30 €	ok	1,980 €
+0,30 € * 20 km * 220	ok	1,320 km·€
+1,79 € * 50	ok	89.50 €
+50 l * 1,799 €/l	question	
+3 Std. in Min.	ok	180 min
+90 Sek. in Min.	ok	1.5 min
+120 sek in min	ok	2 min
+1 Std in Sek	ok	3,600 s
+1,5 Std. * 2	ok	3 h
+2 Tage 6 Stunden in Stunden	ok	54 h
+2000 W * 3 h	ok	6,000 Wh
+2 kW * 3 h	ok	6 kWh
+2 kW * 3 h * 0,32 €/kWh	ok	1.92 €
+3500 kWh * 0,32 €	ok	4,032,000,000 J·€
+3500 kWh * 0,32 €/kWh	ok	1,120 €
+3500 kWh * 32 ct/kWh	ok	112,000 ct
+3.500 kWh * 0,35 € / kWh	question	
+150 W * 24 h * 365	ok	1,314,000 Wh
+150 W * 24 h * 365 in kWh	ok	1,314 kW·h
+150 W * 8760 h * 0,30 €/kWh	ok	394.20 €
+60 W * 5 h	ok	300 Wh
+60 W * 5 h in kWh	ok	0.3 kW·h
+1 kWh in J	ok	3,600,000 J
+1 kWh in MJ	ok	3.6 MJ
+3600 J in Wh	ok	1 W·h
+9 W * 4 h * 365 * 0,35 €/kWh	ok	4.60 €
+1000 W in kW	ok	1 kW
+1,5 kW in W	ok	1,500 W
+11 kW * 8 h	ok	88 kWh
+230 V * 16 A	ok	3.68 kW
+230 V * 10 A in kW	ok	2.3 kW
+3680 W / 230 V	ok	16 A
+60 Ah * 12 V	ok	2,592,000 J
+60 Ah * 12 V in Wh	ok	720 W·h
+5000 mAh * 3,7 V	ok	66,600 J
+5000 mAh * 3,7 V in Wh	ok	18.5 W·h
+100 W / 230 V	ok	434.7826086956522 mA
+10 kWp * 950 kWh/kWp	error	
+800 W * 4 h * 0,30 €/kWh	ok	0.96 €
+1 PS in kW	ok	0.73549875 kW
+150 PS in kW	ok	110.3248125 kW
+110 kW in PS	ok	149.5583779034295 PS
+100 kW in PS	ok	135.9621617303904 PS
+1 kcal in kJ	ok	4.184 kJ
+2000 kcal in kJ	ok	8,368 kJ
+2000 kcal in kWh	ok	2.324444444444444 kW·h
+500 kcal in kJ	ok	2,092 kJ
+1 GB in MB	ok	1,000 MB
+1 GB in GiB	ok	0.9313225746154785 GiB
+1 TB in GB	ok	1,000 GB
+500 GB / 50 MB	ok	10,000
+4,7 GB / 700 MB	ok	6.714285714285714
+1 GiB in MiB	ok	1,024 MiB
+100 Mbit/s in MB/s	ok	12.5 MB/s
+100 Mbit/s * 1 h	ok	360 Gbit
+50 GB / 100 Mbit/s	ok	4,000 s
+50 GB / 100 Mbit/s in min	ok	66.66666666666667 min
+50 GB / 12,5 MB/s	ok	4,000 s
+1 MB in kB	ok	1,000 kB
+8 bit in byte	ok	1 B
+1 Byte in Bit	ok	8 bit
+256 GB * 0,08 €	ok	20.48 GB·€
+2 TB / 4 GB	ok	500
+1 Gbit/s in MB/s	ok	125 MB/s
+16 Mbit/s * 60 s	ok	960 Mbit
+3 MB/s * 1 h in GB	ok	10.8 GB
+1500 kB in MB	ok	1.5 MB
+1,44 MB in kB	ok	1,440 kB
+20 °C in Kelvin	ok	293.15 K
+-40 °C in °F	ok	−40 °F
+-40 °F in °C	ok	−40 °C
+98,6 °F in °C	ok	37 °C
+22 °C in °F	ok	71.6 °F
+1 bar in Pa	ok	100,000 Pa
+2,5 bar in kPa	ok	250 kPa
+1013 hPa in bar	ok	1.013 bar
+1 atm in bar	ok	1.01325 bar
+1 bar in psi	ok	14.50377377302092 psi
+32 psi in bar	ok	2.206322333813876 bar
+2,2 Bar in psi	ok	31.90830230064603 psi
+1013 mbar in hPa	ok	1,013 hPa
+1 Liter Wasser in kg	error	
+1 kg / 1 l	ok	1 kg/L
+100 g / 250 ml	ok	400 g/L
+1 Lichtjahr in km	ok	9,460,730,472,580.8 km
+1 AE in km	error	
+1 au in km	ok	149,597,870.7 km
+9,81 m/s² * 75 kg	ok	735.75 kg·m/s²
+75 kg * 9,81 m/s^2	ok	735.75 kg·m/s²
+75 kg * 9,81 m/s^2 in N	ok	735.75 N
+100 N / 2 m²	ok	50 Pa
+10 N * 2 m	ok	20 J
+10 N * 2 m in J	ok	20 J
+50 kg * 9,81 m/s² * 3 m	ok	1,471.5 kg·m²/s²
+1 Nm in J	error	
+3 kW * 2 h * 0,35 € / kWh	ok	2.10 €
+1 kW * 1 h	ok	1 kWh
+0,5 kW * 30 min	ok	900,000 J
+2 kWh * 0,30	ok	0.6 kWh
+2 kWh * 0,30 €	ok	2,160,000 J·€
+1 MWh in kWh	ok	1,000 kW·h
+4000 kWh / 12	ok	333.3333333333333 kWh
+4000 kWh / 365 Tage	ok	0.45662100456621 kW
+1234,56 €	ok	1,234.56 €
+1.234,56	ok	1,234.56
+1.234.567,89	ok	1,234,567.89
+1.234.567	ok	1,234,567
+1.234	question	
+1,234	question	
+0,5	ok	0.5
+,5	ok	0.5
+0,5 + 0,25	ok	0.75
+1,5 * 2	ok	3
+2,5 / 0,5	ok	5
+1.000.000 / 1.000	question	
+1.000 * 1.000	question	
+10.000 + 1	question	
+1.000,5 + 0,5	ok	1,001
+3,14159	ok	3.14159
+0,1 + 0,2	ok	0.3
+1/3	ok	0.3333333333333333
+2/3 + 1/3	ok	1
+1/3 * 3	ok	1
+10 / 3	ok	3.333333333333333
+22 / 7	ok	3.142857142857143
+100 / 7	ok	14.28571428571429
+-5 * -3	ok	15
+-(5 - 8)	ok	3
+(3 + 4) * 5	ok	35
+3 + 4 * 5	ok	23
+2^10	ok	1,024
+2 ^ 0,5	ok	1.414213562373095
+10^6	ok	1,000,000
+1e6	ok	1,000,000
+1,5e3	ok	1,500
+1E-3	ok	0.001
+5!	ok	120
+10!	ok	3,628,800
+20!	ok	2.43290200817664e+18
+sqrt(2)	ok	1.414213562373095
+√2	ok	1.414213562373095
+√ 16	ok	4
+√(9 + 16)	ok	5
+Wurzel(16)	ok	4
+Wurzel aus 16 + 9	ok	13
+Wurzel aus (16 + 9)	ok	5
+Kubikwurzel aus 27	ok	3
+Quadratwurzel aus 81	ok	9
+3 im Quadrat plus 4 im Quadrat	ok	25
+Wurzel aus (3 im Quadrat + 4 im Quadrat)	ok	5
+12 mal 12	ok	144
+144 durch 12	ok	12
+144 geteilt durch 12	ok	12
+15 plus 27	ok	42
+100 minus 37	ok	63
+2 hoch 8	ok	256
+7 mod 3	ok	1
+17 modulo 5	ok	2
+17 % 5	error	
+5 von 20	error	
+1/4 in %	ok	25 %
+0,25 in Prozent	ok	25 %
+3/8 als Prozent	ok	37.5 %
+45 von 60 in %	error	
+45 / 60 in %	ok	75 %
+12 Euro 50 Cent	ok	12.50 €
+5 Euro 50 Cent + 3 Euro	ok	8.50 €
+5 € 50 ct	ok	5.50 €
+50 ct + 1 €	ok	1.50 €
+1 € in ct	ok	100 ct
+99 ct * 3	ok	297 ct
+0,99 € * 3	ok	2.97 €
+5 km in Meter	ok	5,000 m
+5 km zu m	ok	5,000 m
+5 km nach m	ok	5,000 m
+5 km als m	ok	5,000 m
+5 km in m	ok	5,000 m
+5 Kilometer in Meter	ok	5,000 m
+5 Kilometer in Metern	ok	5,000 m
+3 Stunden in Minuten	ok	180 min
+3 Stunden in min	ok	180 min
+2,5 Tonnen in Kilogramm	ok	2,500 kg
+500 Gramm in Kilogramm	ok	0.5 kg
+500 Gramm in Kilo	ok	0.5 kg
+2 Kilo in Gramm	ok	2,000 g
+2 Kilo + 300 Gramm	ok	2.3 kg
+3 Liter in Milliliter	ok	3,000 mL
+3 Liter in Millilitern	error	
+2 Meter * 3 Meter	ok	6 m²
+2 Meter mal 3 Meter	ok	6 m²
+2 Zentimeter + 3 Millimeter	ok	2.3 cm
+10 Grad Celsius in Fahrenheit	ok	50 °F
+10 Grad Celsius in Grad Fahrenheit	ok	50 °F
+68 Grad Fahrenheit in Celsius	ok	20 °C
+30 Sekunden * 4	ok	120 s
+30 Sekunden mal 4 in Minuten	ok	2 min
+1 Quadratmeter in Quadratzentimeter	ok	10,000 cm²
+1 Quadratkilometer in Hektar	ok	100 ha
+1 Kubikmeter in Liter	ok	1,000 L
+1 Kubikzentimeter in Milliliter	ok	1 mL
+100 Kubikzentimeter in Liter	ok	0.1 L
+1 Kilowattstunde in Joule	ok	3,600,000 J
+1 Kilowatt in Watt	ok	1,000 W
+5 Meter pro Sekunde in km/h	ok	18 km/h
+50 Kilometer pro Stunde in m/s	ok	13.88888888888889 m/s
+50 Stundenkilometer in m/s	ok	13.88888888888889 m/s
+1 Gallone in Liter	ok	3.785411784 L
+1 gal in l	ok	3.785411784 L
+10 Gallonen in Liter	ok	37.85411784 L
+1 Pint in ml	ok	473.176473 mL
+1 Yard in m	ok	0.9144 m
+100 Yards in Meter	ok	91.44 m
+1 Inch in cm	ok	2.54 cm
+1 Zoll in mm	ok	25.4 mm
+5 Fuß in Meter	ok	1.524 m
+5 Fuss in m	ok	1.524 m
+1 Millimeter in Mikrometer	ok	1,000 μm
+1 Mikrometer in nm	ok	1,000 nm
+1 Nanometer in m	error	
+1 Milligramm in Gramm	ok	0.001 g
+500 mg in g	ok	0.5 g
+5 µg in mg	ok	0.005 mg
+1 Gramm pro Kubikzentimeter in kg/m³	ok	1,000 kg/m³
+2 Kilometer + 500 Meter	ok	2.5 km
+2 km + 500 m	ok	2.5 km
+2 km 500 m	ok	2.5 km
+1 km 200 m in m	ok	1,200 m
+1 Stunde 20 Minuten in Minuten	ok	80 min
+1 h 20 min in min	ok	80 min
+2 Wochen in Tagen	ok	14 d
+2 Wochen + 3 Tage	ok	17 d
+14 Tage in Wochen	ok	2 week
+48 Stunden in Tagen	ok	2 d
+6 Monate in Jahren	ok	0.5 year
+100 Jahre in Tagen	ok	36,525 d
+0,5 Tage in Stunden	ok	12 h
+1 Minute in Sekunden	ok	60 s
+1 ms in s	ok	0.001 s
+1 Millisekunde in µs	ok	1,000 μs
+5 Meter in Fuß	ok	16.40419947506562 ft
+180 cm in Fuß	ok	5.905511811023622 ft
+1,80 m in ft	ok	5.905511811023622 ft
+70 kg in lb	ok	154.3235835294143 lb
+70 kg in Stone	ok	11.02311310924388 stone
+200 lbs in kg	ok	90.718474 kg
+1 Stunde in Sekunden	ok	3,600 s
+1 Liter in Kubikzentimeter	ok	1,000 cm³
+1 dl in ml	ok	100 mL
+1 cl in ml	ok	10 mL
+4 cl * 3	ok	12 cL
+0,7 l / 4 cl	ok	17.5
+1 hl in l	error	
+5 hl in Liter	error	
+1 Barrel in Liter	error	
+1 Kalorie in Joule	ok	4.184 J
+1 Joule in Kalorien	ok	0.2390057361376673 cal
+1 PS in Watt	ok	735.49875 W
+1 Watt in PS	ok	0.001359621617303904 PS
+1 Kilonewton in Newton	error	
+1 Pascal in bar	ok	0.00001 bar
+1 Hektopascal in Millibar	ok	1 mbar
+10 Prozent von 80	ok	8
+10 Prozent auf 80	error	
+80 auf 10 Prozent	error	
+3 pro Stück	error	
+100 € pro Person * 4	error	
+100 € pro Person mal 4 Personen	error	
+20 Liter pro Tag * 30 Tage	ok	600 L
+20 l/Tag * 30 Tage	ok	600 L
+1 m/s in km/h	ok	3.6 km/h
+1 km/h in m/s	ok	0.2777777777777778 m/s
+1 kn in km/h	ok	1.852 km/h
+# Einkaufsliste	note	
+// Notiz	note	
+Einkauf: 12,99 € + 4,50 €	ok	17.49 €
+Strom: 3500 kWh * 0,32 €	ok	4,032,000,000 J·€
+Miete: 850 €	ok	850 €
+Urlaub: 1.200 € / 2	question	
+Tanken: 45 l * 1,799 €	question	
+Benzin 45 l * 1,799 €	question	
+5 +	partial	5
+5 *	partial	5
+5 * (	partial	5
+(5 + 3	partial	8
+5 + 3)	error	
+19 % von	partial	0.19
+von 340	error	
+in km	note	
+5 km in	partial	5 km
+5 km in k	error	
+12,	error	
+12,5 +	partial	12.5
+1.23	ok	1.23
+1.2.3	error	
+1,2,3	error	
+2 Äpfel + 3 Äpfel	error	
+3 Bananen * 0,29 €	error	
+Pizza 8,50 € + Getränk 2,50 €	error	
+8,50 € + 2,50 € # Abendessen	ok	11 €
+8,50 € + 2,50 € // Abendessen	ok	11 €
+5 + 3 =	ok	8
+5 + 3 = 8	error	
+100 € - 20 € =	ok	80 €
+2 * 2 = 	ok	4
+=5+3	error	
+hallo	note	
+was kostet das	note	
+5 Euro	ok	5 €
+5 Euro + 3	error	
+5 € + 3	error	
+5 kg + 3	error	
+5 m + 3 kg	error	
+3 + 5 m	error	
+10 € * 10 €	error	
+10 € / 10 €	ok	1
+10 € / 2 €	ok	5
+1 € / 1 kg	ok	1 €/kg
+100 km / 0	error	
+0 / 0	error	
+1 / 0	error	
+5 / / 2	error	
+5 * * 2	error	
+5 ** 2	ok	25
+5 x 3	ok	15
+5 X 3	ok	15
+5x3	error	
+5 · 3	ok	15
+5 ÷ 2	ok	2.5
+5 – 3	ok	2
+5 − 3	ok	2
+7²	ok	49
+5 m²	ok	5 m²
+5m	ok	5 m
+5kg	ok	5 kg
+5€	ok	5 €
+€5	ok	5 €
+EUR 5	ok	5 €
+5,- €	error	
+5,-	error	
+5.- €	error	
+1/2 kg	ok	0.5 kg
+½ kg	note	
+¾ l	note	
+3 ½	error	
+2,5 h in h:min	error	
+10 000	error	
+10.000 €	question	
+10'000	error	
+1 000 000	error	
+1.5	ok	1.5
+1.50 €	ok	1.50 €
+1.5 kg	ok	1.5 kg
+0.5 l	ok	0.5 L
+2.500 kg	question	
+2.500,00 €	ok	2,500 €
+12.5 %	ok	0.125
+19% von 100	ok	19
+19%von 100	ok	19
+19 %von 100	ok	19
+100€*19%	ok	19 €
+-19 %	ok	−0.19
++5	ok	5
+-0,5	ok	−0.5
+--5	ok	5
+2 kg 500 g * 2	ok	5 kg
+2 kg 500 g + 750 g	ok	3.25 kg
+1 h 30 min * 2	ok	180 min
+1 h 30 min / 2	ok	45 min
+1 Std. 30 Min. * 2	ok	180 min
+1 Stunde 30 Minuten	ok	90 min
+1 Std 30	error	
+1 Jahr 3 Monate	ok	1.25 year
+3 Jahre 6 Monate in Monate	ok	42 month
+2 Jahre in Monate	ok	24 month
+1 m 80 cm + 20 cm	ok	2 m
+1 m 80 cm * 2	ok	3.6 m
+1,80 m 5 cm	ok	1.85 m
+5 € 50 ct * 3	ok	16.50 €
+10 € 99 ct	ok	10.99 €
+1 Euro 20 Cent	ok	1.20 €
+3 € 3 ct	ok	3.03 €
+2 Wochen 3 Tage in Tage	ok	17 d
+1 Tag 12 Stunden in Stunden	ok	36 h
+1 km 500 m in km	ok	1.5 km
+1 ft 6 in in cm	ok	45.72 cm
+5 ft 10 in	ok	70 in
+1 lb 8 oz in kg	ok	0.680388555 kg
+1 l 250 ml	ok	1.25 L
+2 Liter 500 Milliliter	ok	2.5 L
+10 / 2 kg 500 g	ok	4 kg^−1
+2 kg 500 g / 5	ok	500 g
+5 Mio € / 12	ok	416,666.67 €
+2,5 Mio * 3 %	ok	75,000
+1 Mrd / 83 Mio	ok	12.04819277108434
+1 Tsd + 1	ok	1,001
+5 Tsd. €	ok	5,000 €
+5 Tausend €	ok	5,000 €
+2 Milliarden / 1000	ok	2,000,000
+1 Mio km in m	ok	1,000,000,000 m
+1,2 Mio Einwohner	error	
+1 Billion	error	
+1 billion	ok	1,000,000,000
+50 Tsd km in Meilen	ok	31,068.5596118667 mi
+5 Mio. €	ok	5,000,000 €
+1 Mio. / 3	ok	333,333.3333333333
+1/8 in Prozent	ok	12.5 %
+1/3 in %	ok	33.33333333333333 %
+2/3 als %	ok	66.66666666666667 %
+0,125 in %	ok	12.5 %
+1,5 in %	ok	150 %
+5 kg in %	error	
+7 / 28 in Prozent	ok	25 %
+120 / 80 in %	ok	150 %
+(120 - 80) / 80 in %	ok	50 %
+3 von 4 in %	error	
+0,5 Promille	ok	0.0005
+1 ‰ von 50.000 €	question	
+1 ‰ von 50000 €	ok	50 €
+0,8 ‰	ok	0.0008
+2 ‰ * 1000	ok	2
+-7 mod 3	ok	2
+7 mod -3	ok	−2
+10 mod 3 + 1	ok	2
+100 mod 7	ok	2
+365 mod 7	ok	1
+2026 mod 4	ok	2
+10,5 mod 3	ok	1.5
+5 m mod 2 m	error	
+3 Std. 20 Min. in Std.	ok	3.333333333333333 h
+45 Min. in Std.	ok	0.75 h
+90 Sek. * 10	ok	900 s
+12 Sek. pro Stück * 500	error	
+1 Std. in Min.	ok	60 min
+2,5 Ltr * 4	ok	10 L
+5 Ltr in ml	ok	5,000 mL
+20 cbm in l	ok	20,000 L
+1 ccm in ml	ok	1 mL
+1000 ccm in l	ok	1 L
+1,6 ccm	ok	1.6 cm³
+50 qm * 12 €	ok	600 €·m²
+50 qm in m²	ok	50 m²
+80 m2 / 4	ok	20 m²
+25 m3 in Liter	ok	25,000 L
+10 cm2 in mm2	ok	1,000 mm²
+1 dm3 in l	ok	1 L
+1 km2 in qm	ok	1,000,000 m²
+100 sqm in qm	ok	100 m²
+100 sqft in m²	ok	9.290304 m²
+1 acre in m²	ok	4,046.8564224 m²
+1 Pferdestärke in kW	ok	0.73549875 kW
+200 Pferdestärken in kW	ok	147.09975 kW
+1 Newton in N	ok	1 N
+5 kN in N	ok	5,000 N
+10 Zentner in t	ok	0.5 t
+1 stone in kg	ok	6.35029318 kg
+1 mmHg in hPa	ok	1.33322387415 hPa
+120 mmHg in kPa	ok	15.9986864898 kPa
+1 Millibar in hPa	ok	1 hPa
+1 Mikrogramm in mg	ok	0.001 mg
+1 Megawatt in kW	ok	1,000 kW
+1 Gigawatt in MW	ok	1,000 MW
+1 Dezimeter in cm	ok	10 cm
+1 cup Mehl	error	
+2 tbsp in ml	ok	29.5735295625 mL
+1 tsp in ml	ok	4.92892159375 mL
+3 teaspoons in ml	ok	14.78676478125 mL
+1 fl oz in ml	ok	29.5735295625 mL
+1 quart in l	ok	0.946352946 L
+1 hp in kW	ok	0.7456998715822702 kW
+1 Lichtjahr in AE	error	
+Bar: 50 €	ok	50 €
+Bar 50 €	error	
+2 Bar Druck	error	
+50 € in bar	error	
+Min. 5 €	error	
+min 5	ok	5 min
+Ah, 5 + 3	error	
+N: 5 + 3	ok	8
+5 N	ok	5 N
+mod 5	error	
+cup: 3	ok	3
+10 sek	ok	10 s
+10 Sek	ok	10 s
+10 Sek. + 5 Sek.	ok	15 s
+5 Min. 30 Sek.	ok	330 s
+2 Std. 30 Min. 15 Sek.	ok	9,015 s
+1 Std. 30 Min. in Min.	ok	90 min
+5 Min + 30 Sek	ok	330 s
+20 % von 80 € + 5 €	ok	21 €
+80 € + 20 % von 80 €	ok	96 €
+80 € - 20 % von 80 €	ok	64 €
+(80 € + 20 €) * 19 %	ok	19 €
+19 % * 80 €	ok	15.20 €
+19 % von 19 % von 100	ok	3.61
+50 % + 50 %	ok	1
+10 % + 5	ok	5.1
+5 + 10 % + 10 %	ok	6.05
+100 - 10 % - 10 %	ok	81
+100 * 1,1 * 0,9	ok	99
+0,19 * 100 €	ok	19 €
+100 € * 0,19 in %	error	
+19 % in %	ok	19 %
+0,19 in %	ok	19 %
+1 in %	ok	100 %
+2 in in %	error	
+1/2 in %	ok	50 %
+1/2 in Prozent + 3	error	
+25 % in Promille	error	
+1 ‰ in %	ok	0.1 %
+5 % von 5 %	ok	0.0025
+5 € in %	error	
+-5 % von 100	ok	−5
+100 + -5 %	ok	95
+100 - -5 %	ok	105
+Wurzel aus 25 %	ok	0.5
+Wurzel aus 2 * 2	ok	2.82842712474619
+Wurzel 2	ok	1.414213562373095
+Wurzel von 9	ok	3
+Wurzel aus 9 + Wurzel aus 16	ok	7
+Kubikwurzel 8	ok	2
+Kubikwurzel aus 1000 l	ok	1 m
+Wurzel aus 1000 m³	ok	31.62277660168379 m³
+Wurzel aus 16 m	ok	4 m
+2 im Quadrat * 3	ok	12
+(2 + 3) im Quadrat	ok	25
+2 m im Quadrat	ok	2 m²
+2 m² im Quadrat	ok	2 m⁴
+3 hoch 2 hoch 2	ok	81
+2 hoch -1	ok	0.5
+-2 hoch 2	ok	−4
+(-2) hoch 2	ok	4
+-2^2	ok	−4
+0 hoch 0	ok	1
+5 hoch 0,5	ok	2.23606797749979
+10 hoch 3 m	ok	1,000 m
+Wurzel aus -4	error	
+1,5 hoch 2	ok	2.25
+2,5²	ok	6.25
+2,5 ²	ok	6.25
+2,5 m²	ok	2.5 m²
+(2,5 m)²	ok	6.25 m²
+2,5 m ²	ok	2.5 m²
+12²	ok	144
+12³	ok	1,728
+3 m³	ok	3 m³
+3 m ³	ok	3 m³
+1 m * 1 m * 1 m in l	ok	1,000 L
+100 / 3 * 3	ok	100
+2 / 3 * 3	ok	2
+0,1 * 3	ok	0.3
+1 - 0,9	ok	0.1
+1,1 - 1	ok	0.1
+sin(30)	ok	0.5
+cos 60	ok	0.5
+tan 45	ok	1
+sin 30 * 2	ok	1
+ln 10	ok	2.302585092994046
+log 100	ok	2
+log(1000)	ok	3
+pi	ok	3.141592653589793
+π * 2	ok	6.283185307179586
+e	ok	2.718281828459045
+e^2	ok	7.38905609893065
+2e	ok	5.43656365691809
+2 e	ok	5.43656365691809
+5e	ok	13.59140914229523
+3,5e2	ok	350
+1,0e-3	ok	0.001
+Miete = 850 €	ok	850 €
+Nebenkosten = 220 €	ok	220 €
+Strom = 65 €	ok	65 €
+Miete + Nebenkosten + Strom	note	
+(Miete + Nebenkosten) * 12	error	
+Warmmiete: Miete + Nebenkosten	note	
+Warmmiete * 12	error	
+Nettolohn = 2.450,00 €	ok	2,450 €
+Nettolohn - Miete - Nebenkosten	note	
+Sparquote = 10 %	ok	0.1
+Nettolohn * Sparquote	note	
+Sparquote von Nettolohn	note	
+Nettolohn - Sparquote	note	
+Strecke = 450 km	ok	450 km
+Verbrauch = 6,5 l/100km	ok	0.065 L/km
+Preis = 1,79 €/l	ok	1.79 €/L
+Strecke * Verbrauch	note	
+Strecke * Verbrauch * Preis	note	
+Liter = Strecke * Verbrauch	error	
+Liter * Preis	note	
+Liter in ml	note	
+Kosten pro Person = Liter * Preis / 4	error	
+Breite = 4,5 m	ok	4.5 m
+Länge = 3,2 m	ok	3.2 m
+Fläche = Breite * Länge	note	
+Fläche * 24,99 €/m²	error	
+Fläche in cm²	note	
+Umfang = 2 * (Breite + Länge)	error	
+Umfang in cm	note	
+Höhe = 2,5 m	ok	2.5 m
+Volumen = Fläche * Höhe	note	
+Volumen in Liter	note	
+Fläche * 1,1	error	
+Stundenlohn = 15,50 €/h	ok	15.5 €/h
+Stunden = 38,5 h	error	
+Stundenlohn * Stunden	note	
+Wochen = 4,33	error	
+Stundenlohn * Stunden * Wochen	note	
+Monat: Stundenlohn * Stunden * Wochen	note	
+Monat * 12	ok	12 month
+Monat - 19 %	ok	0.81 month
+Urlaubsgeld = 500 €	ok	500 €
+Monat * 12 + Urlaubsgeld	error	
+Mehl = 500 g	ok	500 g
+Zucker = 250 g	ok	250 g
+Butter = 125 g	ok	125 g
+Mehl + Zucker + Butter	note	
+Mehl * 1,5	error	
+Personen = 6	ok	6
+Mehl / 4 * Personen	error	
+Zucker in kg	note	
+x = 5	error	
+y = 3	ok	3
+x * y	note	
+x hoch y	note	
+Wurzel aus x	note	
+a = 2	ok	2
+b = a * 3	error	
+a + b	note	
+Verbrauch = 3500 kWh	ok	3,500 kWh
+Arbeitspreis = 0,32 €/kWh	ok	0.32 €/kWh
+Grundpreis = 12,50 €	ok	12.50 €
+Verbrauch * Arbeitspreis	note	
+Verbrauch * Arbeitspreis + Grundpreis * 12	error	
+Abschlag = (Verbrauch * Arbeitspreis + Grundpreis * 12) / 12	error	
+Abschlag * 12	error	
+Leistung = 2 kW	ok	2 kW
+Dauer = 3 h	ok	3 h
+Leistung * Dauer	note	
+Leistung * Dauer * Arbeitspreis	note	
+Netto = 1000 €	ok	1,000 €
+MwSt = 19 %	ok	0.19
+Netto * MwSt	note	
+Netto + MwSt	note	
+Netto * (1 + MwSt)	error	
+Rabatt = 15 %	ok	0.15
+Netto - Rabatt	note	
+Netto * (1 - Rabatt)	error	
+Brutto = Netto * 1,19	error	
+Brutto / 1,19	error	
+Brutto - Netto	note	
+250 g * 2	ok	500 g
+250 g + 100 g	ok	350 g
+500 g / 2	ok	250 g
+2 * 250 g	ok	500 g
+3 * 125 g	ok	375 g
+100 g * 3	ok	300 g
+500 g - 120 g	ok	380 g
+200 g * 1,5	ok	300 g
+80 g * 4	ok	320 g
+1000 g / 3	ok	333.3333333333333 g
+750 g * 1	ok	750 g
+250 mg * 2	ok	500 mg
+2 * 0,5 kg	ok	1 kg
+500 m * 1,5	ok	750 m
+250 ml * 1,5	ok	375 mL
+250 cm * 2	ok	500 cm
+3 * 400 g	ok	1,200 g
+400 g * 3	ok	1,200 g
+250 g	ok	250 g
+0,5 g	ok	0.5 g
+1500 g	ok	1,500 g
+250 Gramm * 2	ok	500 g
+100 g Mehl	error	
+Mehl = 250 g	ok	250 g
+Mehl * 2	error	
+0,32 €/kWh	ok	0.32 €/kWh
+32 ct/kWh	ok	32 ct/kWh
+0,32 € / kWh	ok	0.32 €/kWh
+0,30 €/kWh * 1000 kWh	ok	300 €
+12 ct/kWh	ok	12 ct/kWh
+0,25 €/kWh in ct/kWh	ok	25 ct/(kW·h)
+5 + 3	ok	8
+12 - 7	ok	5
+6 times 7	ok	42
+6 multiplied by 7	ok	42
+84 divided by 4	ok	21
+84 / 4 / 3	ok	7
+2 to the power of 10	ok	1,024
+2 ^ 10	ok	1,024
+7 squared	ok	49
+3 cubed	ok	27
+square root of 144	ok	12
+cube root of 27	ok	3
+sqrt 2	ok	1.414213562373095
+sqrt(16)	ok	4
+17 mod 5	ok	2
+-17 mod 5	ok	3
+17 modulo 4	ok	1
+20 % of 150	ok	30
+15 % off 80	error	
+15 % on 80	error	
+80 + 15 %	ok	92
+80 - 15 %	ok	68
+50 % of 50 % of 200	ok	50
+10 percent of 250	ok	25
+what is 20 % of 150	error	
+0!	ok	1
+2^0.5	ok	1.414213562373095
+10^-3	ok	0.001
+1e3	ok	1,000
+1.5e-4	ok	0.00015
+2.5e+6	ok	2,500,000
+6.022e23 * 2	question	
+0x1F	error	
+0xFF + 1	error	
+0b1010	error	
+cos(60)	ok	0.5
+tan(45)	ok	1
+sin 90	ok	1
+ln(e)	ok	1
+abs(-5)	ok	5
+abs(-3.5)	ok	3.5
+round(2.5)	ok	3
+round(3.14159)	ok	3
+floor(2.7)	ok	2
+ceil(2.1)	ok	3
+floor(-2.5)	ok	−3
+(2 + 3) * 4	ok	20
+2(3 + 4)	ok	14
+(1 + 2)(3 + 4)	ok	21
+3pi	ok	9.42477796076938
+2 pi	ok	6.283185307179586
+0.1 + 0.2	ok	0.3
+1/0	error	
+0/0	error	
+sqrt(-1)	error	
+100 - 99.99	ok	0.01
+1000000 * 1000000	ok	1,000,000,000,000
+123456789 * 987654321	ok	1.219326311126353e+17
+2^64	ok	1.844674407370955e+19
+-5 + 3	ok	−2
+5 * -2	ok	−10
+-(3 + 4)	ok	−7
+((2 + 3)	partial	5
+(2 + 3))	error	
+* 5	error	
+12 * 12 =	ok	144
+3.5 times 2	ok	7
+half of 10	error	
+twice 5	error	
+7 plus 3	ok	10
+7 minus 3	ok	4
+10 over 4	error	
+1,000 + 1	question	
+1,000,000 / 4	ok	250,000
+12.5 % of 80	ok	10
+1.5 squared	ok	2.25
+4 squared + 3 squared	ok	25
+sqrt(3^2 + 4^2)	ok	5
+2 x 3	ok	6
+2 × 3	ok	6
+6 ÷ 2	ok	3
+10 · 3	ok	30
+2 ** 3	ok	8
+sin(pi/2)	ok	0.02741213359204429
+1e308 * 10	ok	1e+309
+1e-320	ok	1e−320
+0.25 in %	ok	25 %
+0.25 to percent	ok	25 %
+1/8 as %	ok	12.5 %
+1/8 in percent	ok	12.5 %
+3/4 to %	ok	75 %
+5 in %	ok	500 %
+5 m in %	error	
+50 € in %	error	
+200 % in %	ok	200 %
+150 % of 40 in %	ok	6,000 %
+20 / 80 in %	ok	25 %
+20 / 80 as percent	ok	25 %
+1 Gb in MB	question	
+1 gb in MB	question	
+1 GB in Mb	question	
+1 kb in bit	question	
+1 KB in B	ok	1,000 B
+1 kB in B	ok	1,000 B
+1 Kb in bit	question	
+1 Mb in kB	question	
+1 mb in kb	question	
+1 MB/s in Mbit/s	ok	8 Mbit/s
+100 Mbps in MB/s	error	
+100 mbps in MB/s	error	
+1 TiB in TB	ok	1.099511627776 TB
+1 PB in TB	error	
+8 Gbit in GB	ok	1 GB
+1 GiB in GB	ok	1.073741824 GB
+1 KiB in B	ok	1,024 B
+1024 B in KiB	ok	1 KiB
+1 bit in B	ok	0.125 B
+1 B in bit	ok	8 bit
+1 kbit in bit	ok	1,000 bit
+1 kByte in B	error	
+1 Megabyte in kB	ok	1,000 kB
+1 gigabyte in megabytes	ok	1,000 MB
+1 terabyte in gigabytes	ok	1,000 GB
+1 byte + 1 bit	ok	9 bit
+4 GB / 2 MB	ok	2,000
+1.9765625 KiB	ok	1.9765625 KiB
+2024 B in KiB	ok	1.9765625 KiB
+10 kB / 1 ms	ok	10 kB/ms
+10 kB/ms in MB/s	ok	10 MB/s
+1 mbar in Pa	ok	100 Pa
+1 Pa in mbar	ok	0.01 mbar
+1013 mbar in atm	ok	0.999753269183321 atm
+1 kPa in psi	ok	0.1450377377302092 psi
+1 MPa in bar	ok	10 bar
+1 GPa in MPa	error	
+1 torr in Pa	error	
+1 inHg in hPa	error	
+1 kgf in N	error	
+1 lbf in N	error	
+1 ft lb in J	error	
+1 ft*lbf in J	error	
+1 N m in J	ok	1 J
+1 therm in kWh	error	
+1 kcal in kWh	ok	0.001162222222222222 kW·h
+1 Calorie in kcal	ok	0.001 kcal
+1 Cal in kcal	error	
+1 J in cal	ok	0.2390057361376673 cal
+1 erg in J	error	
+1 dyn in N	error	
+1 kph in mph	ok	0.621371192237334 mph
+1 m/min in km/h	ok	0.06 km/h
+1 ft/s in m/s	ok	0.3048 m/s
+1 fps in m/s	error	
+1 mi/h in km/h	ok	1.609344 km/h
+1 mph in m/s	ok	0.44704 m/s
+1 c in km/s	error	
+1 rpm in Hz	error	
+1 deg in rad	ok	0.0174532925199433 rad
+1 grad in deg	ok	1°
+1 gon in deg	error	
+1 arcmin in deg	error	
+1 arcsec in deg	error	
+1 ' in deg	error	
+1 sr in rad^2	error	
+1 °F in K	ok	255.9277777777778 K
+1 K in °F	ok	−457.87 °F
+1 °R in K	error	
+0 K in °F	ok	−459.67 °F
+100 °C in K	ok	373.15 K
+-273.15 °C in K	ok	0 K
+-300 °C in K	error	
+1 °C * 2	ok	2 °C
+20 °C * 2	ok	40 °C
+20 °C / 2	ok	10 °C
+2 * 20 °C	ok	40 °C
+20 °C + 20 °C	ok	40 °C
+(20 °C + 30 °C) / 2	ok	25 °C
+average of 20 °C and 30 °C	error	
+5 m + 30 cm	ok	5.3 m
+5 meters + 30 centimeters	ok	5.3 m
+1 km - 1 m	ok	999 m
+3 m * 4 m	ok	12 m²
+3 m times 4 m	ok	12 m²
+12 m2 / 3 m	ok	4 m
+12 m² / 4 m	ok	3 m
+100 m / 10 s	ok	10 m/s
+1 mile in km	ok	1.609344 km
+1 mile to km	ok	1.609344 km
+5 km in miles	ok	3.10685596118667 mi
+10 mm + 1 cm	ok	2 cm
+2.5 m as cm	ok	250 cm
+1 inch in cm	ok	2.54 cm
+1 yard in m	ok	0.9144 m
+1 foot in m	ok	0.3048 m
+1 nautical mile in km	error	
+1 light year in km	ok	9,460,730,472,580.8 km
+1 m2 in sq ft	ok	10.76391041670972 ft²
+1 acre in m2	ok	4,046.8564224 m²
+1 hectare in acres	ok	2.471053814671653 acre
+100 sqm in sqft	ok	1,076.391041670972 ft²
+20 sq ft in m2	ok	1.8580608 m²
+1 l in ml	ok	1,000 mL
+1 liter + 500 ml	ok	1.5 L
+2 liters in cups	ok	8.453505675460749 cup US
+1 gallon in liters	ok	3.785411784 L
+1 m³ in liters	ok	1,000 L
+1 m3 in l	ok	1,000 L
+500 cm3 in l	ok	0.5 L
+1 cubic meter in liters	error	
+1 cubic foot in liters	error	
+1 kg + 500 g	ok	1.5 kg
+2 kg 500 g	ok	2.5 kg
+1 lb in kg	ok	0.45359237 kg
+1 kg in lb	ok	2.204622621848776 lb
+1 ounce in grams	ok	28.349523125 g
+1 st in kg	error	
+10 stone in lb	ok	140 lb
+1 ton in kg	error	
+1 tonne in kg	ok	1,000 kg
+1 t in kg	ok	1,000 kg
+1 metric ton in lb	error	
+1 short ton in kg	error	
+1 grain in mg	error	
+1 carat in g	error	
+3 kg * 2	ok	6 kg
+3 kg / 2	ok	1.5 kg
+3 kg / 500 g	ok	6
+10 kg / 2 kg	ok	5
+5 m / 2 m	ok	2.5
+2 m * 3	ok	6 m
+2 m squared	ok	2 m²
+(2 m)^2	ok	4 m²
+2 m^2	ok	2 m²
+1 m^3 * 1000	ok	1,000 m³
+1 mm in inches	ok	0.03937007874015748 in
+6 feet in m	ok	1.8288 m
+6 ft in cm	ok	182.88 cm
+72 inches in feet	ok	6 ft
+1 mi in ft	ok	5,280 ft
+1 km in yards	ok	1,093.613298337708 yd
+100 m in yd	ok	109.3613298337708 yd
+1 fathom in m	error	
+1 furlong in m	error	
+1 league in km	error	
+0.5 m + 25 %	ok	0.625 m
+10 m * 50 %	ok	5 m
+5 m + 3	error	
+5 kg * 9.81 m/s^2	ok	49.05 kg·m/s²
+1000 kg/m3 * 2 m3	ok	2,000 kg
+1 g/cm3 in kg/m3	ok	1,000 kg/m³
+2 m / 0	error	
+1 m / 1 s in km/h	ok	3.6 km/h
+3 cm * 4 cm * 5 cm	ok	60 cm³
+60 l / 3 m2	ok	20 mm
+1 µm in nm	ok	1,000 nm
+1 um in nm	ok	1,000 nm
+1 micron in m	error	
+1 angstrom in nm	error	
+1 pm in m	error	
+1 Mm in km	error	
+1000 mg in g	ok	1 g
+1 mcg in mg	error	
+1 µg in g	ok	0.000001 g
+1 dag in g	error	
+1 dm³ in l	ok	1 L
+1 pint in ml	ok	473.176473 mL
+1 h 30 min	ok	90 min
+1 h 30 min in min	ok	90 min
+1 hour 30 minutes	ok	90 min
+2 hours + 45 minutes	ok	165 min
+3600 s in h	ok	1 h
+1 day in hours	ok	24 h
+1 week in days	ok	7 d
+1 year in days	ok	365.25 d
+1 month in days	ok	30.4375 d
+2 h / 30 min	ok	4
+45 min + 1 h	ok	105 min
+1.5 h in min	ok	90 min
+100 km / 2 h	ok	50 km/h
+60 mph in km/h	ok	96.56064 km/h
+100 km/h in mph	ok	62.1371192237334 mph
+100 kmh in mph	ok	62.1371192237334 mph
+10 m/s in km/h	ok	36 km/h
+30 knots in km/h	ok	55.56 km/h
+1 knot in m/s	ok	0.5144444444444444 m/s
+Mach 1 in km/h	error	
+50 miles / 2 hours	ok	25 mi/h
+1000 J in kJ	ok	1 kJ
+2 kW times 3 hours	ok	6 kWh
+100 W * 24 h	ok	2,400 Wh
+100 W * 24 h in kWh	ok	2.4 kW·h
+3500 kWh * 0.30	ok	1,050 kWh
+1 cal in J	ok	4.184 J
+1 eV in J	error	
+1 W in hp	ok	0.001341022089595028 hp
+100 hp in kW	ok	74.56998715822702 kW
+1 horsepower in W	ok	745.6998715822702 W
+200 PS in kW	ok	147.09975 kW
+5 kW in hp	ok	6.70511044797514 hp
+30 psi in bar	ok	2.068427187950508 bar
+1 atm in Pa	ok	101,325 Pa
+101325 Pa in hPa	ok	1,013.25 hPa
+1013 hPa in mmHg	ok	759.8123763316499 mmHg
+1 mmHg in Pa	ok	133.322387415 Pa
+2 bar + 500 mbar	ok	2.5 bar
+1 byte in bit	ok	8 bit
+100 Mbit/s * 10 s	ok	1,000 Mbit
+100 Mbit/s * 10 s in MB	ok	125 MB
+1 GB / 100 Mbit/s	ok	80 s
+500 GB / 50 MB/s in min	ok	166.6666666666667 min
+20 °C in °F	ok	68 °F
+68 °F in °C	ok	20 °C
+300 K in °C	ok	26.85 °C
+100 degrees Celsius in Fahrenheit	ok	212 °F
+20 C in F	error	
+20 celsius in fahrenheit	ok	68 °F
+20 °C + 5 K	ok	25 °C
+20 °C - 10 °C	ok	10 °C
+20 °F + 10 °C	error	
+37 °C to °F	ok	98.6 °F
+98.6 °F to °C	ok	37 °C
+90 degrees in rad	ok	1.570796326794897 rad
+pi rad in degrees	ok	180°
+1 rad in deg	ok	57.29577951308232°
+180 ° in rad	ok	3.141592653589793 rad
+45° in rad	ok	0.7853981633974483 rad
+1 turn in degrees	error	
+100 gradians in degrees	error	
+1 N in kg*m/s^2	ok	1 kg·m/s²
+1 kN in N	ok	1,000 N
+5 Ah * 12 V	ok	216,000 J
+5000 mAh * 3.7 V	ok	66,600 J
+5000 mAh * 3.7 V in Wh	ok	18.5 W·h
+230 V * 10 A	ok	2.3 kW
+12 V / 2 A	ok	6 Ω
+1 Hz in 1/s	error	
+50 Hz * 60 s	ok	3,000
+1 kHz in Hz	ok	1,000 Hz
+5 kg * 10 m/s^2 * 2 m	ok	100 kg·m²/s²
+1 L/100km	ok	0.01 L/km
+6 l/100km	ok	0.06 L/km
+50 l / 800 km	ok	0.0625 L/km
+5 ft 11 in	ok	71 in
+5 ft 11 in to m	ok	1.8034 m
+5 feet 11 inches in cm	ok	180.34 cm
+6 ft 2 in + 3 in	ok	77 in
+5'11"	error	
+5 ft + 11 in	ok	71 in
+2 lb 3 oz	ok	35 oz
+2 lb 3 oz in kg	ok	0.992233309375 kg
+11 stone 4 lb in kg	ok	71.66759446 kg
+11 st 4 lb	error	
+1 lb + 8 oz	ok	24 oz
+1 gal in fl oz	ok	128 fl oz
+1 gallon in quarts	ok	4 liq qt
+1 quart in pints	ok	2 liq pt
+1 qt in ml	ok	946.352946 mL
+1 cup in tbsp	ok	16 tbsp US
+3 tbsp in ml	ok	44.36029434375 mL
+1 tablespoon in teaspoons	ok	3 tsp US
+2 tsp + 1 tbsp	ok	5 tsp US
+8 fl oz in ml	ok	236.5882365 mL
+16 fl oz in cups	ok	2 cup US
+1 pint in cups	ok	2 cup US
+2 pints in liters	ok	0.946352946 L
+1 imperial gallon in liters	error	
+1 UK pint in ml	error	
+1 acre in sq ft	ok	43,560 ft²
+5 acres in hectares	ok	2.0234282112 ha
+1 sq mi in km2	ok	2.589988110336 km²
+1 square mile in acres	error	
+1000 sq ft in m²	ok	92.90304 m²
+12 ft * 10 ft	ok	120 ft²
+12 ft * 10 ft in m2	ok	11.1483648 m²
+12 ft x 10 ft	ok	120 ft²
+20 ft * 10 ft * 8 ft in m3	ok	45.3069545472 m³
+60 mph * 2 h	ok	120 mi
+60 mph * 2 h in km	ok	193.12128 km
+26.2 miles in km	ok	42.1648128 km
+26.2 mi / 3 h	ok	8.733333333333333 mi/h
+5 miles at 10 mph	error	
+32 psi in kPa	ok	220.6322333813876 kPa
+14.7 psi in atm	ok	1.000275669475203 atm
+300 hp in kW	ok	223.7099614746811 kW
+200 horsepower in PS	ok	202.7739330848 PS
+1 mile in feet	ok	5,280 ft
+1 mile in yards	ok	1,760 yd
+3 yards in feet	ok	9 ft
+100 yards in meters	ok	91.44 m
+1 in in mm	ok	25.4 mm
+2 in + 3 in	ok	5 in
+12 in in ft	ok	1 ft
+5 ft in in	ok	60 in
+6 ft in inches	ok	72 in
+32 °F in °C	ok	0 °C
+212 °F in °C	ok	100 °C
+0 °F in °C	ok	−17.77777777777778 °C
+-459.67 °F in K	ok	0 K
+1 oz in lb	ok	0.0625 lb
+16 oz in lb	ok	1 lb
+1 lb in oz	ok	16 oz
+100 lbs in kg	ok	45.359237 kg
+180 lbs in kg	ok	81.6466266 kg
+70 kg in lbs	ok	154.3235835294143 lb
+70 kg in stone	ok	11.02311310924388 stone
+2 lb * 3	ok	6 lb
+3 lb / 2	ok	1.5 lb
+1 gal / 30 mi	ok	0.03333333333333333 gal/mi
+30 mpg in l/100km	error	
+30 mi / 1 gal	ok	30 mi/gal
+30 mi / 1 gal in km/l	ok	12.75431122290816 km/L
+1 cubic foot in gallons	error	
+1 ft³ in l	ok	28.316846592 L
+1 cu ft in l	error	
+1 in³ in cm³	ok	16.387064 cm³
+1 cubic inch in ml	error	
+1 yd³ in m³	ok	0.764554857984 m³
+1 barrel in liters	error	
+1 bbl in l	error	
+1 bushel in l	error	
+1 hand in cm	error	
+1 mil in mm	error	
+1 thou in mm	error	
+1 pt in ml	error	
+1 floz in ml	ok	29.5735295625 mL
+1 Tbsp in ml	ok	14.78676478125 mL
+1 TBSP in ml	error	
+1 Cup in ml	ok	236.5882365 mL
+1 cups in ml	ok	236.5882365 mL
+2 Cups + 1 cup	ok	3 cup US
+1/2 cup in ml	ok	118.29411825 mL
+3/4 cup + 2 tbsp	ok	14 tbsp US
+1 1/2 cups in ml	error	
+100 sek in s	ok	100 s
+10 € * 3	ok	30 €
+10 € times 3	ok	30 €
+10 € / 3	ok	3.33 €
+100 € / 3 people	error	
+100 € + 19 %	ok	119 €
+100 € - 15 %	ok	85 €
+19 % of 340 €	ok	64.60 €
+20 % off 50 €	error	
+50 € * 1.19	ok	59.50 €
+1234.56 € * 12	ok	14,814.72 €
+1,234.56 € + 1 €	ok	1,235.56 €
+€1,234.56	ok	1,234.56 €
+5 € * 2 kg	ok	10 kg·€
+2.99 €/kg * 500 g	ok	1.50 €
+3 €/kg * 2 kg	ok	6 €
+5 € 50	error	
+5 euro 50 cent	ok	5.50 €
+50 ct in €	ok	0.50 €
+50 cents in euros	ok	0.50 €
+-50 €	ok	−50 €
+-50 € + 20 €	ok	−30 €
+20 € - 50 €	ok	−30 €
+0.1 € + 0.2 €	ok	0.30 €
+1/3 €	ok	0.33 €
+1e6 €	ok	1,000,000 €
+1 million €	ok	1,000,000 €
+5 thousand € / 12	ok	416.67 €
+€ 5	ok	5 €
+3500 kWh * 0.32 €/kWh	ok	1,120 €
+40 h * 15 €/h	ok	600 €
+15 €/h * 160 h	ok	2,400 €
+1200 € / month * 12 months	ok	14,400 €
+1200 €/month * 1 year	ok	14,400 €
+50000 € / year in €/month	ok	4,166.666666666667 €/month
+2.5 % of 200000 €	ok	5,000 €
+200000 € * 3.5 % / 12	ok	583.33 €
+sqrt(100 €)	error	
+(100 €)^2	error	
+100 € ^ 2	error	
+round(10.555 €)	question	
+abs(-5 €)	ok	5 €
+1 h 30 min in hours	ok	1.5 h
+1 day 12 hours in hours	ok	36 h
+3 days 4 hours	ok	76 h
+1 week 2 days in days	ok	9 d
+1 year 6 months	ok	1.5 year
+1 min 30 s in s	ok	90 s
+1 h 30	error	
+1 m 80	error	
+1 m 80 cm	ok	1.8 m
+1 m 80 cm in ft	ok	5.905511811023622 ft
+2 km 300 m in miles	ok	1.429153742145868 mi
+1 km 1 m	ok	1.001 km
+1 kg 1 g	ok	1.001 kg
+1 l 500 ml in cups	ok	6.340129256595562 cup US
+5 ft 11 in * 2	ok	142 in
+5 ft 11 in / 2	ok	35.5 in
+2 * 5 ft 11 in	ok	142 in
+(5 ft 11 in) in cm	ok	180.34 cm
+5 ft 11 in + 2 cm	ok	182.34 cm
+1 lb 1 oz - 1 oz	ok	16 oz
+2 lb 3 oz * 4	ok	140 oz
+1 h 30 min / 3	ok	30 min
+1 h 30 min in s	ok	5,400 s
+2 kg 3 m	error	
+1 h 30 min 20 s	ok	5,420 s
+1 h 30 min 20 s in s	ok	5,420 s
+5 ft 11 in 3 mm	ok	1,806.4 mm
+1e3 m in km	ok	1 km
+2.5e3 g in kg	ok	2.5 kg
+6.02e23 / 1e23	ok	6.02
+3e8 m/s * 1 s	ok	300,000 km
+3e8 m/s in km/h	ok	1,080,000,000 km/h
+1.6e-19 * 1e3	ok	1.6e−16
+1E3	ok	1,000
+1e3 + 1E3	ok	2,000
+1e	ok	2.718281828459045
+2.5e-3 m in mm	ok	2.5 mm
+0x10 * 2	error	
+0xff	error	
+10 in hex	error	
+255 to hex	error	
+255 in binary	error	
+3!	ok	6
+4! / 2!	ok	12
+(3!)!	ok	720
+5!!	ok	15
+2^3^2	ok	512
+(2^3)^2	ok	64
+(-2)^2	ok	4
+2^-1	ok	0.5
+2^(1/2)	ok	1.414213562373095
+4^0.5	ok	2
+8^(1/3)	ok	2
+10^10	ok	10,000,000,000
+10^20	ok	1e+20
+10^100	ok	1e+100
+sqrt(2)^2	ok	2
+sqrt(2) * sqrt(2)	ok	2
+sin(30)^2 + cos(30)^2	ok	1
+cos(90)	ok	0
+sin(180)	ok	0
+tan(90)	error	
+log(0)	error	
+ln(0)	error	
+ln(-1)	error	
+log(2, 8)	error	
+log2(8)	ok	3
+exp(1)	ok	2.718281828459045
+exp(0)	ok	1
+round(2.567, 2)	question	
+round(-2.5)	ok	−3
+floor(-0.5)	ok	−1
+ceil(-0.5)	ok	0
+max(3, 7)	error	
+min(3, 7)	error	
+mean(1, 2, 3)	error	
+3 m in feet and inches	error	
+1 inch to cm =	ok	2.54 cm
+100 km in mi =	ok	62.1371192237334 mi
+1 h 30 min =	ok	90 min
+25 % of 80 =	ok	20
+5 /	partial	5
+5 ^	partial	5
+5 kg in	partial	5 kg
+5 kg to	partial	5 kg
+5 kg in lb in	error	
+5 ft 11	error	
+5 ft 11 in in	error	
+(5	partial	5
+sqrt(	note	
+sqrt	note	
+square root of	note	
+2 to the power of	partial	2
+2 to the	error	
+7 squared +	partial	49
+10 % of	partial	0.1
+% of 50	ok	0.5
+50 %	ok	0.5
+50%	ok	0.5
+50 percent	ok	0.5
+150 % of 20	ok	30
+20 % of	partial	0.2
+1/	partial	1
+.5 + .5	ok	1
+5.	error	
+5. + 1	error	
+00012 + 1	ok	13
+1_000	error	
+1'000	error	
+1 000	error	
+++5	ok	5
+5 + + 3	ok	8
+5 * * 3	error	
+5 // 2	ok	5
+5 % 3	error	
+5 %% 3	error	
+5 & 3	error	
+5 | 3	error	
+5 \ 3	error	
+5 ; 3	error	
+5 : 3	ok	1.666666666666667
+6 / 2 (1 + 2)	ok	1
+6 / 2(1 + 2)	ok	1
+½ + ½	note	
+2²	ok	4
+2³ + 3²	ok	17
+10⁶	error	
+√16	ok	4
+∛27	error	
+2π	ok	6.283185307179586
+∞	note	
+5 ‰	ok	0.005
+5 ‰ of 1000	ok	5
+3 × 4 × 5	ok	60
+3 * 4 # comment	ok	12
+3 * 4 // comment	ok	12
+# just a comment	note	
+// comment	note	
+Total: 5 + 3	ok	8
+Rent: 1200 € * 12	ok	14,400 €
+Groceries: 50 € + 30 € + 20 €	ok	100 €
+note: hello	note	
+5 + 3   # sum	ok	8
+😀 5 + 3	error	
+5 + 3 😀	error	
+5​+3	ok	8
+5 + 3 	ok	8
+  5 + 3	ok	8
+5 apples + 3 apples	error	
+5 apples	error	
+3 eggs * 2	error	
+5 + three	error	
+five + 3	error	
+one hundred	note	
+ten times 3	error	
+5 m + 5 M	error	
+5 KG in G	error	
+5 Kg in g	ok	5,000 g
+5 KM + 3 Km	ok	8 km
+5 Min + 5 min	ok	10 min
+5 sec + 5 secs	error	
+5 seconds + 5 s	ok	10 s
+5 hrs + 5 hr	error	
+5 mins	error	
+5 yrs in days	error	
+3 mos in days	error	
+2 wks in days	error	
+6 ft 2 in m	error	
+6 ft 2 in in m	ok	1.8796 m
+6 ft 2 in cm	error	
+6 ft 2	error	
+5 m 20 cm in in	ok	204.7244094488189 in
+5 m 20 cm in inches	ok	204.7244094488189 in
+2 ft 3 in * 2 ft	ok	648 in²
+2 ft 3 in * 2 ft 3 in	ok	729 in²
+1 h 30 min * 20 €/h	ok	30 €
+1 h 30 min * 2 + 15 min	ok	195 min
+2 kg 500 g * 3.99 €/kg	ok	9.98 €
+2 kg 500 g / 500 g	ok	5
+3 h 20 min / 2 h	ok	1.666666666666667
+1 h - 30 min	ok	30 min
+1 h 30 min - 1 h 45 min	ok	−15 min
+1 kg 500 g - 2 kg	ok	−500 g
+1 mi 100 yd in m	ok	1,700.784 m
+1 yd 2 ft 3 in in cm	ok	160.02 cm
+3 ft 4 in in ft	ok	3.333333333333333 ft
+10 ft 6 in / 3	ok	42 in
+5 m 3 m	error	
+5 kg 3 kg	error	
+5 h 3 h	error	
+1 h 90 min	ok	150 min
+1 kg 2000 g	ok	3 kg
+1 m 1 km	error	
+1 cm 1 m	error	
+1 g 1 kg	error	
+5 min 1 h	error	
+2 l 3 dl	ok	2.3 L
+1 gal 2 qt	ok	6 liq qt
+1 cup 2 tbsp in ml	ok	266.1617660625 mL
+1 tbsp 1 tsp	ok	4 tsp US
+1 lb 20 oz	ok	36 oz
+5 ft 13 in	ok	73 in
+1 h 30 min %	ok	0.9 min
+1 h 30 min 50 %	error	
+2 m² 50 cm²	error	
+2 m2 3 m2	error	
+1 kWh 500 Wh	ok	1.5 kWh
+1 MB 500 kB	ok	1.5 MB
+1 GB 512 MB in MB	ok	1,512 MB
+1 day 6 h in h	ok	30 h
+1 mi 1 km	ok	2.609344 km
+2 N 3 N	error	
+1 au 1 ly	error	
+1 hp 1 W	ok	746.6998715822702 W
+1 mph 1 km/h	error	
+1 psi 1 bar	error	
+100 °C 5 K	error	
+20 °C 10 °F	error	
+5 € 50 cent	ok	5.50 €
+1 € 1 €	error	
+10 % 5 %	error	
+5 % of 1 h 30 min	ok	4.5 min
+1 h 30 min * 10 %	ok	9 min
+2 ft 3 in squared	ok	729 in²
+(2 ft 3 in)^2	ok	729 in²
+sqrt(2 ft 3 in * 2 ft 3 in)	ok	27 in
+square root of 9 m2	ok	3 m
+cube root of 27 m3	ok	3 m
+2 m cubed	ok	2 m³
+1 inch squared in cm2	ok	6.4516 cm²
+3 squared m	ok	9 m
+3 m squared in ft2	error	
+10 hp * 2 h	ok	53,690,390.75392346 J
+10 hp * 2 h in kWh	ok	14.9139974316454 kW·h
+100 W * 1 h * 0.3 €/kWh	ok	0.03 €
+1 N * 1 m	ok	1 J
+5 N / 2 m2	ok	2.5 Pa
+1 N/m2 in Pa	ok	1 Pa
+1 kN * 1 m in kJ	ok	1 kJ
+1 Ah in C	error	
+2 ly in km	ok	18,921,460,945,161.6 km
+1 ly in au	ok	63,241.07708426628 au
+1 au / c	error	
+1 ly / c	error	
+c * 1 s	error	
+c * 1 year	error	
+g * 2 s	ok	2 g·s
+9.81 m/s2 * 2 s	error	
+9.81 m/s² * 2 s	ok	19.62 m/s
+1 m/s2 in ft/s2	error	
+1 kg m/s2	error	
+1 kg*m/s^2 in N	ok	1 N
+1 W s in J	ok	1 J
+1 W*s in J	ok	1 J
+1 Wh in J	ok	3,600 J
+1 mWh in J	error	
+1 MWh in GWh	error	
+1 GWh in kWh	error	
+5000 Wh	ok	5,000 Wh
+500 kWh / 30 days	ok	0.6944444444444444 kW
+500 kWh / 30 days in W	ok	694.4444444444444 W
+2 m 50 in cm	error	
+2 m 50 in in cm	ok	327 cm
+1 ft 1 in in in	ok	13 in
+12 in	ok	12 in
+12 in + 1 ft	ok	24 in
+5 ft in cm	ok	152.4 cm
+5 kg 3 in	error	
+3 in 2 ft	error	
+1 h 30 min in	partial	90 min
+1 h 30 min to	partial	90 min
+3 in in mm	ok	76.2 mm
+100 in in m	ok	2.54 m
+1 in 1 in	error	
+2 in 3 in	error	
+5 in * 2 in	ok	10 in²
+5 in² in cm²	ok	32.258 cm²
+10 in in ft and in	error	
+1 m in in	ok	39.37007874015748 in
+1 m in ft in	error	
+1 m to ft in	error	
+1.8 m in ft in	error	
+1.8 m in ft + in	error	
+180 cm in ft	ok	5.905511811023622 ft
+180 cm in feet	ok	5.905511811023622 ft
+1 mi in in	ok	63,360 in
+5 in + 5 cm	ok	17.7 cm
+5 cm + 5 in	ok	17.7 cm
+5 cm 5 in	error	
+2 h 30	error	
+2 h 30 min 15	error	
+1 kg 500	error	
+1 lb 8	error	
+2 ft 6	error	
+1 day 2	error	
+1 h 1 h 1 h	error	
+1 h 30 min 30 s 500 ms	ok	5,430.5 s
+1 h 30 m	error	
+1 m 30 s	error	
+1 m 30 min	error	
+5 m 30 s	error	
+2 min 30	error	
+1:30 h	ok	0.03333333333333333 h
+1.5 h + 1 h 30 min	ok	180 min
+1 h 30 min + 1.5 h	ok	180 min
+(1 h 30 min) * (2 h 15 min)	ok	12,150 min²
+1 h 30 min / (15 min)	ok	6
+1 h 30 min / 15 min	ok	6
+100 km / 1 h 30 min	ok	1.111111111111111 km/min
+100 km / (1 h 30 min)	ok	1.111111111111111 km/min
+100 km / 1 h 30 min in km/h	ok	66.66666666666667 km/h
+1 h 30 min * 60 km/h	ok	90 km
+1 h 30 min in min * 2	error	
+2 * 1 h 30 min in min	ok	180 min
+- 1 h 30 min	ok	−90 min
+-1 h 30 min	ok	−90 min
+-5 ft 11 in	ok	−71 in
+-2 kg 500 g	ok	−2.5 kg
+2 kg -500 g	ok	1.5 kg
+2 kg - 500 g	ok	1.5 kg
+2 kg + -500 g	ok	1.5 kg
+1/2 h 15 min	ok	45 min
+1.5 kg 500 g	ok	2 kg
+1e3 g 1 kg	error	
+0.5 ft 6 in	ok	12 in
+1 m 0 cm	ok	1 m
+0 h 30 min	ok	30 min
+1 h 0 min	ok	60 min
+3 h 75 min in h	ok	4.25 h
+1/2 h	ok	0.5 h
+1/2 cup 2 tbsp	ok	10 tbsp US
+1/2 lb 2 oz	ok	10 oz
+3/4 cup 2 tbsp in ml	ok	207.0147069375 mL
+1/2 ft 3 in	ok	9 in
+3/4 h 10 min in min	ok	55 min
+1 / 2 h 15 min	ok	0.007407407407407407 min^−1
+2^2 m 50 cm	ok	4.5 m
+2 * 3 ft 6 in	ok	84 in
+6 / 2 ft 6 in	ok	0.2 in^−1
+1/2 kg 500 g	ok	1 kg
+12,99 € + 7,49 €	ok	20.48 €
+3 × 2,49 €	ok	7.47 €
+4 mal 1,19 €	ok	4.76 €
+24,90 € durch 3	ok	8.30 €
+89,99 € minus 15 %	ok	76.49 €
+129 € - 20 %	ok	103.20 €
+49,90 € + 19 %	ok	59.38 €
+19 % von 1.250 €	question	
+7 % von 3,80 €	ok	0.27 €
+1.499,00 € * 0,81	ok	1,214.19 €
+2.340,50 € / 12	ok	195.04 €
+MwSt auf 250 €	error	
+250 € inkl. 19 % MwSt	error	
+100 € netto + 19 %	error	
+119 € / 1,19	ok	100 €
+3 % Skonto von 1.200 €	question	
+1.200 € - 3 %	question	
+15 % Rabatt auf 80 €	error	
+80 € - 15 %	ok	68 €
+45 € + 10 % Trinkgeld	error	
+45 € plus 10 %	ok	49.50 €
+2,5 % von 18.000 €	question	
+18.000 € * 2,5 %	question	
+0,99 € * 12	ok	11.88 €
+6 × 0,25 €	ok	1.50 €
+Brötchen 6 mal 0,45 €	error	
+1,79 € pro Liter	ok	1.79 €/L
+3 Stück zu je 4,99 €	error	
+9,95 € * 4	ok	39.80 €
+350 € geteilt durch 4	ok	87.50 €
+1.000 € / 7	question	
+20 % von 75	ok	15
+75 + 20 %	ok	90
+75 - 20 %	ok	60
+50 % von 1.234,56 €	ok	617.28 €
+12 % von 99,90	ok	11.988
+99,90 € - 12 %	ok	87.91 €
+1,5 % von 230.000 €	question	
+230.000 € × 0,035	question	
+3,5 % von 230.000 €	question	
+4.000 € * 12	question	
+12 * 2.150,00 €	ok	25,800 €
+2.150 € netto * 13	question	
+42 € + 37,50 € + 18,20 €	ok	97.70 €
+100 € - 37,85 € - 12,40 €	ok	49.75 €
+17,50 € * 1,19	ok	20.83 €
+17,50 € + 19 %	ok	20.83 €
+Rechnung 84,30 € / 4 Personen	error	
+84,30 € / 4	ok	21.08 €
+1/3 von 99 €	error	
+2/3 von 180 €	error	
+3 Viertel von 200	error	
+0,75 * 200 €	ok	150 €
+3,99 € * 2 + 1,49 €	ok	9.47 €
+(3,99 € + 1,49 €) * 2	ok	10.96 €
+10 % mehr als 60 €	error	
+60 € * 1,1	ok	66 €
+5,50 € + 2,30 €	ok	7.80 €
+2 € 50 ct	ok	2.50 €
+250 ct in €	ok	2.50 €
+0,35 € * 100	ok	35 €
+12 % Zinsen auf 5.000 €	question	
+5.000 € * 1,04^3	question	
+5.000 € * (1 + 4 %)^3	question	
+1.000 € * 1,02^10	question	
+19 % MwSt von 84,03 €	error	
+84,03 € * 0,19	ok	15.97 €
+84,03 € * 19 %	ok	15.97 €
+19 % * 84,03 €	ok	15.97 €
+Preisvergleich	note	
+-- Notiz: Einkauf Montag	note	
+# Kommentar	note	
+Summe der Woche	note	
+4,5 % von 1.200	question	
+1.200 * 4,5 %	question	
+1.200 * 0,045	question	
+22 Prozent von 450	ok	99
+450 Euro + 22 Prozent	ok	549 €
+450 Euro minus 22 Prozent	ok	351 €
+1 Mio € / 12	ok	83,333.33 €
+2 Mio € * 3 %	ok	60,000 €
+1,2 Mio. €	ok	1,200,000 €
+13,37 € × 3 =	ok	40.11 €
+47,11 € - 	partial	47.11 €
+* 3	error	
+7 € +	partial	7 €
+€ 12,50 * 2	ok	25 €
+EUR 30 + EUR 12	ok	42 €
+30 EUR + 12 EUR	ok	42 €
+12,5 € * 8 / 3	ok	33.33 €
+2 h in min * 3	error	
+5 km in m + 3	error	
+100 W * 24 h * 365 in kWh	ok	876 kW·h
+1 kWh in J * 2	error	
+3 m in cm / 2	error	
+1 Zoll in cm * 3	error	
+20 in cm	error	
+20 in in cm	ok	50.8 cm
+10 Zoll * 2,54	ok	25.4 in
+5 in * 2	ok	10 in
+1 h in min in s	error	
+0,5 in %	ok	50 %
+50 % in Dezimal	error	
+75 %	ok	0.75
+15 % + 5 %	ok	0.2
+100 * 15 %	ok	15
+15 % * 100	ok	15
+15 % von 100 €	ok	15 €
+100 € * 15 %	ok	15 €
+100 € + 15 %	ok	115 €
+100 € - 15 % - 5 %	ok	80.75 €
+100 € - 20 € - 15 %	ok	68 €
+(100 € - 20 €) * 85 %	ok	68 €
+19 % aus 119 €	error	
+119 € / 119 * 100	ok	100 €
+119 € / 119 % * 100 %	ok	100 €
+119 € / 1,19 * 0,19	ok	19 €
+20 % auf 50	error	
+50 auf 20 %	error	
+3 von 100	error	
+12 von 15 in %	error	
+12 / 15 in Prozent	ok	80 %
+12 / 15 als %	ok	80 %
+Prozent	note	
+%	note	
+10 %	ok	0.1
+0,5 %	ok	0.005
+1,5 Prozent	ok	0.015
+2 Promille	ok	0.002
+100 * 5 ‰	ok	0.5
+5 ‰ von 1000 €	ok	5 €
+1000 € * 2 ‰	ok	2 €
+1 % von 1 Mio	ok	10,000
+1 % von 1 Mio €	ok	10,000 €
+3 % von 2,5 Mio €	ok	75,000 €
+0,1 % von 1 Mrd	ok	1,000,000
+2 Mrd € / 80 Mio	error	
+1 Mrd / 365	ok	2,739,726.02739726
+45 Tsd + 12 Tsd	ok	57,000
+45 Tsd € + 12 Tsd €	ok	57,000 €
+12 Tsd € * 12	ok	144,000 €
+1,5 Tsd km	ok	1,500 km
+300 Tsd km in Mio km	error	
+5 Mio km in km	ok	5,000,000 km
+1 Mio m in km	ok	1,000 km
+2 Mio s in Tagen	ok	23.14814814814815 d
+1 Mio Sekunden in Tagen	ok	11.57407407407407 d
+1 Milliarde Sekunden in Jahren	ok	31.68808781402895 year
+3 Millionen + 2 Millionen	ok	5,000,000
+2,5 Millionen €	ok	2,500,000 €
+1 Mio / 1 Tsd	ok	1,000
+100 Tsd / 4	ok	25,000
+10 Tausend Euro	ok	10,000 €
+10.000 Euro / 12	question	
+1.000.000 € / 1.000	question	
+365 in kWh * 0,32 €/kWh	ok	2.96672 m·€
+2 * 365 in kWh	error	
+12 in cm * 2	ok	6,096 mm²
+3 * 4 in m	error	
+3 m * 4 in cm	ok	1,200 cm
+2 kW * 5 in h	error	
+100 W * 10 in h	error	
+24 h * 365 in kWh	error	
+2 * 3 in cm	error	
+10 in m²	error	
+5 in kg	error	
+2 Std. 15 Min.	ok	135 min
+2 Std 15 Min	ok	135 min
+45 Min. + 30 Min.	ok	75 min
+3 Std. * 12 €	ok	36 h·€
+12,50 € * 3 Std.	ok	37.5 h·€
+5 Ltr * 1,79 €	ok	8.95 L·€
+5 Ltr. in ml	error	
+20 qm * 12 €/qm	ok	240 €
+3 cbm in Liter	ok	3,000 L
+2 cbm * 45 €	ok	90 €·m³
+100 ccm in l	ok	0.1 L
+125 ccm	ok	125 cm³
+50 Pfennig	error	
+20 kN in N	ok	20,000 N
+1 kN in kg	error	
+5 bar in Pa	ok	500,000 Pa
+2,5 Bar in psi	ok	36.2594344325523 psi
+1 Bit in Byte	ok	0.125 B
+32 Bit	ok	32 bit
+100 hp in PS	ok	101.3869665424 PS
+3 Mrd	ok	3,000,000,000
+1 qt in l	ok	0.946352946 L
+1 ly in km	ok	9,460,730,472,580.8 km
+5 ×  3	ok	15
+5 *3	ok	15
+5* 3	ok	15
+5 x 3 €	ok	15 €
+3 € x 5	ok	15 €
+2 m x 3 m x 4 m	ok	24 m³
+2x3x4	error	
+-3 °C - 5 °C	ok	−8 °C
+-3 °C + 5 K	ok	2 °C
+-10 °C in °F	ok	14 °F
+0 K in °C	ok	−273.15 °C
+20 °C - 15 °C	ok	5 °C
+451 °F in °C	ok	232.7777777777778 °C
+1 Grad Celsius in Kelvin	ok	274.15 K
+25 Grad in °F	error	
+Wurzel aus 2 m²	ok	1.414213562373095 m
+Wurzel aus 9 m	ok	3 m
+Wurzel aus 16 km/h	ok	4 km/h
+√16 km/h	ok	4 km/h
+√25	ok	5
+Wurzel aus (9 + 16)	ok	5
+Quadratwurzel aus 49	ok	7
+Kubikwurzel aus 8 Liter	ok	0.2 m
+Wurzel aus 1 ha	ok	100 m
+Wurzel aus 100 m²	ok	10 m
+2 m hoch 3	ok	2 m³
+(2 m) hoch 3	ok	8 m³
+1,1 hoch 10	ok	2.5937424601
+1,05^10	ok	1.628894626777441
+(1 + 5 %)^10	ok	1.628894626777441
+100 € * 1,05 hoch 10	ok	162.89 €
+3² + 4²	ok	25
+5³	ok	125
+2 cubed	ok	8
+3 squared	ok	9
+2 m² + 3 m²	ok	5 m²
+1 m² + 50 dm²	ok	1.5 m²
+1 m³ - 200 l	ok	0.8 m³
+1 m³ - 200 dm³	ok	0.8 m³
+2 m * 3 m in cm²	ok	60,000 cm²
+100 cm² in m²	ok	0.01 m²
+4 km² / 2	ok	2 km²
+1 km² / 1000 m²	ok	1,000
+2**3	ok	8
+1/0,5	ok	2
+0,5/0,25	ok	2
+1/3 + 1/6	ok	0.5
+2/3 - 1/4	ok	0.4166666666666667
+3/4 * 8	ok	6
+1 1/2	error	
+1½	error	
+2,5 / 0,5 * 2	ok	10
+100 / 2 / 5	ok	10
+100 / (2 * 5)	ok	10
+Rabatt = 20 %	ok	0.2
+Rabatt * 2	error	
+Rabatt / 2	error	
+100 * Rabatt	error	
+1 - Rabatt	error	
+Rabatt in %	note	
+Rabatt + Rabatt	note	
+Preis = 80 €	ok	80 €
+Preis - Rabatt	note	
+Preis - Rabatt - Rabatt	note	
+Preis * 2 - Rabatt	error	
+(Preis - Rabatt) * 2	error	
+Preis - 10 %	error	
+Preis * Rabatt	note	
+Preis / (1 + Rabatt)	error	
+2 * Preis - Rabatt	error	
+Preis + 5 € - Rabatt	error	
+Menge = 3	ok	3
+Preis * Menge - Rabatt	note	
+Preis * Menge	note	
+Steuersatz = 7 %	ok	0.07
+Preis + Steuersatz	note	
+Preis * (1 + Steuersatz)	error	
+Preis * Steuersatz	note	
+Rabatt - Steuersatz	note	
+Rabatt * Steuersatz	note	
+Gewicht = 750 g	ok	750 g
+Gewicht * 4	error	
+Gewicht + 1 kg	error	
+Gewicht - Rabatt	note	
+Gewicht in kg	note	
+Zeit = 45 min	ok	45 min
+Zeit * 3	error	
+Zeit + 1 h	error	
+Zeit in h	note	
+Kosten = 1,20 €/km	ok	1.2 €/km
+Kosten * 250 km	error	
+Faktor = 1,5	ok	1.5
+Faktor * 200 g	error	
+Faktor * Preis	note	
+Anteil = 3/8	ok	0.375
+Anteil in %	note	
+Anteil * 100 €	error	
+Quote = 0,35	ok	0.35
+Quote in %	note	
+80 € + 5 € - 20 %	ok	68 €
+80 € * 2 - 20 %	ok	128 €
+80 € - 2 * 20 %	error	
+24 Wh / 12 V	ok	7,200 C
+60 Wh / 5 V	ok	43,200 C
+3 kWh / 230 V	ok	46,956.52173913043 C
+230 V / 16 A	ok	14.375 Ω
+100 J / 2 s	ok	50 W
+3600 J / 1 h	ok	1 W
+1 kWh / 1 h	ok	1 kW
+10 kWh / 2 h	ok	5 kW
+10 kWh / 30 min	ok	20 kW
+500 N / 2 m²	ok	250 Pa
+100 m² / 4 m	ok	25 m
+1 m³ / 2 m²	ok	500 mm
+10 l / 1 m²	ok	10 mm
+20 l / 2 m²	ok	10 mm
+1000 l / 50 m²	ok	20 mm
+2 kW / 230 V	ok	8.695652173913043 A
+100 km / 50 km/h	ok	2 h
+50 € / 2 kg	ok	25 €/kg
+9 € / 300 g	ok	30 €/kg
+1 € / 100 g	ok	10 €/kg
+0,99 € / 100 ml	ok	9.9 €/L
+1500 mAh / 0,5 A	ok	3 h
+1000 kg / 1 m³	ok	1,000 kg/m³
+1 t / 1 m³	ok	1 t/m³
+36 km / 1 h	ok	36 km/h
+150 m / 30 s	ok	5 m/s
+12 ft / 3 ft	ok	4
+10 kWh / 1 Tag	ok	0.4166666666666667 kW
+1 kWh / 24 h	ok	0.04166666666666667 kW
+2 kWh / 4 h	ok	0.5 kW
+5 Wh / 1 min	ok	300 W
+250 g Mehl + 125 g Zucker	error	
+500 g * 3	ok	1,500 g
+1,5 kg in g	ok	1,500 g
+2 EL + 3 TL	error	
+1 EL in ml	error	
+250 ml + 0,5 l	ok	750 mL
+1 l - 300 ml	ok	700 mL
+2 Liter in ml	ok	2,000 mL
+0,33 l * 6	ok	1.98 L
+1,5 l * 4	ok	6 L
+6 * 0,5 Liter	ok	3 L
+500 ml * 3	ok	1,500 mL
+200 g / 4 Portionen	error	
+200 g / 4	ok	50 g
+1 kg / 8	ok	0.125 kg
+1 kg - 300 g	ok	700 g
+2 kg + 750 g	ok	2.75 kg
+2 kg 300 g	ok	2.3 kg
+1 kg 200 g + 800 g	ok	2 kg
+8 oz in g	ok	226.796185 g
+350 g * 1,5	ok	525 g
+125 g * 2,5	ok	312.5 g
+75 g + 75 g + 50 g	ok	200 g
+1,2 kg / 6	ok	0.2 kg
+100 g Butter * 3	error	
+40 g * 12	ok	480 g
+0,25 l in ml	ok	250 mL
+3 dl + 2 dl	ok	5 dL
+5 cl in ml	ok	50 mL
+20 ml * 8	ok	160 mL
+1,5 kg Kartoffeln für 4 Personen	error	
+1,5 kg / 4	ok	0.375 kg
+200 Grad Celsius in Fahrenheit	ok	392 °F
+37 °C in K	ok	310.15 K
+100 °C in Kelvin	ok	373.15 K
+22 °C + 3 °C	ok	25 °C
+22 °C - 18 °C	ok	4 °C
+2,5 kg * 4,99 €/kg	ok	12.48 €
+4,99 €/kg * 2,5 kg	ok	12.48 €
+2,99 € / 750 g in €/kg	ok	3.986666666666667 €/kg
+1,29 € pro 100 g	ok	12.9 €/kg
+1,29 € / 100 g * 350 g	ok	4.52 €
+12 Eier / 4	error	
+1 Dutzend	error	
+2 Dutzend * 3	error	
+1/2 Liter Milch	error	
+1/2 l + 1/4 l	ok	0.75 L
+3/4 l in ml	ok	750 mL
+1/8 l in ml	ok	125 mL
+2,5 dl in ml	ok	250 mL
+15 g * 4	ok	60 g
+Teig: 500 g Mehl	error	
+Rezept für 6 Personen	error	
+Mehl 500 g * 1,5	error	
+1 kg Hack / 5	error	
+0,75 kg + 0,5 kg	ok	1.25 kg
+1.250 g in kg	question	
+2.500 ml in l	question	
+10 g / 2	ok	5 g
+0,5 kg * 0,5	ok	0.25 kg
+1 l in dm³	ok	1 dm³
+33 cl in l	ok	0.33 L
+0,7 l * 3	ok	2.1 L
+5 gal in l	ok	18.92705892 L
+2 Prisen	error	
+3 kg 200 g - 1 kg 500 g	ok	1.7 kg
+100 g in oz	ok	3.527396194958041 oz
+2 lbs in kg	ok	0.90718474 kg
+800 g + 1,2 kg	ok	2 kg
+450 km / 6,5 l/100 km	ok	692.3076923076923 m^−3
+6,5 l/100 km * 450 km	ok	29.25 L
+6,5 l / 100 km * 450 km	ok	29.25 L
+450 km * 6,5 l / 100 km	ok	29.25 L
+38 l * 1,789 €	question	
+38 Liter * 1,789 €/l	question	
+1,789 €/l * 45 l	question	
+45 l * 1,82 € pro Liter	ok	81.90 €
+60 l / 820 km * 100	ok	7.317073170731707 L/km
+60 l / 820 km	ok	0.07317073170731707 L/km
+820 km / 60 l	ok	13.66666666666667 km/L
+300 km / 2,5 h	ok	120 km/h
+300 km in 2,5 h	error	
+120 km/h in m/s	ok	33.33333333333333 m/s
+100 km/h * 3 h	ok	300 km
+250 km / 100 km/h	ok	2.5 h
+250 km / (100 km/h)	ok	2.5 h
+2 h 30 min * 80 km/h	ok	200 km
+1 Meile in km	ok	1.609344 km
+26,2 Meilen in km	ok	42.1648128 km
+5 km in Meilen	ok	3.10685596118667 mi
+10 km / 50 min	ok	200 m/min
+10 km in 50 min	error	
+1 h 45 min in min	ok	105 min
+2,5 h in min	ok	150 min
+1,75 h in Minuten	ok	105 min
+45 min + 1 h 20 min	ok	125 min
+1 h 20 min + 45 min	ok	125 min
+3 h 40 min - 1 h 55 min	ok	105 min
+8 Stunden * 5	ok	40 h
+40 h/Woche * 52 Wochen	ok	2,080 h
+7,5 h * 22 Tage	ok	3,960 h²
+14,50 €/h * 160 h	ok	2,320 €
+14,50 € * 160	ok	2,320 €
+14,50 € pro Stunde * 38 Stunden	ok	551 €
+2.800 € / 160 h	question	
+2.800 € / 173 h	question	
+12,82 € * 40 * 4,33	ok	2,220.42 €
+3 Tage in Stunden	ok	72 h
+48 h in Tage	ok	2 d
+100 Tage in Wochen	ok	14.28571428571429 week
+90 Sekunden in Minuten	ok	1.5 min
+1 Tag in Sekunden	ok	86,400 s
+2 h 15 min in Sekunden	ok	8,100 s
+17:30 - 8:45	ok	0.3888888888888889
+1:30 h * 3	ok	0.1 h
+8,5 h - 0,5 h Pause	error	
+08:00 bis 16:30	error	
+Fahrt nach Berlin	note	
+Strecke 640 km	error	
+640 km / 8 l * 100	ok	8,000 km/L
+640 km * 7,2 l/100 km	ok	46.08 L
+640 km * 7,2 l / 100 km * 1,75 €/l	ok	80.64 €
+0,30 € pro km * 640 km	ok	192 €
+0,30 €/km * 640 km	ok	192 €
+0,38 € * 35 km * 220	ok	2,926 km·€
+35 km * 2 * 220	ok	15,400 km
+35 km * 220 * 0,30 €/km	ok	2,310 €
+1.000 Meilen in km	question	
+1 km in m	ok	1,000 m
+1,5 km + 800 m	ok	2.3 km
+800 m + 1,5 km	ok	2.3 km
+3 km - 450 m	ok	2.55 km
+5 km 300 m	ok	5.3 km
+6 ft 2 in in cm	ok	187.96 cm
+1 Zoll in cm	ok	2.54 cm
+27 Zoll in cm	ok	68.58 cm
+15,6 " in cm	error	
+10 Knoten in km/h	ok	18.52 km/h
+Flug 2 h 50 min + 1 h 10 min	error	
+1 h 10 min + 2 h 50 min	ok	240 min
+24 * 7	ok	168
+1 Woche = 7 Tage	error	
+52 Wochen * 40 h	ok	349,440 h²
+1 h / 4	ok	0.25 h
+100 m / 12 s	ok	8.333333333333333 m/s
+100 m / 12 s in km/h	ok	30 km/h
+5 km/h * 45 min	ok	3.75 km
+5 km/h * 0,75 h	ok	3.75 km
+4 min/km * 10 km	ok	40 min
+10 km * 5 min/km	ok	50 min
+4,5 m × 3,2 m	ok	14.4 m²
+3,8 m * 2,4 m * 2,5 m	ok	22.8 m³
+12 m² * 2	ok	24 m²
+12 m² * 24,99 €/m²	ok	299.88 €
+24,99 €/m² * 18,5 m²	ok	462.32 €
+18,5 qm * 32 €	ok	592 €·m²
+18,5 m² * 32 €	ok	592 €·m²
+2 * (4 m + 3,5 m) * 2,5 m	ok	37.5 m²
+(4 m + 3,5 m) * 2	ok	15 m
+3 m * 2 m * 0,1 m	ok	0.6 m³
+3 m * 2 m * 10 cm	ok	0.6 m³
+3 m * 2 m * 10 cm in l	ok	600 L
+0,5 m³ in l	ok	500 L
+250 l in m³	ok	0.25 m³
+2,5 ha in m²	ok	25,000 m²
+10.000 m² in ha	question	
+800 m² in Ar	error	
+4 m² / 0,25 m²	ok	16
+20 m² / 1,6 m² pro Rolle	error	
+20 m² / 1,6 m²	ok	12.5
+50 cm * 50 cm	ok	2,500 cm²
+50 cm * 50 cm in m²	ok	0.25 m²
+30 cm * 60 cm in m²	ok	0.18 m²
+1,2 m * 80 cm	ok	0.96 m²
+80 cm * 1,2 m	ok	0.96 m²
+2,4 m / 3	ok	0.8 m
+2,4 m / 40 cm	ok	6
+250 cm / 3	ok	83.33333333333333 cm
+2 m - 35 cm	ok	1.65 m
+2 m - 35 mm	ok	1.965 m
+1,5 m + 75 cm	ok	2.25 m
+75 cm + 1,5 m	ok	2.25 m
+12 mm + 3 cm	ok	4.2 cm
+0,8 mm * 4	ok	3.2 mm
+1/2 Zoll in mm	ok	12.7 mm
+3/8 Zoll in mm	ok	9.525 mm
+10 Liter Farbe / 8 m²	error	
+120 m² / 8 m²/l	ok	15 L
+Wurzel aus 36 m²	ok	6 m
+Wurzel aus 50	ok	7.071067811865475
+√2 * 1 m	ok	1.414213562373095 m
+Wurzel aus 144	ok	12
+3 im Quadrat	ok	9
+4,5 m im Quadrat	ok	4.5 m²
+(4,5 m)^2	ok	20.25 m²
+1,5 m ^ 2	ok	1.5 m²
+2^8	ok	256
+3,14 * 2^2	ok	12.56
+pi * 3^2	ok	28.27433388230814
+π * 0,5 m * 0,5 m	ok	0.7853981633974483 m²
+pi * (0,3 m)^2 * 1,2 m	ok	0.3392920065876977 m³
+pi * (0,3 m)^2 * 1,2 m in l	ok	339.2920065876977 L
+2 * pi * 0,4 m	ok	2.513274122871835 m
+Umfang = 2 * pi * 0,4 m	ok	2.513274122871835 m
+Fläche 3 m * 4 m	error	
+3 m x 4 m	ok	12 m²
+3 x 4	ok	12
+12 / 5	ok	2.4
+12 : 4	ok	3
+100 / 3	ok	33.33333333333333
+1 / 3	ok	0.3333333333333333
+2 / 3 * 99	ok	66
+7 % von 3 m	ok	0.21 m
+3 m + 7 %	ok	3.21 m
+10 m - 10 %	ok	9 m
+Fliesen 0,3 m * 0,6 m	error	
+1 / (0,3 m * 0,6 m)	ok	5.555555555555556 m^−2
+25 m² / (0,3 m * 0,6 m)	ok	138.8888888888889
+25 m² * 1,1	ok	27.5 m²
+25 m² + 10 %	ok	27.5 m²
+Beton 2 m * 3 m * 0,15 m	error	
+0,9 m³ * 2,4 t/m³	ok	2.16 t
+2,5 t + 800 kg	ok	3,300 kg
+800 kg + 2,5 t	ok	3,300 kg
+1 t - 250 kg	ok	750 kg
+50 kg / 25 kg	ok	2
+3 Säcke * 25 kg	error	
+3 * 25 kg	ok	75 kg
+60 % von 2,5 m	ok	1.5 m
+2,5 m * 60 %	ok	1.5 m
+2 m 30 cm * 3	ok	6.9 m
+1,85 m - 1,62 m	ok	0.23 m
+Sockelleiste 14,6 m / 2,4 m	error	
+14,6 m / 2,4 m	ok	6.083333333333333
+3.500 kWh * 0,32 €/kWh	question	
+3.500 kWh * 32 ct	question	
+0,32 € * 3.500	question	
+2.800 kWh * 0,3412 €	question	
+2.800 kWh * 34,12 ct/kWh	question	
+34,12 ct in €	ok	0.34 €
+1500 W * 2 h	ok	3,000 Wh
+1500 W * 2 h in kWh	ok	3 kW·h
+2 kW * 3 h * 0,30 €/kWh	ok	1.80 €
+60 W * 8 h * 365	ok	175,200 Wh
+60 W * 8 h * 365 in kWh	ok	175.2 kW·h
+9 W * 5 h * 30 in kWh	ok	1.35 kW·h
+0,06 kW * 24 h	ok	1.44 kWh
+100 W * 24 h * 365 in kWh * 0,32 €/kWh	ok	25,632,460.8 J·m·€
+5 W * 24 h * 365 in kWh	ok	43.8 kW·h
+2.000 W in kW	question	
+3,5 kW in W	ok	3,500 W
+230 V * 16 A in kW	ok	3.68 kW
+1000 W / 230 V	ok	4.347826086956522 A
+11 kW * 4 h	ok	44 kWh
+11 kW * 4 h in kWh	ok	44 kW·h
+60 kWh / 11 kW	ok	5.454545454545455 h
+77 kWh * 0,39 €/kWh	ok	30.03 €
+18 kWh/100 km * 15.000 km	question	
+18 kWh / 100 km * 15.000 km	question	
+15.000 km * 18 kWh/100 km	question	
+10 kWp * 950	error	
+3,6 MJ in kWh	ok	1 kW·h
+2.000 kcal in kJ	question	
+1 m³ Gas in kWh	error	
+1.200 m³ * 10,3 kWh/m³	question	
+12.000 kWh * 0,12 €/kWh	question	
+Abschlag 85 € * 12	error	
+85 € * 12	ok	1,020 €
+1.020 € - 960 €	question	
+Stromverbrauch 2025	error	
+4.200 kWh - 3.850 kWh	question	
+3.850 kWh / 12	question	
+3850 kWh / 365	ok	10.54794520547945 kWh
+1 GB in MiB	ok	953.67431640625 MiB
+2 TB in GiB	ok	1,862.645149230957 GiB
+500 GB / 8 Mbit/s	ok	500,000 s
+500 GB / 100 Mbit/s	ok	40,000 s
+50 MB/s * 1 h	ok	180 GB
+50 MB/s * 1 h in GB	ok	180 GB
+1,44 MB * 1000	ok	1,440 MB
+256 GB / 3 MB	ok	85,333.33333333333
+64 GB / 4,5 GB	ok	14.22222222222222
+1 KB in Byte	ok	1,000 B
+8 bit in Byte	ok	1 B
+1 Byte in bit	ok	8 bit
+16 GB + 8 GB	ok	24 GB
+32 GB - 12,5 GB	ok	19.5 GB
+1024 MB in GB	ok	1.024 GB
+3 GB * 30	ok	90 GB
+-5 °C in °F	ok	23 °F
+293,15 K in °C	ok	20 °C
+21 Grad in Fahrenheit	error	
+21 °C - 3 K	ok	18 °C
+25 °C - 18 °C	ok	7 °C
+1 bar in hPa	ok	1,000 hPa
+2,4 bar in psi	ok	34.80905705525021 psi
+1 atm in hPa	ok	1,013.25 hPa
+1 l/min * 60 min	ok	60 L
+12 l/min * 8 min	ok	96 L
+120 l / 12 l/min	ok	10 min
+1 kW in PS	ok	1.359621617303904 PS
+1 PS in W	ok	735.49875 W
+75 kW in PS	ok	101.9716212977928 PS
+1 N in kg	error	
+9,81 N in kg	error	
+1 kg * 9,81 m/s²	ok	9.81 kg·m/s²
+70 kg * 9,81 m/s² * 3 m	ok	2,060.1 kg·m²/s²
+1 Ah * 12 V	ok	43,200 J
+20 Wh / 5 W	ok	4 h
+230 V / 10 Ω	error	
+12 V * 2 A	ok	24 W
+0,5 kW * 30 min in kWh	ok	0.25 kW·h
+3 GWh in MWh	error	
+1.234,56 + 10	ok	1,244.56
+1.234.567 / 1.000	question	
+1,5 * 1,5	ok	2.25
+2,25 / 1,5	ok	1.5
+3,333 * 3	question	
+10 / 4	ok	2.5
+7 durch 2	ok	3.5
+7 geteilt durch 2	ok	3.5
+9 mal 9	ok	81
+12 plus 30	ok	42
+2 hoch 16	ok	65,536
+Wurzel aus 81	ok	9
+Wurzel aus 2 mal 3	ok	4.242640687119285
+9 Quadrat	ok	81
+25 Prozent von 80	ok	20
+80 plus 25 Prozent	ok	100
+80 minus 25 Prozent	ok	60
+0,25 in %	ok	25 %
+3/8 in Prozent	ok	37.5 %
+15 von 60 in %	error	
+15 / 60 in %	ok	25 %
+15 / 60 * 100	ok	25
+50 € auf 3 Personen	error	
+150 € pro 3 Personen	error	
+3 von 4	error	
+1 von 3	error	
+200 pro 4	ok	50
+200 durch 4 mal 3	ok	150
+(12 + 8) * 3	ok	60
+12 + 8 * 3	ok	36
+-5 + 12	ok	7
+5 - -3	ok	8
+3 * -2	ok	−6
+2,5 % von 2,5 %	ok	0.000625
+1.000.000 / 365	ok	2,739.72602739726
+1 Million / 12	ok	83,333.33333333333
+2 Milliarden / 80 Mio	ok	25
+3 Tausend * 4	ok	12,000
+1,5 Mio + 500 Tsd	ok	2,000,000
+0,000001 * 3	ok	0.000003
+1e-3 * 5	ok	0.005
+12345678 * 9	ok	111,111,102
+99999 * 99999	ok	9,999,800,001
+2^32	ok	4,294,967,296
+sin 30	ok	0.5
+sin(30°)	ok	0.5
+log 1000	ok	3
+e hoch 1	ok	2.718281828459045
+1,23e4	ok	12,300
+1.5 + 2.5	ok	4
+1,234 + 1	question	
+1.234 + 1	question	
+3,000 * 2	question	
+12.5 * 2	ok	25
+1,50 * 3	ok	4.5
+,5 * 4	ok	2
+0, 5	error	
+5 / 0	error	
+0 / 5	ok	0
+1 / 0,0001	ok	10,000
+10 % von 10 % von 1000	ok	10
+1000 - 10 % - 10 %	ok	810
+1000 * 0,9 * 0,9	ok	810
+1000 * 0,9^2	ok	810
+Doppelte von 34	error	
+34 * 2	ok	68
+Hälfte von 98	error	
+98 / 2	ok	49
+ein Drittel von 90	error	
+90 / 3	ok	30
+3 + 4 =	ok	7
+= 3 + 4	error	
+3 +	partial	3
+(3 + 4	partial	7
+3 + 4)	error	
+3 ++ 4	ok	7
+3 ** 2	ok	9
+3 x 4 x 5	ok	60
+3 X 4	ok	12
+4 · 5	ok	20
+20 ÷ 4	ok	5
+20 : 5	ok	4
+2 × 3,5	ok	7
+½ * 10	error	
+¼ + ½	note	
+5 Meter in Zentimeter	ok	500 cm
+3 Kilometer in Meter	ok	3,000 m
+2 Kilogramm in Gramm	ok	2,000 g
+1,5 Liter in Milliliter	ok	1,500 mL
+250 Milliliter in Liter	ok	0.25 L
+2 Stunden in Minuten	ok	120 min
+45 Minuten in Stunden	ok	0.75 h
+120 Sekunden in Minuten	ok	2 min
+5 m nach cm	ok	500 cm
+5 m zu cm	ok	500 cm
+5 m als cm	ok	500 cm
+2 km nach m	ok	2,000 m
+1 kg als g	ok	1,000 g
+3 h als min	ok	180 min
+10 Zentimeter + 5 Millimeter	ok	10.5 cm
+2 Meter + 30 Zentimeter	ok	2.3 m
+1 Tonne in Kilogramm	ok	1,000 kg
+2 Zentner in kg	ok	100 kg
+1 Doppelzentner in kg	error	
+20 Quadratmeter * 3	ok	60 m²
+2 Kubikmeter * 500 kg/m³	ok	1,000 kg
+3 Euro 50	error	
+3,50 Euro * 4	ok	14 €
+1,20 Euro in Cent	ok	120 ct
+150 Cent in Euro	ok	1.50 €
+99 Cent * 7	ok	693 ct
+2 Promille von 50.000	question	
+2 ‰ von 50.000	question	
+5 Promille * 1000	ok	5
+1 Dutzend * 2,5 €	error	
+12 Stück * 1,25 €	error	
+3 Stück à 2,50 €	error	
+3 * 2,50 €	ok	7.50 €
+4 Kisten * 6 Flaschen * 0,5 l	error	
+4 * 6 * 0,5 l	ok	12 L
+24 Flaschen * 0,33 l	error	
+24 * 0,33 l	ok	7.92 L
+24 * 0,33 l in l	ok	7.92 L
+1 Kasten Bier = 20 * 0,5 l	error	
+20 * 0,5 l	ok	10 L
+0,5 l * 20 * 1,1 €	ok	11 L·€
+Pfand 0,25 € * 18	error	
+18 * 0,25 €	ok	4.50 €
+18 * 0,08 € + 6 * 0,25 €	ok	2.94 €
+6 Monate in Wochen	ok	26.08928571428571 week
+1,5 Jahre in Monaten	ok	18 month
+30 Jahre in Tagen	ok	10,957.5 d
+1 Jahrzehnt in Jahren	error	
+1 Jahrhundert in Jahren	error	
+1 Millisekunde in Sekunden	ok	0.001 s
+1 ms * 1000	ok	1,000 ms
+1 µs in ns	ok	1,000 ns
+2,5 Gigabyte in Megabyte	ok	2,500 MB
+1 Terabyte in Gigabyte	ok	1,000 GB
+1 Megabyte in Kilobyte	ok	1,000 kB
+1 Pferdestärke in Watt	ok	735.49875 W
+1 Grad in Radiant	ok	0.0174532925199433 rad
+180 Grad in rad	ok	3.141592653589793 rad
+90° in rad	ok	1.570796326794897 rad
+1 Meile pro Stunde in km/h	ok	1.609344 km/h
+1 Kilometer pro Stunde in m/s	ok	0.2777777777777778 m/s
+1 Meter pro Sekunde in km/h	ok	3.6 km/h
+1 Gramm pro Liter	ok	1 g/L
+5 g/l * 2 l	ok	10 g
+1 Fuß in Meter	ok	0.3048 m
+1 Yard in Meter	ok	0.9144 m
+1 Elle	error	
+3 Fuß + 1 Meter	ok	1.9144 m
+1 Zoll + 1 cm	ok	3.54 cm
+1 Hektar in Quadratmeter	ok	10,000 m²
+1 Ar in Quadratmeter	error	
+1 Milliliter in Kubikzentimeter	ok	1 cm³
+1 Kubikzentimeter in ml	ok	1 mL
+1 Unze in Gramm	ok	28.349523125 g
+1 Karat in Gramm	error	
+Nebenkosten = 210 €	ok	210 €
+Miete + Nebenkosten	note	
+Gehalt = 3.200 €	question	
+Gehalt - Miete - Nebenkosten	note	
+Gehalt * 12	error	
+Gehalt * 13,5	error	
+Preis = 200 €	ok	200 €
+Preis * (1 - Rabatt)	error	
+Preis + 19 %	error	
+Stundenlohn = 15,50 €	ok	15.50 €
+Arbeitszeit = 38,5 h	ok	38.5 h
+Stundenlohn * Arbeitszeit	note	
+Stundenlohn * 38,5	error	
+Stundenlohn * 38,5 * 4,33	error	
+Strecke = 420 km	ok	420 km
+Verbrauch = 6,8 l/100 km	ok	0.068 L/km
+Spritpreis = 1,79 €/l	ok	1.79 €/L
+Strecke * Verbrauch * Spritpreis	note	
+Breite = 3,5 m	ok	3.5 m
+Länge = 4,2 m	ok	4.2 m
+Breite * Länge	note	
+Breite * Länge * 2,6 m	error	
+Fläche * 29,90 €/m²	error	
+Fläche + 10 %	error	
+Personen = 4	ok	4
+Gesamt = 236,40 €	ok	236.40 €
+Gesamt / Personen	note	
+Gesamt / 4	error	
+Kaution = 3 * Miete	error	
+Kaution	note	
+Zins = 3,2 %	ok	0.032
+Kredit = 25.000 €	question	
+Kredit * Zins	note	
+Kredit * Zins / 12	error	
+Kredit * (1 + Zins)^5	error	
+Tage = 22	error	
+Tage * 8 h	ok	192 h²
+Pendel = 2 * 18 km	ok	36 km
+Pendel * Tage	note	
+Pendel * Tage * 0,30 €/km	error	
+Einnahmen = 4.500 €	question	
+Ausgaben = 3.870,25 €	ok	3,870.25 €
+Einnahmen - Ausgaben	note	
+(Einnahmen - Ausgaben) / Einnahmen in %	note	
+Ausgaben / Einnahmen	note	
+Ausgaben / Einnahmen in %	note	
+Gewicht = 82,5 kg	ok	82.5 kg
+Größe = 1,78 m	ok	1.78 m
+Gewicht / Größe^2	error	
+Gewicht / Größe²	note	
+Gewicht / (Größe * Größe)	note	
+Tank = 55 l	ok	55 L
+Tank * 1,749 €/l	question	
+Tank * 1,749 €	question	
+Wasser = 1,5 l	ok	1.5 L
+Wasser * 7	error	
+Wasser in ml	note	
+Netto = 1.000 €	question	
+Brutto	note	
+Anteil = 15 % von 200	ok	30
+Anteil	note	
+Anteil * 2	error	
+Budget = 500 €	ok	500 €
+Budget / 30	error	
+Budget - 123,45 € - 67,80 €	error	
+Budget * 12	error	
+Vorrat = 2,5 kg	ok	2.5 kg
+Vorrat / 250 g	error	
+Vorrat - 750 g	error	
+Laufzeit = 3 h 20 min	ok	200 min
+Laufzeit in min	note	
+Laufzeit * 2	error	
+Laufzeit / 4	error	
+Geschwindigkeit = 85 km/h	ok	85 km/h
+Geschwindigkeit * 2,5 h	error	
+Strom = 3.200 kWh	question	
+Strom * 0,34 €/kWh	error	
+Strom * 34 ct/kWh	error	
+Strom / 12	error	
+Flaeche = 64 m²	ok	64 m²
+Flaeche / 4	error	
+Wurzel aus Flaeche	note	
+Temperatur = 21 °C	ok	21 °C
+Temperatur + 3 K	error	
+Temperatur in °F	note	
+Gewinn = Einnahmen - Ausgaben	note	
+Gewinn * 12	error	
+Gewinn / 30 Tage	error	
+Gewinn pro Tag	note	
+Steuer = Gewinn * 25 %	error	
+Steuer	note	
+500 g / 2 l	ok	250 g/L
+200 mg / 5 ml	ok	40 g/L
+1 kWh / 10 km	ok	0.1 kWh/km
+50 € / 2 h	ok	25 €/h
+50 € / 120 min	ok	0.4166666666666667 €/min
+12 € / 30 min	ok	0.4 €/min
+3 € / 250 g	ok	12 €/kg
+2,49 € / 1,5 l	ok	1.66 €/L
+0,89 € / 330 ml	ok	2.696969696969697 €/L
+5 km / 25 min	ok	200 m/min
+42 km / 4 h	ok	10.5 km/h
+100 m / 9,58 s	ok	10.4384133611691 m/s
+400 m / 1 min	ok	400 m/min
+1 km / 3 min 30 s	ok	0.004761904761904762 km/s
+36 l / 600 km	ok	0.06 L/km
+5,9 l / 100 km	ok	0.059 L/km
+7 l / 100 km * 300 km	ok	21 L
+300 km * 7 l / 100 km	ok	21 L
+1 l / 100 km in km/l	ok	100 km/L
+5 l/100 km in km/l	ok	20 km/L
+20 km/l in l/100 km	error	
+1000 mAh / 200 mA	ok	5 h
+1 g / 1 cm³	ok	1 g/cm³
+1 kg / 1 m³	ok	1 kg/m³
+7,8 g/cm³ * 2 cm³	ok	15.6 g
+50 kg / 2 m²	ok	25 kg/m²
+80 kg / 1,8 m / 1,8 m	ok	24.69135802469136 kg/m²
+1 € / 1 kWh	ok	1 €/kWh
+32 ct / 1 kWh	ok	32 ct/kWh
+32 ct/kWh in €/kWh	ok	0.32 €/(kW·h)
+0,32 €/kWh in ct/kWh	ok	32 ct/(kW·h)
+1,85 €/l * 40 l	ok	74 €
+40 l * 185 ct/l	ok	7,400 ct
+18 ct/km * 1200 km	ok	21,600 ct
+1200 km * 0,18 €/km	ok	216 €
+2,50 € / 100 g in €/kg	ok	25 €/kg
+15 €/m² * 12 m²	ok	180 €
+12 m² * 1500 ct/m²	ok	18,000 ct
+60 km/h * 20 min	ok	20 km
+20 min * 60 km/h	ok	20 km
+90 km/h * 1 h 20 min	ok	120 km
+3 m/s * 1 min	ok	180 m
+1 m/s * 1 h	ok	3.6 km
+1 mm/h * 24 h	ok	24 mm
+5 cm/Tag * 30 Tage	ok	1.5 m
+2 l/h * 8 h	ok	16 L
+1 kW / 1 m²	ok	1,000 W/m²
+3 kW * 1 h / 1 m²	ok	3 kWh/m²
+1500 kWh / 1 Jahr	ok	0.1711156741957563 kW
+3600 kWh / 365 Tage	ok	0.410958904109589 kW
+3600 kWh / 12 Monate	ok	0.4106776180698152 kW
+1200 € / 12 Monate	ok	100 €/month
+1200 € / Jahr	ok	1,200 €/year
+1200 € pro Jahr / 12	ok	100 €/year
+40 h / 5 Tage	ok	0.3333333333333333
+8 h / 1 Tag	ok	0.3333333333333333
+100 € / 8 h	ok	12.5 €/h
+2400 € / 4 Wochen	ok	600 €/week
+1 € / 1 min * 1 h	ok	60 €
+6 € / 1 h * 90 min	ok	9 €
+1 kg - 1 g	ok	999 g
+1 m - 1 mm	ok	999 mm
+1 km + 1 m	ok	1.001 km
+2 km - 1500 m	ok	500 m
+500 ml + 1 l	ok	1.5 L
+2 mg + 3 g	ok	3.002 g
+5 kg - 4,5 kg	ok	0.5 kg
+1 h - 1 min	ok	59 min
+1 h - 15 min	ok	45 min
+2 h - 30 min	ok	90 min
+1 Tag - 1 h	ok	23 h
+1 min - 45 s	ok	15 s
+3 mm + 2 m	ok	2.003 m
+100 g + 1 kg	ok	1.1 kg
+20 cm + 30 cm + 50 cm	ok	100 cm
+1 m + 1 m + 1 m	ok	3 m
+0,5 kg + 0,5 kg	ok	1 kg
+250 g * 4	ok	1,000 g
+250 g / 2	ok	125 g
+1 kg * 0,3	ok	0.3 kg
+2 l * 0,25	ok	0.5 L
+500 m * 3	ok	1,500 m
+500 m * 2	ok	1,000 m
+1500 m / 3	ok	500 m
+0,5 km * 4	ok	2 km
+1,5 m * 0,5	ok	0.75 m
+100 ml * 12	ok	1,200 mL
+5 dl * 3	ok	15 dL
+10 cm * 15	ok	150 cm
+10 cm * 5	ok	50 cm
+12 mm * 100	ok	1,200 mm
+1000 g in kg + 1	error	
+12 plus 7	ok	19
+45 minus 18	ok	27
+84 over 4	error	
+3 multiplied by 11	ok	33
+2 to the power 8	error	
+sqrt 81	ok	9
+cbrt 64	ok	4
+15% of 240	ok	36
+15 percent of 240	ok	36
+240 + 15%	ok	276
+240 - 15%	ok	204
+240 plus 15%	ok	276
+240 minus 15 percent	ok	204
+20% off 80	error	
+what is 20% of 50	error	
+50 is what percent of 200	error	
+12.5% of 1,200	question	
+1,234.56 + 789.01	ok	2,023.57
+1,000,000 / 7	ok	142,857.1428571429
+2/3 of 90	error	
+half of 86	error	
+a third of 99	error	
+twice 21	error	
+double 15	error	
+3 dozen	error	
+3**4	ok	81
+2**0.5	ok	1.414213562373095
+(2+3)**2	ok	25
+2^-3	ok	0.125
+10^3 - 1	ok	999
+1e3 + 1	ok	1,001
+3.2e-4 * 1000	ok	0.32
+6.022e23 / 1e20	question	
+1.5E6	ok	1,500,000
+2(3+4)	ok	14
+3(4)	ok	12
+(1+2)(3+4)	ok	21
+4 pi	ok	12.56637061435917
+2pi	ok	6.283185307179586
+ln(e^3)	ok	3
+log10(250)	ok	2.397940008672038
+log2(1024)	ok	10
+asin(0.5)	ok	30
+sin(pi/6)	ok	0.009138395397176046
+abs(-17)	ok	17
+round(2.567)	question	
+floor(7.8)	ok	7
+ceil(7.2)	ok	8
+0xff + 1	error	
+0b1011	error	
+0o17	error	
+255 in hex	error	
+42 in binary	error	
+100 =	ok	100
+7 * 8 =	ok	56
+12 +	partial	12
+5 * (3 +	partial	15
+(4 + 5	partial	9
+3 + * 4	error	
+average of 4, 8, 12	error	
+sum of 1 and 2	error	
+max(3, 9, 4)	error	
+min(3, 9, 4)	error	
+gcd(12, 18)	error	
+lcm(4, 6)	error	
+1 000 + 1	error	
+100 / 0	error	
+sqrt(-4)	error	
+22/7 - pi	ok	0.001264489267349619
+1/7	ok	0.1428571428571429
+2/3	ok	0.6666666666666667
+99999999999 * 99999999999	ok	9.9999999998e+21
+0.15 as %	ok	15 %
+3 / 8 as percent	ok	37.5 %
+0.5 in % * 2	error	
+5 m squared	ok	5 m²
+3 cm cubed	ok	3 cm³
+(5 m) squared	ok	25 m²
+2 squared squared	ok	16
+sqrt(16 m^2)	ok	4 m
+sqrt 16 m^2	ok	4 m
+square root of 81 m2	ok	9 m
+sqrt(9 m2/s2)	error	
+sqrt 1 ha	ok	100 m
+sqrt(2 m)	error	
+2^(3 m)	error	
+3^2 m 20 cm	ok	9.2 m
+1 h 30 min 15 s	ok	5,415 s
+4 m 5 m	error	
+30 min 1 h	error	
+1 ft 1 m	error	
+2 mi 300 yd	ok	3,820 yd
+3 yd 2 ft 6 in	ok	138 in
+2 lb 3 oz in g	ok	992.233309375 g
+2 h 15 min in s	ok	8,100 s
+1 d 2 h 3 min	ok	1,563 min
+5 ft 11 in in m	ok	1.8034 m
+5' 11"	error	
+6'2"	error	
+1 million	ok	1,000,000
+2.5 million € 	ok	2,500,000 €
+3 billion / 300 million	ok	10
+5 thousand	ok	5,000
+1 Mio	ok	1,000,000
+1 k€	error	
+10k	error	
+10 K	ok	10 K
+3.5k € * 2	error	
+1 dozen eggs	error	
+1e6 € / 12	ok	83,333.33 €
+1e-3 € * 1e6	ok	1,000 €
+4.5e2 m + 50 m	ok	500 m
+7.2E+3 s in h	ok	2 h
+1.0e0 kg	ok	1 kg
+5 * 10^3 m in km	ok	5 km
+10**3 g in kg	ok	1 kg
+2**10 B	ok	1,024 B
+1.5 ** 2 m2	ok	2.25 m²
+(1.5 m)**2	ok	2.25 m²
+3 m ** 2	ok	3 m²
+(2 m)^3 in L	ok	8,000 L
+2 x 3 x 4 cm	ok	24 cm
+2 cm x 3 cm x 4 cm	ok	24 cm³
+2 by 3 m	error	
+1,5 + 1,5	ok	3
+3,75 € + 1,25 €	ok	5 €
+1.234,56 € + 1 €	ok	1,235.56 €
+10,000 m in km	question	
+5 meters + 20 centimeters	ok	5.2 m
+3 kilometers in miles	ok	1.864113576712002 mi
+12 inches in centimeters	ok	30.48 cm
+6 feet in meters	ok	1.8288 m
+2 liters + 500 milliliters	ok	2.5 L
+4 cups in liters	ok	0.946352946 L
+2 tablespoons + 1 teaspoon	ok	7 tsp US
+16 ounces in grams	ok	453.59237 g
+45 minutes + 2 hours	ok	165 min
+3 hours in minutes	ok	180 min
+90 seconds in minutes	ok	1.5 min
+2 days 3 hours in hours	ok	51 h
+120 kilometers per hour in miles per hour	ok	74.56454306848008 mi/h
+60 miles per hour in km/h	ok	96.56064 km/h
+5 meters per second in km/h	ok	18 km/h
+10 km per hour * 3 hours	ok	30 km
+50 kilometers / 2 hours	ok	25 km/h
+1000 joules in calories	error	
+500 calories in kJ	ok	2.092 kJ
+250 kilocalories * 3	ok	750 kcal
+100 watts * 5 hours	error	
+2 kilowatts * 30 minutes	error	
+1 kilowatt hour in joules	error	
+3 kilowatt hours * 0.30 €	ok	3,240,000 J·€
+5 bars in psi	error	
+2 atmospheres in bar	error	
+1013 millibar in hPa	ok	1,013 hPa
+101.3 kPa in mbar	ok	1,013 mbar
+20 degrees Celsius in Fahrenheit	ok	68 °F
+68 degrees Fahrenheit in Celsius	ok	20 °C
+300 kelvin in Celsius	ok	26.85 °C
+45 degrees in radians	ok	0.7853981633974483 rad
+3 radians in degrees	ok	171.887338539247°
+2 gigabytes in megabytes	ok	2,000 MB
+500 megabytes + 1.5 gigabytes	ok	2 GB
+100 megabits per second in MB/s	ok	12.5 MB/s
+8 bits in bytes	ok	1 B
+1 byte * 1024	ok	1,024 B
+50 hertz * 4	ok	200 Hz
+2 kilohertz in hertz	error	
+1 grams per cubic centimeter in kg/m3	error	
+5 newtons * 3 meters	ok	15 J
+200 newton meters in joules	error	
+9.81 meters per second squared * 10 kg	ok	98.1 kg·m/s²
+3 square meters + 2 square meters	error	
+5 square feet in square meters	error	
+2 cubic meters in liters	error	
+10 cubic feet in m3	error	
+1 mile per gallon in km/L	ok	0.425143707430272 km/L
+25 miles per gallon in L/100km	error	
+40 km per liter	ok	40 km/L
+3.5 euros per kilo * 2 kilo	ok	7 €
+2 euros per hour * 40 hours	ok	80 €
+12 euros per square meter * 20 square meters	error	
+1.5 euro per liter * 50 liters	ok	75 €
+30 cents per kWh * 300 kWh	ok	9,000 ct
+1 euro 20	error	
+10 percent of 3 hours	ok	0.3 h
+half an hour	note	
+quarter of an hour	note	
+an hour and a half	note	
+one and a half hours	note	
+1 hour and 30 minutes	error	
+1 h and 30 min	error	
+5 kg and 300 g	error	
+3 + 4 and 5	error	
+2 apples + 3 apples	error	
+3 eggs * 4	error	
+12 boxes * 6 bottles	error	
+10 people * 15 € each	error	
+15 € each * 10	error	
+per person 25 €	error	
+25 € per person * 4	error	
+3 km + 450 m	ok	3.45 km
+1.2 km - 350 m	ok	850 m
+2 mi + 500 yd	ok	4,020 yd
+5 ft + 7 in	ok	67 in
+5 ft 7 in	ok	67 in
+72 in to cm	ok	182.88 cm
+10 km in miles	ok	6.21371192237334 mi
+100 m in yards	ok	109.3613298337708 yd
+12 m2 + 3 m2	ok	15 m²
+2 m * 3 m * 4 m	ok	24 m³
+5 m / 2	ok	2.5 m
+2 in * 3 in	ok	6 in²
+2.5 ha in m2	ok	25,000 m²
+500 sq ft in m2	ok	46.45152 m²
+1 square mile in km2	error	
+40 m² / 8	ok	5 m²
+1 gal in L	ok	3.785411784 L
+3 gallons in liters	ok	11.356235352 L
+1 US gallon in liters	error	
+2 quarts in L	ok	1.892705892 L
+2 tsp in ml	ok	9.8578431875 mL
+500 ml + 1.5 L	ok	2 L
+2 L - 750 ml	ok	1.25 L
+1 m3 in L	ok	1,000 L
+1 L in cubic inches	error	
+250 cm3 in ml	ok	250 mL
+3 kg + 750 g	ok	3.75 kg
+2.5 lb in kg	ok	1.133980925 kg
+12 oz in g	ok	340.1942775 g
+11 st in kg	error	
+5 kg - 1200 g	ok	3.8 kg
+2 tons in kg	error	
+200 mg + 1 g	ok	1.2 g
+1 h + 45 min	ok	105 min
+2 h - 25 min	ok	95 min
+3 days in hours	ok	72 h
+1 week in minutes	ok	10,080 min
+2.5 h in min	ok	150 min
+45 s + 3 min	ok	225 s
+1 h 20 min + 50 min	ok	130 min
+365 days / 12	ok	30.41666666666667 d
+1 mach in m/s	error	
+42.195 km / 3.5 h	question	
+9.81 m/s2 * 3 s	error	
+9.81 m/s^2 * 2 kg	ok	19.62 kg·m/s²
+1 g in m/s^2	error	
+1000 kg / 1 m3	ok	1,000 kg/m³
+7.8 g/cm³ * 2 cm³	ok	15.6 g
+3.6 MJ in kWh	ok	1 kW·h
+500 W * 3 h	ok	1,500 Wh
+1.5 kW * 2 h	ok	3 kWh
+1 hp in W	ok	745.6998715822702 W
+200 hp in kW	ok	149.139974316454 kW
+60 W / 230 V	ok	260.8695652173913 mA
+101325 Pa in bar	ok	1.01325 bar
+1013 hPa in atm	ok	0.999753269183321 atm
+1 km - 300 m	ok	700 m
+3 km - 2500 m	ok	500 m
+1.5 kg - 600 g	ok	900 g
+2 kg - 1999 g	ok	1 g
+10 kg - 1 g	ok	9.999 kg
+1 L - 300 ml	ok	700 mL
+2 L - 1.5 L	ok	0.5 L
+1 m - 30 cm	ok	70 cm
+1 m + 1 mm	ok	1.001 m
+5 cm + 2 mm	ok	5.2 cm
+3 mm + 2 cm	ok	2.3 cm
+1 h - 1 s	ok	3,599 s
+2 GB + 500 MB	ok	2.5 GB
+1 GB - 1 MB	ok	999 MB
+1 TiB in GB	ok	1,099.511627776 GB
+500 MB in GiB	ok	0.4656612873077393 GiB
+1 GB in bits	ok	8,000,000,000 bit
+8 Mbit in MB	ok	1 MB
+1 GB / (100 Mbit/s)	ok	80 s
+50 MB / 5 s	ok	10 kB/ms
+10 Mbps in MB/s	error	
+1 kB + 24 B	ok	1.024 kB
+1024 bytes in KiB	ok	1 KiB
+3 kB * 1000	ok	3,000 kB
+98.6 °F in °C	ok	37 °C
+300 K in °F	ok	80.33 °F
+25 °C + 10 °C	ok	35 °C
+100 °F - 32 °F	ok	68 °F
+20 degC in degF	error	
+72 degrees Fahrenheit in Celsius	ok	22.22222222222222 °C
+37 C in F	error	
+pi rad in deg	ok	180°
+90 deg in grad	ok	90°
+1 rad in degrees	ok	57.29577951308232°
+45° + 30°	ok	75°
+3 turns in degrees	error	
+sin(90°)	ok	1
+cos(pi rad)	ok	−1
+50 Hz * 2	ok	100 Hz
+440 Hz in rpm	error	
+3000 rpm in Hz	error	
+1 / (50 Hz)	ok	0.02 s
+2.4 GHz in MHz	ok	2,400 MHz
+1 MHz / 1 kHz	ok	1,000
+60 bpm in Hz	error	
+5 N * 2 m	ok	10 J
+10 N / 2 m2	ok	5 Pa
+100 kPa in psi	ok	14.50377377302092 psi
+760 mmHg in atm	ok	1.000000142466321 atm
+1 Pa * 1 m2	ok	1 N
+1 J / 1 s	ok	1 W
+1 kW / 1 s	ok	1,000 W/s
+1 lightyear in km	ok	9,460,730,472,580.8 km
+1 parsec in ly	error	
+1 nmi in km	ok	1.852 km
+1 chain in m	error	
+1 rod in m	error	
+1 micron in mm	error	
+1 nm in m	ok	0.000000001 m
+2.49 €/kg * 3 kg	ok	7.47 €
+2.49 €/kg * 750 g	ok	1.87 €
+€3.99/kg * 1.2 kg	ok	4.79 €
+3 € / 500 g	ok	6 €/kg
+4.50 € / 1.5 kg	ok	3 €/kg
+32 ct/kWh * 250 kWh	ok	8,000 ct
+0.32 €/kWh * 3500 kWh	ok	1,120 €
+28 ct/kWh * 1.5 kW * 3 h	ok	126 ct
+25 €/h * 37.5 h	ok	937.50 €
+18.50 €/h * 8 h	ok	148 €
+45 €/m² * 12 m²	ok	540 €
+45 €/m2 * 3 m * 4 m	ok	540 €
+1200 € / 75 m²	ok	16 €/m²
+9.99 € / 3	ok	3.33 €
+19.99 € * 3	ok	59.97 €
+19.99 € + 4.99 €	ok	24.98 €
+100 € - 15%	ok	85 €
+100 € + 19%	ok	119 €
+19% of 250 €	ok	47.50 €
+250 € * 19%	ok	47.50 €
+250 € / 1.19	ok	210.08 €
+EUR 50 + EUR 25	ok	75 €
+10 euros + 5 euros	ok	15 €
+50 cents + 2 €	ok	2.50 €
+99 cents + 1 euro	ok	1.99 €
+5 € + 50 ct	ok	5.50 €
+1.50 € * 12	ok	18 €
+12 x 1.50 €	ok	18 €
+€1,299.00 - €100	ok	1,199 €
+€ 15	ok	15 €
+15€	ok	15 €
+-20 €	ok	−20 €
+100 € / 4 people	error	
+100 € / 4	ok	25 €
+100 € / 25 €	ok	4
+1.85 €/L * 45 L	ok	83.25 €
+1.85 €/L * 6.5 L/100km * 500 km	ok	60.13 €
+6.5 L/100km * 350 km	ok	22.75 L
+6.5 L/100 km in mpg	error	
+30 mpg in L/100km	error	
+35 mpg in km/L	error	
+8 L / 100 km * 1200 km	ok	96 L
+500 km / 40 L	ok	12.5 km/L
+500 km / 40 L in mpg	error	
+120 km / 1.5 h in mph	ok	49.70969537898672 mph
+60 mph in m/s	ok	26.8224 m/s
+3.5 h / 42.195 km	question	
+10 € / 2 kg in €/lb	ok	2.26796185 €/lb
+1 kWh / 100 km	ok	0.01 kWh/km
+15 kWh/100 km * 400 km	ok	60 kWh
+15 kWh/100km * 400 km * 0.30 €/kWh	ok	18 €
+0.30 €/kWh * 15 kWh/100km * 20000 km	ok	900 €
+1500 € / 12 months	ok	125 €/month
+1500 € per month * 12	ok	18,000 €/month
+1500 €/month * 12 month	ok	18,000 €
+40000 € / year in €/month	ok	3,333.333333333333 €/month
+3000 €/month in €/year	ok	36,000 €/year
+12 € / h * 40 h/week	ok	2.857142857142857 €/h
+50 € / 1 h in €/min	ok	0.8333333333333333 €/min
+50 €/h * 90 min	ok	75 €
+30 € * 2.5 h/h	ok	75 €
+2,50 € * 4	ok	10 €
+2,5 kg * 3	ok	7.5 kg
+1,5 L + 0,5 L	ok	2 L
+3.7 km as m	ok	3,700 m
+250 m as km	ok	0.25 km
+1500 m to km	ok	1.5 km
+1 h as min	ok	60 min
+90 kph in m/s	ok	25 m/s
+90 km/h as m/s	ok	25 m/s
+25 m/s to km/h	ok	90 km/h
+25 m/s in mph	ok	55.92340730136006 mph
+13 mph to km/h	ok	20.921472 km/h
+0.5 km/min in km/h	ok	30 km/h
+1 m/s in ft/s	ok	3.280839895013123 ft/s
+10 ft/s in m/s	ok	3.048 m/s
+88 ft/s in mph	ok	60 mph
+5 L/100km to km/L	ok	20 km/L
+20 km/L in L/100km	error	
+1 L/km in L/100km	error	
+3 ft * 4 ft in m2	ok	1.11483648 m²
+10 ft x 12 ft	ok	120 ft²
+10 ft x 12 ft in m2	ok	11.1483648 m²
+4 m x 5 m x 2.5 m	ok	50 m³
+4 m x 5 m x 2.5 m in L	ok	50,000 L
+1 yd3 in m3	error	
+2 ft³ in L	ok	56.633693184 L
+1 gal / 4	ok	0.25 gal
+3 L * 4	ok	12 L
+750 ml * 6 in L	ok	4.5 L
+330 ml * 24	ok	7,920 mL
+330 ml x 24 in L	ok	7.92 L
+12 oz in ml	ok	354.88235475 mL
+16 fl oz + 8 fl oz	ok	24 fl oz
+3 lb 4 oz	ok	52 oz
+3 lb 4 oz in kg	ok	1.4741752025 kg
+5 lb 12 oz + 2 lb 8 oz	ok	132 oz
+185 lb in kg	ok	83.91458845 kg
+6 st 4 lb in kg	error	
+1 kg in oz	ok	35.27396194958041 oz
+1 ozt in g	error	
+2 h 30 min	ok	150 min
+2 h 30 min in min	ok	150 min
+2 h 30 min * 3	ok	450 min
+1 day 6 h	ok	30 h
+3 weeks 2 days in days	ok	23 d
+1 h 15 min + 2 h 50 min	ok	245 min
+45 min + 45 min + 45 min	ok	135 min
+8:30 h + 1:45 h	ok	0.2888888888888889 h
+1.75 h in h min	error	
+100 min in h	ok	1.666666666666667 h
+86400 s in days	ok	1 d
+500 µs + 0.5 ms	ok	1 ms
+1 ns * 1e9	ok	1,000,000,000 ns
+1 min / 1 s	ok	60
+1 year / 1 month	ok	12
+1 century in years	error	
+1 decade in years	error	
+1 fortnight in days	error	
+5 mm/day * 30 days	ok	150 mm
+3 m/s^2 * 4 s	ok	12 m/s
+9.81 m/s² * 70 kg	ok	686.7 kg·m/s²
+70 kg * 9.81 m/s²	ok	686.7 kg·m/s²
+70 kg * 9.81 m/s² * 3 m	ok	2,060.1 kg·m²/s²
+1 kg * 1 m/s^2	ok	1 kg·m/s²
+0.5 * 2 kg * (3 m/s)^2	ok	9 kg·m²/s²
+2 kg * (10 m/s)^2 / 2	ok	100 kg·m²/s²
+1000 kg/m³ * 2 m³	ok	2,000 kg
+1 kg/L in kg/m3	ok	1,000 kg/m³
+0.8 kg/L * 5 L	ok	4 kg
+13.6 g/cm3 in kg/L	ok	13.6 kg/L
+2.7 g/cm³ * 1 m³	ok	2,700,000 g
+100 W * 1 h	ok	100 Wh
+60 W * 5 h * 30	ok	9,000 Wh
+2 kWh * 0.30	ok	0.6 kWh
+3500 kWh	ok	3,500 kWh
+1 GWh / 1000 h	error	
+5 kW * 15 min	ok	4,500,000 J
+12 V * 2 A * 3 h	ok	259,200 J
+5 V / 0.5 A	ok	10 Ω
+100 Ω * 0.2 A	error	
+1 hp * 1 h in kWh	ok	0.7456998715822702 kW·h
+5 km + 	partial	5 km
+3 kg *	partial	3 kg
+12 € +	partial	12 €
+(5 m + 2 m	partial	7 m
+2 * (3 kg	partial	6 kg
+10 km in	partial	10 km
+10 km to	partial	10 km
+100 € in	partial	100 €
+5 ft 	ok	5 ft
+1e5 m in km	ok	100 km
+4e-3 s in ms	ok	4 ms
+1e-6 m in µm	ok	1 μm
+6.674e-11 * 5.97e24 / 6.371e6^2	question	
+1.6e-19 C * 1e6	error	
+1.38e-23 J/K * 300 K	ok	4.14 zJ
+2e3 + 3e2	ok	2,300
+5E-2 * 100	ok	5
+0x10 + 0x10	error	
+3 ** 3 ** 2	ok	19,683
+2 ** 3 ** 2	ok	512
+2 ** -1	ok	0.5
+2 **3	ok	8
+3! ** 2	ok	36
+0.5!	error	
+-3!	ok	−6
+sqrt(16) + cbrt(8)	ok	6
+sqrt 2 * sqrt 2	ok	2
+sqrt(2)*sqrt(2) - 2	ok	0
+exp(2) - e^2	ok	0
+sin 45 * sqrt 2	ok	1
+2 sin 30	ok	1
+cos(0)	ok	1
+tan 90	error	
+arcsin 1	ok	90
+atan(1)	ok	45
+sinh(1)	ok	1.175201193643801
+abs(-3 kg)	ok	3 kg
+round(3.5)	ok	4
+trunc(-3.7)	error	
+3 × 4	ok	12
+12 ÷ 4	ok	3
+12 / 4 / 3	ok	1
+12 - 4 - 3	ok	5
+2 + 3 * 4	ok	14
+2 * -3	ok	−6
+-(4 + 5)	ok	−9
+5 %	ok	0.05
+50% * 50%	ok	0.25
+50% of 50%	ok	0.25
+1/2 + 1/3	ok	0.8333333333333333
+3 1/2	error	
+1 + 1 =	ok	2
+2 * 3 = 	ok	6
+= 5	error	
+5 + 5 = 10	error	
+what's 5 + 5	error	
+5 + 5?	error	
+five plus five	note	
+4 cubed	ok	64
+2 squared plus 3 squared	ok	13
+10 percent of 80	ok	8
+80 less 10%	error	
+80 plus tax	error	
+square of 9	error	
+the square root of 49	error	
+100 divided by 8	ok	12.5
+7 by 3	error	
+x * 2	error	
+y = x + 3	error	
+y squared	note	
+total = 12.50 + 7.25	ok	19.75
+total * 2	error	
+rent = 950 €	ok	950 €
+utilities = 180 €	ok	180 €
+internet = 39.99 €	ok	39.99 €
+rent + utilities + internet	note	
+(rent + utilities) * 12	error	
+rent / 2	error	
+salary = 3200 €	ok	3,200 €
+salary - rent - utilities	note	
+salary * 12	error	
+salary / 160 h	error	
+hours = 37.5 h	error	
+salary / hours	note	
+salary / (hours * 4)	error	
+rate = 0.32 €/kWh	ok	0.32 €/kWh
+usage = 2800 kWh	ok	2,800 kWh
+rate * usage	note	
+usage * rate / 12	error	
+distance = 420 km	ok	420 km
+fuel = 6.2 L/100km	ok	0.062 L/km
+distance * fuel	note	
+distance * fuel * 1.79 €/L	error	
+price = 1.79 €/L	ok	1.79 €/L
+distance * fuel * price	note	
+speed = distance / 4.5 h	error	
+speed in mph	note	
+speed in m/s	note	
+weight = 82 kg	ok	82 kg
+height = 1.80 m	ok	1.8 m
+weight / height^2	error	
+weight / height²	note	
+weight in lb	note	
+discount = 20 %	ok	0.2
+price2 = 149 €	ok	149 €
+price2 - discount	note	
+price2 * discount	note	
+price2 + discount	note	
+tax = 19 %	ok	0.19
+price2 + tax	note	
+price2 * (1 + tax)	error	
+net = price2 / 1.19	error	
+gross = net * 1.19	error	
+gross - net	note	
+area = 4.5 m * 3.2 m	ok	14.4 m²
+area * 45 €/m²	error	
+area in sq ft	note	
+volume = 2 m * 3 m * 1.5 m	ok	9 m³
+volume in L	note	
+volume in gal	note	
+volume * 1000 kg/m³	error	
+temp = 21 °C	ok	21 °C
+temp in °F	note	
+temp + 3 K	error	
+budget: 500 € + 120 €	ok	620 €
+groceries: 85.40 € + 23.10 € + 41.75 €	ok	150.25 €
+Monday: 8 h 15 min	ok	495 min
+Tuesday: 7 h 45 min	ok	465 min
+total hours: 8 h 15 min + 7 h 45 min	ok	960 min
+trip: 350 km / 5 h	ok	70 km/h
+5 km run in 27 min	error	
+pace = 27 min / 5 km	ok	5.4 min/km
+pace in min/mi	note	
+5 km / 27 min in km/h	ok	11.11111111111111 km/h
+10 kg of apples at 2.30 €/kg	error	
+2.30 €/kg * 10 kg # apples	ok	23 €
+# note only	note	
+// just a note	note	
+shopping list	note	
+milk 1.29 €	error	
+bread 2.49 € + butter 1.99 €	error	
+2 x coffee 3.50 €	error	
+coffee = 3.50 €	ok	3.50 €
+coffee * 2 + 4.20 €	error	
+1 mile = 1.609 km	question	
+miles = 26.2	error	
+miles * 1.609 km	question	
+k = 1000	ok	1,000
+k * 3	error	
+n = 12	ok	12
+n * 2	error	
+m = 5	error	
+m * 2	ok	2 m
+M = 7	ok	7
+M * 2	error	
+5000 m² in ha	ok	0.5 ha
+2 ha + 5000 m²	ok	25,000 m²
+1 km * 1 km	ok	1 km²
+100 m * 100 m	ok	10,000 m²
+250 cm * 40 cm	ok	10,000 cm²
+2 m * 50 cm	ok	1 m²
+30 cm * 30 cm * 30 cm	ok	27,000 cm³
+30 cm * 30 cm * 30 cm in L	ok	27 L
+1 mm * 1 km	ok	1 m²
+5 m + 3 ft	ok	5.9144 m
+5 m + 3 ft in m	ok	5.9144 m
+1 mi - 1 km	ok	0.609344 km
+1 km + 1 mi	ok	2.609344 km
+2 in + 3 cm	ok	8.08 cm
+1 ft + 1 m	ok	1.3048 m
+1 lb + 1 kg	ok	1.45359237 kg
+1 kg + 1 lb	ok	1.45359237 kg
+1 L + 1 gal	ok	4.785411784 L
+1 gal + 1 L	ok	1.264172052358148 gal
+1 qt + 1 L	ok	2.056688209432594 liq qt
+1 h + 1 d	ok	25 h
+1 d - 1 h	ok	23 h
+1 week + 1 day	ok	8 d
+2 kg + 3 m	error	
+5 € + 3 kg	error	
+5 € + 5	error	
+10 kg + 5	error	
+3 m * 2 kg	ok	6 kg·m
+3 m / 2 kg	ok	1.5 m/kg
+20 kg * 9.81 m/s2	error	
+5 % of 2 kg	ok	0.1 kg
+15 % of 3 h	ok	0.45 h
+10 % of 1 km	ok	0.1 km
+2 kg + 10 %	ok	2.2 kg
+1 h - 25 %	ok	0.75 h
+3 km * 20 %	ok	0.6 km
+0.5 km + 25%	ok	0.625 km
+1 GB * 8	ok	8 GB
+1 GB / 8	ok	0.125 GB
+1 MB/s * 1 h	ok	3.6 GB
+56 kbit/s * 1 min	ok	3.36 Mbit
+1.44 MB / 56 kbit/s	ok	205.7142857142857 s
+700 MB / 2 MB/s	ok	350 s
+4.7 GB / 10 MB/s	ok	470 s
+4.7 GB / 10 MB/s in min	ok	7.833333333333333 min
+1 TB / 100 MB/s in h	ok	2.777777777777778 h
+5 GiB in MiB	ok	5,120 MiB
+1 KiB + 1 kB	ok	1.9765625 KiB
+2^10 bytes	ok	1,024 B
+2^20 B in MiB	ok	1 MiB
+80 °F - 20 °F	ok	60 °F
+-500 °F in °C	error	
+-10 K in °C	error	
+373.15 K in °C	ok	100 °C
+36.6 °C + 2 K	ok	38.6 °C
+25 °C / 5	ok	5 °C
+(68 °F - 32 °F) * 5/9	ok	20 °F
+5 °C + 5 °F	error	
+2 * 3 °C	ok	6 °C
+1 rad + 1°	ok	1.017453292519943 rad
+360° / 7	ok	51.42857142857143°
+90° * 2	ok	180°
+1 turn in rad	error	
+100 grad in °	ok	100°
+2 pi rad in °	ok	360°
+100 Hz * 60 s	ok	6,000
+1 / 60 s	ok	0.01666666666666667 s^−1
+60 / 1 min	ok	60 min^−1
+120 / 1 h	ok	120 h^−1
+3 per hour	ok	3 h^−1
+2 times per week * 52 week	error	
+1 kHz * 1 ms	ok	1
+1 GHz * 1 ns	ok	1
+5 mA * 2 kΩ	error	
+1 mW * 1 ks	error	
+500 mL + 1 L	ok	1.5 L
+250 g + 250 g	ok	500 g
+750 g + 500 g	ok	1,250 g
+999 g + 1 g	ok	1,000 g
+0.5 kg + 0.7 kg	ok	1.2 kg
+1 kg + 1 kg	ok	2 kg
+300 m + 800 m	ok	1,100 m
+1 m + 50 cm	ok	1.5 m
+50 cm + 1 m	ok	1.5 m
+1 cm - 1 mm	ok	9 mm
+1 GB + 1 MB	ok	1.001 GB
+1500 MB + 1 GB	ok	2.5 GB
+1 ms + 1 s	ok	1.001 s
+1 s - 1 ms	ok	999 ms
+1 kW + 500 W	ok	1.5 kW
+2 kW - 2500 W	ok	−500 W
+1 MHz + 1 kHz	ok	1.001 MHz
+500 kHz + 0.5 MHz	ok	1 MHz
+3 kg / 4	ok	0.75 kg
+3 km / 1000	ok	0.003 km
+0.001 km	ok	0.001 km
+1e-3 kg	ok	0.001 kg
+1 kg * 0.001	ok	0.001 kg
+5 km * 0.0001	ok	0.0005 km
+1 L / 1000	ok	0.001 L
+1 mm * 1000	ok	1,000 mm
+12 cm * 10	ok	120 cm
+0.5 m + 0.5 m	ok	1 m
+5000 g	ok	5,000 g
+5000 g + 1 g	ok	5,001 g
+2 kg * 500	ok	1,000 kg
+1 t + 500 kg	ok	1,500 kg
+1 t - 500 kg	ok	500 kg
+3 µs + 2 ns	ok	3.002 μs
+2 kWh + 500 Wh	ok	2.5 kWh
+2 kWh - 500 Wh	ok	1.5 kWh
+1.5 kWh * 4	ok	6 kWh
+1200 W * 0.5 h	ok	600 Wh
+0.5 h * 1200 W	ok	600 Wh
+1.2 kW * 30 min	ok	2,160,000 J
+0.32 €/kWh * 1.2 kW * 4 h	ok	1.54 €
+2 € / 1 kWh	ok	2 €/kWh
+2 €/kWh in ct/kWh	ok	200 ct/(kW·h)
+29 ct/kWh in €/kWh	ok	0.29 €/(kW·h)
+1.79 €/L in ct/L	ok	179 ct/L
+25 €/m² * 3 m * 2 m	ok	150 €
+2.50 €/100 g * 350 g	ok	8.75 €
+1.99 € / 100 g * 1 kg	ok	19.90 €
+12 €/kg in €/100 g	error	
+0.5 €/min * 1 h	ok	30 €
+60 €/h in €/min	ok	1 €/min
+10 €/day * 2 weeks	ok	140 €
+3 €/week * 1 year	ok	156.54 €
+120 € / 1 year in €/day	ok	0.3285420944558522 €/d
+2 € * 7 / 1 week	ok	14 €/week
+1 EUR in cents	ok	100 ct
+2.5 EUR in ct	ok	250 ct
+350 ct in €	ok	3.50 €
+150 ct + 2 €	ok	3.50 €
+€2.50 * 12	ok	30 €
+50 euros	ok	50 €
+50 EUR	ok	50 €
+EUR50	note	
+50EUR	ok	50 €
+50 eur	ok	50 €
+50 Euro	ok	50 €
+5 € 	ok	5 €
+3 bucks	error	
+100 € * 2 / 3	ok	66.67 €
+2/3 * 100 €	ok	66.67 €
+33.333 € * 3	question	

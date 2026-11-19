@@ -97,6 +97,10 @@ private slots:
             // NPU-4, NPDE-9: watt-hours come back as watt-hours.
             {"3500 kWh", "3,500 kWh"},
             {"1 kWh + 1000 Wh", "2 kWh"},
+            // A new unit word as the unit of an amount stays one before a
+            // parenthesis (control of the label rule).
+            {"3 qm (2)", "6 m²"},
+            {"5 cups (2 + 1)", "15 cup US"},
             {"2 kWh * 0,30", "0.6 kWh"},
             {"2 kWh * 0,30 €/kWh", "0.60 €"},
             {"2 kW * 3 h", "6 kWh"},
@@ -234,6 +238,76 @@ private slots:
             {"0,5 kW * 30 min", "900,000 J"},
             {"60 Ah * 12 V", "2,592,000 J"},
             {"2 h + 30 min", "150 min"},
+            // Review round 2: 0.6.4's result stays where it showed one unit
+            // (QQA-2, TDE-1, TEN-2, TSH-5); the typed quotient only where
+            // 0.6.4 had units nobody typed (python: 3600 / 3600 = 1;
+            // 24 × 3600 / 12 = 7200; 230 / 16 = 14.375).
+            {"1 J / 1 s", "1 W"},
+            {"100 J / 4 s", "25 W"},
+            {"3600 J / 1 h", "1 W"},
+            {"60 J / 1 min", "1 W"},
+            {"100 kJ / 20 s", "5,000 W"},
+            {"12 V / 0,5 A", "24 Ω"},
+            {"230 V / 16 A", "14.375 Ω"},
+            {"1000 J / 10 m", "100 N"},
+            {"24 Wh / 12 V", "7,200 C"},
+            {"1000 W / 230 V", "4.347826086956522 A"},
+            {"15 kWh / 100 km", "0.15 kWh/km"},
+            {"3 kW * 1 h / 1 m²", "3 kWh/m²"},
+            {"1 kW / 1 s", "1,000 W/s"},
+            // TSH-6: base units libqalculate cancelled km/h and s into are
+            // one named unit (python: 0.5 × 1200 × (100 / 3.6)² / 8 =
+            // 57870.37); typed base units stay as 0.6.4 had them.
+            {"0,5 * 1200 kg * (100 km/h)^2 / 8 s", "57,870.37037037037 W"},
+            {"9,81 m/s² * 75 kg", "735.75 kg·m/s²"},
+            {"100 km/h / 10 s", "2.777777777777778 m/s²"},
+            // TSH-3: a rate of one kind typed as units alone stays as typed;
+            // amount ÷ amount cancels (40 / 80000 = 0.0005).
+            {"15 mg/kg", "15 mg/kg"},
+            {"15 mg / kg", "15 mg/kg"},
+            {"2 g/kg", "2 g/kg"},
+            {"5 ml/l", "5 mL/L"},
+            {"3 cm/m", "3 cm/m"},
+            {"10 µg/kg", "10 μg/kg"},
+            {"40 g / 80 kg", "0.0005"},
+            // QQA-6: a unit typed only in a denominator or a power keeps
+            // libqalculate's prefix, as in 0.6.4 (rainfall: 1 L/m² = 1 mm).
+            {"5 L/m²", "5 mm"},
+            {"10 l / 1 m²", "10 mm"},
+            {"1 m³ / 2 m²", "500 mm"},
+            {"1000 L / 4 m²", "250 mm"},
+            {"100 m/s * 1 min", "6 km"},
+            {"1 t - 1 g", "999,999 g"},
+            // QQA-10: prices per unit of one currency add up in the first
+            // one's units (0.32 − 0.05 = 0.27).
+            {"0,32 €/kWh - 5 ct/kWh", "0.27 €/kWh"},
+            // TEN-1: a unit of the inverse kind is no unit of the value
+            // (1 / 50 = 0.02; 100 / 25 = 4); 0.6.4 showed 50 Hz and 2 W.
+            {"1 / (50 Hz)", "0.02 s"},
+            {"2 / (50 Hz)", "0.04 s"},
+            {"1/(2 W)", "0.5 W^−1"},
+            {"100 / (25 W)", "4 W^−1"},
+            {"1/(4 N)", "0.25 N^−1"},
+            {"1/(4 L)", "0.25 L^−1"},
+            {"2/(4 s)", "0.5 s^−1"},
+            // QQA-11, QQA-3, KNP-3, KNP-4: only one temperature of a scale plus
+            // or minus kelvin amounts is shown in the scale; everything else
+            // as 0.6.4 (293.15 + 10 = 303.15; 25 − 30 = −5; 15 − 273.15 =
+            // −258.15).
+            {"20 °C + 5 K + 5 K", "30 °C"},
+            {"21 °C - 3 K", "18 °C"},
+            {"20 °C + 2 * 5 K", "303.15 K"},
+            {"20 °C + 5 K * 2", "303.15 K"},
+            {"30 °C - 20 °C + 5 K in °C", "−258.15 °C"},
+            {"(20 °C + 5 K) - 30 °C in K", "−5 K"},
+            {"20 °C - 30 °C + 5 K in K", "−5 K"},
+            {"5 °C - 21 °C + 2 K in K", "−14 K"},
+            // KNP-5: a power of the target is an amount of it; extra SEN-6
+            // neighbours: a rate converted to a rate of one kind.
+            {"(5 kg)^2 in lb", "121.5090226191843 lb²"},
+            {"5 g/kg in mg/kg", "5,000 mg/kg"},
+            {"1 mm/m in cm/m", "0.1 cm/m"},
+            {"5 min/km in km/h", "12 km/h"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -316,6 +390,21 @@ private slots:
             {"-300 °C in K", "Below absolute zero"},
             {"-300 °C in °F", "Below absolute zero"},
             {"-500 °F in °C", "Below absolute zero"},
+            // Review round 2, QQA-4: one temperature of a scale changed by
+            // kelvins below absolute zero (293.15 − 300 = −6.85 K).
+            {"20 °C - 300 K", "Below absolute zero"},
+            {"-20 °C - 300 K", "Below absolute zero"},
+            {"-10 K in °C", "Below absolute zero"},
+            // KNP-5: the powers of the target count.
+            {"1 m in ft²", "Cannot convert to ft²"},
+            {"1 L in m²", "Cannot convert to m²"},
+            {"1 m/s in km²/h", "Cannot convert to km²/h"},
+            {"1 kg in g²", "Cannot convert to g²"},
+            {"√(100 m²) in cm²", "Cannot convert to cm²"},
+            // QQA-8: a zero is never the term that cannot be added.
+            {"5 kg + 0 + 3 m", "Cannot add 5 kg and 3 m"},
+            {"5 kg + 0 m + 3 m", "Cannot add 5 kg and 3 m"},
+            {"0 € + 5 € + 1", "Cannot add 5 € and 1"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -728,8 +817,33 @@ private slots:
             // RFT-4, CNP-4: a root takes the unit when its root is a plain
             // unit; otherwise the root of the number, as in 0.6.4.
             {"√25 Quadratmeter", "5 m"},
-            {"Wurzel aus 16 m²/s²", "4 m/s"},
-            {"√16 m²/s²", "4 m/s"},
+            // Review round 2, QFT-4, KNP-2, QFT-5: only one unit with its
+            // power, where the unit ends; a unit that goes on keeps 0.6.4's
+            // reading, the root of the number.
+            {"Wurzel aus 16 m²/s²", "4 m²/s²"},
+            {"√16 m²/s²", "4 m²/s²"},
+            {"√16 m² pro Monat", "4 m²/month"},
+            {"√16 m²/Monat", "4 m²/month"},
+            {"√16 m² per s", "4 m²/s"},
+            {"√4 m² kg", "2 kg·m²"},
+            {"√4 m²·kg", "2 kg·m²"},
+            {"√4 m²*kg", "2 kg·m²"},
+            {"√4 m² / kg", "2 m²/kg"},
+            {"√16 m² s²", "4 m²·s²"},
+            {"√16 km² h", "4 h·km²"},
+            {"√16 m² * 2", "8 m²"},
+            {"Wurzel aus 16 m im Quadrat", "4 m"},
+            {"Wurzel aus 16 m hoch 2", "4 m"},
+            {"√16 m ²", "4 m"},
+            {"√16 m squared", "4 m"},
+            {"√16 m^(2)", "4 m"},
+            {"sqrt 16 m ^ 2", "4 m"},
+            {"√16 m² in cm", "400 cm"},
+            {"√16 m² + 1 m", "5 m"},
+            {"√16 m² - 1 m", "3 m"},
+            {"(√16 m²)", "4 m"},
+            {"√16 qm", "4 m"},
+            {"Wurzel aus 16 m²", "4 m"},
             {"√16 km/h", "4 km/h"},
             {"√16 m/s", "4 m/s"},
             {"√9 m", "3 m"},
@@ -799,6 +913,27 @@ private slots:
             // RFT-1: an amount in words after a division by one in words.
             {"6 Mio / 2 Tsd", "3,000"},
             {"1,5 Mio / 3", "500,000"},
+            // Review round 2, QFT-6: after a function other than a root the
+            // amounts stay as 0.6.4 read them; the function takes its number.
+            {"log 100 m 50 cm", "2.5 m"},
+            {"sin 30 m 50 cm", "1 m"},
+            // QFT-1, QFT-7, KNP-11: where a compound amount may start.
+            {"(2 kg 500 g)", "2.5 kg"},
+            {"1 kg + 2 kg 500 g", "3.5 kg"},
+            {"(1 h 30 min) * 2", "180 min"},
+            {"1 Std. 30 Min.", "90 min"},
+            {"1/2 cup 2 tbsp", "10 tbsp US"},
+            // QFT-8: a superscript after a typed '^' exponent is the
+            // exponent's power, as libqalculate and 0.6.4 read it.
+            {"2^3²", "512"},
+            {"1 + 2^3²", "513"},
+            {"2^(3)²", "512"},
+            {"2^-3²", "0.001953125"},
+            {"2^3³", "134,217,728"},
+            {"log 10^3²", "9"},
+            // KNP-6: "Grad" and "degrees" before Kelvin too.
+            {"100 Grad Kelvin", "100 K"},
+            {"100 degrees Kelvin in Celsius", "−173.15 °C"},
         };
         for (const auto &c : cases)
             QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
@@ -903,6 +1038,62 @@ private slots:
             {"Min. 5 €", "Min."},
             {"N 5", "N"},
             {"qm 20", "qm"},
+            // Review round 2, QFT-3: a new word before a number anywhere
+            // a label could stand, and a unit with a power before a number.
+            {"- qm 20", "qm"},
+            {"(qm 20)", "qm"},
+            {"3 * qm 20", "qm"},
+            {"10 € / qm 20", "qm"},
+            {"- m2 30", "m2"},
+            {"- cbm 5", "cbm"},
+            {"(cm3 5)", "cm3"},
+            {"- sqft 20", "sqft"},
+            {"- Bar 50 €", "Bar"},
+            {"+ Bar 50 €", "Bar"},
+            {"(Bar 50 €)", "Bar"},
+            {"(N 5)", "N"},
+            {"- N 5", "N"},
+            {"- Min. 5 €", "Min."},
+            // Final check of round 3: before a parenthesis as well.
+            {"Bar (50 €)", "Bar"},
+            {"Bar(50 €)", "Bar"},
+            {"qm (20)", "qm"},
+            {"2 * cup (2)", "cup"},
+            {"Quadratmeter 20", "Quadratmeter 20"},
+            {"2 * Kubikmeter 3", "Kubikmeter 3"},
+            {"20 qm 300 €", "20 qm 300 €"},
+            // QFT-1, KNP-11, QFT-7: amounts after a number, a parenthesis or
+            // a value are no compound amount; refused as 0.6.4 refused them.
+            {"1 1/2 h 15 min", "1 1"},
+            {"2 1/2 kg 500 g", "2 1"},
+            {"3 1/4 h 10 min", "3 1"},
+            {"1 1/2 Stunden 15 Minuten", "1 1"},
+            {"10 1/2 ft 6 in", "10 1"},
+            {"5 3^2 m 20 cm", "5 3"},
+            {"5 2² m 20 cm", "5 2"},
+            {"1/2 1/2 h 15 min", "2 1"},
+            {"(2) kg 500 g", "(2) kg 500 g"},
+            {"(1,5) kg 500 g", "(1,5) kg 500 g"},
+            {"(1/2) kg 500 g", "(1/2) kg 500 g"},
+            {"(1+2)/2 h 15 min", "(1+2)/2 h 15 min"},
+            {"(3)/2 h 15 min", "(3)/2 h 15 min"},
+            {"(1)/2 kg 500 g", "(1)/2 kg 500 g"},
+            {"(1,5) h 30 min", "(1,5) h 30 min"},
+            {"log(100) m 50 cm", "log(100) m 50 cm"},
+            {"2 √4 m 50 cm", "2 √4 m 50 cm"},
+            {"2^3^2 m 5 cm", "2^3^2 m 5 cm"},
+            {"100 °C 5 K", "100 °C 5 K"},
+            {"1 K 5 °C", "1 K 5 °C"},
+            // QFT-2, KNP-1: superscript digits written together.
+            {"10²³", "²³"},
+            {"2³²", "³²"},
+            {"10³³", "³³"},
+            {"3 m²³", "²³"},
+            {"1,5 × 10²³ m", "²³"},
+            {"sin(30)³²", "³²"},
+            // KNP-7: nothing may follow "in %" but the line's end.
+            {"0,5 in % in m", "in %"},
+            {"0,5 in Prozent in m", "in Prozent"},
             // SEN-4: no millimetres from "Mm" or "MM".
             {"1 Mm in km", "Mm"},
             {"1 MM in km", "MM"},
@@ -968,6 +1159,35 @@ private slots:
         QCOMPARE(results("MwSt = 19 Prozent\nNetto = 100 €\nNetto + MwSt\nnetto + mwst\nSkonto = 2,5 % =\nNetto - Skonto\n"
                          "Zuschlag = -5 %\nNetto - Zuschlag\nErmäßigter Satz = 7 percent\nNetto + Ermäßigter Satz"),
                  QStringList({"0.19", "100 €", "119 €", "119 €", "0.025", "97.50 €", "−0.05", "105 €", "0.07", "107 €"}));
+        // Review round 2, QNP-3: a no-break or narrow no-break space before
+        // the percent sign, the percent words, and the "−(15 %)" the ± key
+        // writes (a negative percentage) are named percentages too.
+        QCOMPARE(results(QString("Rabatt = 15\u00a0%\nPreis = 200 €\nPreis - Rabatt\n200 - Rabatt\n"
+                                 "Satz = 15\u202f%\nPreis - Satz\nSatz2 = 15\u2009%\nPreis - Satz2")),
+                 QStringList({"0.15", "200 €", "170 €", "170", "0.15", "170 €", "0.15", "170 €"}));
+        QCOMPARE(results("Rabatt = 15 Prozent\nPreis = 200 €\nPreis - Rabatt\nR2 = 15 percent\nPreis - R2\n"
+                         "R3 = 15 PROZENT\nPreis + R3"),
+                 QStringList({"0.15", "200 €", "170 €", "0.15", "170 €", "0.15", "230 €"}));
+        QCOMPARE(results("Rabatt = −(15 %)\n200 - Rabatt\nPreis = 200 €\nPreis - Rabatt\nR2 = -(15 %)\nPreis + R2\n"
+                         "R3 = −(15\u00a0%)\nPreis - R3\nR4 = −15 %\n200 - R4"),
+                 QStringList({"−0.15", "230", "200 €", "230 €", "−0.15", "170 €", "−0.15", "230 €", "−0.15", "230"}));
+        // The ± key on such a line writes that form, and it stays a percentage.
+        {
+            QString text("Rabatt = 15 %\nPreis = 200 €\nPreis - Rabatt");
+            pad.setText(text);
+            const QVariantMap edit = pad.applyKey("negate", int(QString("Rabatt = 15 %").size()));
+            const int start = edit.value("start").toInt();
+            text.replace(start, edit.value("end").toInt() - start, edit.value("text").toString());
+            QCOMPARE(text.section('\n', 0, 0), QString("Rabatt = −(15 %)"));
+            pad.setText(text);
+            QCOMPARE(pad.lines().at(2).toMap().value("result").toString(), QString("230 €"));
+        }
+        // Controls: a positive percentage in parentheses, or one with more
+        // around it, stays a plain value.
+        QCOMPARE(results("Anteil = (15 %)\nPreis = 200 €\nPreis - Anteil\nFaktor = −(15 %) + 1\nPreis * Faktor\n"
+                         "Preis - Faktor"),
+                 QStringList({"0.15", "200 €", "error: Cannot add 200 € and −0.15", "0.85", "170 €",
+                              "error: Cannot add 200 € and −0.85"}));
         // A percentage that FreeText would ask about when typed again
         // (12.345) is used as the value calculated, without a question.
         QCOMPARE(results("Satz = 12,3450 %\nPreis = 1000 €\nPreis - Satz"),
@@ -1139,22 +1359,55 @@ private slots:
         QCOMPARE(Qalc::instance().typedFormsHeld(), held);
     }
 
-    // Review round 1, RQA-2: names of temperatures. A difference of two
-    // temperatures is kelvins; one temperature changed by kelvins stays in
-    // its scale.
+    // Review round 1, RQA-2, and round 2, QQA-1: names of temperatures. A
+    // difference of two temperatures is kelvins. Only a line typed as one
+    // temperature changed by kelvins is shown in its scale; its name holds
+    // what 0.6.4 held (298.15 K), so differences built on it stay kelvins
+    // (python: 25 − 20 = 5). Lines with names are as 0.6.4 had them.
     void temperatureNames() {
         Notepad pad(m_dir.filePath("none.json"));
         pad.setText("Innen = 21 °C\nAussen = 5 °C\nInnen - Aussen + 2 K\nInnen - 3 K - Aussen\nTs = 20 °C + 5 K\nTs\n"
-                    "Innen + 2 K\nTs - 20 °C\nT = -300 °C\nT in K");
+                    "Innen + 2 K\nTs - 20 °C\nT = -300 °C\nT in K\nTs - 20 °C in K\nD = Ts - 20 °C\nD in K\nD + 1 K\n"
+                    "Ts * 2\nInnen - 300 K\nInnen - Aussen - 20 K in K");
         auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
         QCOMPARE(result(2), QString("18 K"));
         QCOMPARE(result(3), QString("13 K"));
         QCOMPARE(result(4), QString("25 °C"));
-        QCOMPARE(result(5), QString("25 °C"));
-        QCOMPARE(result(6), QString("23 °C"));
-        // A name holding 25 °C less 20 °C, like 30 °C − 20 °C = 10 °C.
-        QCOMPARE(result(7), QString("5 °C"));
+        QCOMPARE(result(5), QString("298.15 K"));
+        QCOMPARE(result(6), QString("296.15 K"));
+        QCOMPARE(result(7), QString("5 K"));
         QCOMPARE(pad.lines().at(9).toMap().value("message").toString(), QString("Below absolute zero"));
+        QCOMPARE(result(10), QString("5 K"));
+        QCOMPARE(result(11), QString("5 K"));
+        QCOMPARE(result(12), QString("5 K"));
+        QCOMPARE(result(13), QString("6 K"));
+        QCOMPARE(result(14), QString("596.3 K"));
+        QCOMPARE(result(15), QString("−5.85 K"));
+        QCOMPARE(result(16), QString("−4 K"));
+    }
+
+    // Review round 2: names calculate like the amounts typed into them, and
+    // a forced prefix stays out of what a name holds (TSH-4: python 3.29 /
+    // 0.75 = 4.3867 €/kg); a rate of one kind times an amount (TSH-3: 24 ×
+    // 15 = 360 mg); U / I in ohms (TSH-5); a period from a frequency (TEN-1:
+    // 1 / 50 = 0.02 s, × 1000 Hz = 20); power from kinetic energy (TSH-6).
+    void namesAsTyped() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Preis = 3,29 €\nPackung = 750 g\nPreis / Packung\nP2 = 3 €\nG2 = 500 g\nP2 / G2\nPackung\n"
+                    "Körpergewicht = 24 kg\nDosis pro kg = 15 mg/kg\nKörpergewicht * Dosis pro kg\nU = 230 V\nI = 10 A\n"
+                    "U / I\nf = 50 Hz\nT = 1 / f\nT in s\nT * 1 kHz\nmass = 1200 kg\nv1 = 100 km/h\n"
+                    "energy = 0,5 * mass * v1^2\nenergy / 8 s");
+        auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(result(2), QString("4.386666666666667 €/kg"));
+        QCOMPARE(result(5), QString("6 €/kg"));
+        QCOMPARE(result(6), QString("750 g"));
+        QCOMPARE(result(8), QString("15 mg/kg"));
+        QCOMPARE(result(9), QString("360 mg"));
+        QCOMPARE(result(12), QString("23 Ω"));
+        QCOMPARE(result(14), QString("0.02 s"));
+        QCOMPARE(result(15), QString("0.02 s"));
+        QCOMPARE(result(16), QString("20"));
+        QCOMPARE(result(20), QString("57,870.37037037037 W"));
     }
 
     // RQA-4: "read as" shows the digits typed; only results have 16.
@@ -1163,6 +1416,13 @@ private slots:
         QCOMPARE(map.value("result").toString(), QString("1"));
         QCOMPARE(map.value("readAs").toString(), QString("12345678901234567 − 12345678901234566"));
         QCOMPARE(line("99999999999999999").value("result").toString(), QString("1e+17"));
+        // QQA-9: whatever the length of the number typed.
+        QCOMPARE(line("12345678901234567890 - 1").value("readAs").toString(), QString("12345678901234567890 − 1"));
+        QCOMPARE(line("1234567890123456789012345 - 1").value("readAs").toString(),
+                 QString("1234567890123456789012345 − 1"));
+        QCOMPARE(line("0,1234567890123456789 * 1").value("readAs").toString(), QString("0.1234567890123456789 × 1"));
+        QCOMPARE(line("3,14159265358979323846 * 2").value("readAs").toString(), QString("3.14159265358979323846 × 2"));
+        QCOMPARE(line("0,1 + 0,2").value("readAs").toString(), QString("0.1 + 0.2"));
     }
 
     // SEN-6, CNP-1: a unit inside an exponent is never a result, however it
@@ -1355,7 +1615,8 @@ private slots:
         QCOMPARE(key("−(5 kg) in lb", "negate"), P("5 kg in lb", "11.02311310924388 lb"));
         QCOMPARE(key("5 kg in lb", "square"), P("(5 kg)² in lb", "121.5090226191843 lb²"));
         QCOMPARE(key("5 kg in lb", "inverse"), P("1 ÷ (5 kg) in lb", "0.090718474 lb^−1"));
-        QCOMPARE(key("100 m² in cm²", "sqrt"), P("√(100 m²) in cm²", "1,000 cm"));
+        // KNP-5: the root of an area is no area, so the key does not apply.
+        QCOMPARE(key("100 m² in cm²", "sqrt"), P("100 m² in cm²", "(nothing)"));
         QCOMPARE(key("5 in in cm", "negate"), P("−(5 in) in cm", "−12.7 cm"));
         QCOMPARE(key("0,25 in %", "negate"), P("−0,25 in %", "−25 %"));
         QCOMPARE(key("Weg = 5 km to m", "negate"), P("Weg = −(5 km) to m", "−5,000 m"));
@@ -1464,25 +1725,66 @@ private slots:
         QCOMPARE(refused.at(3), QString("2 bar"));
     }
 
-    // NPEN-12: a name of several words cannot take over calc's own words.
+    // Review round 2, TSH-1, TSH-2: every name of several words is a name,
+    // as in 0.6.4, and used where 0.6.4 used it (the results are 0.6.4's,
+    // line by line). NPEN-12: where such a name made of calc's own words,
+    // or beginning or ending with a joining word, stands right after an
+    // amount, the line could mean calc's words ("50 km per day"): refused.
     void namesOfSeveralWords() {
         Notepad pad(m_dir.filePath("none.json"));
+        auto results = [&pad]() {
+            QStringList list;
+            for (const QVariant &l : pad.lines()) {
+                const QVariantMap map = l.toMap();
+                list << (map.value("state").toString() == "ok" ? map.value("result").toString()
+                                                               : map.value("state").toString());
+            }
+            return list;
+        };
         for (const char *name : {"per day", "in cm", "to m", "km h", "light year", "divided by", "Kosten in",
-                                 "in Berlin", "Anteil von", "Pfund Sterling"}) {
-            pad.setText(QString("%1 = 3").arg(name));
-            const QVariantMap map = pad.lines().constFirst().toMap();
-            QVERIFY2(map.value("state").toString() == "error", name);
-            QVERIFY2(map.value("message").toString().contains("calc reads itself"), name);
-            QVERIFY2(map.value("name").toString().isEmpty(), name);
+                                 "in Berlin", "Anteil von", "Pfund Sterling", "Stunden pro Woche", "pro Kopf"}) {
+            pad.setText(QString("%1 = 3\n%1 * 2").arg(name));
+            QCOMPARE(results(), QStringList({"3", "6"}));
+            QCOMPARE(pad.lines().constFirst().toMap().value("name").toString(), QString(name));
         }
-        pad.setText("per day = 3\n50 km per day\nin cm = 7\n5 m in cm\nkm h = 10\n100 km h");
-        QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("50 km/d"));
-        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("500 cm"));
-        QVERIFY(!pad.lines().at(5).toMap().value("result").toString().startsWith("1,000"));
-        // Names of several words with a word of their own stay names.
+        pad.setText("Stunden pro Woche = 40\nStunden pro Woche * 15 €");
+        QCOMPARE(results(), QStringList({"40", "600 €"}));
+        pad.setText("hours per week = 40\nworkdays = 5\nhours per week / workdays");
+        QCOMPARE(results(), QStringList({"40", "5", "8"}));
+        pad.setText("Liter pro Tag = 120 l\nPersonen = 3\nJahresverbrauch = Liter pro Tag * Personen * 365\n"
+                    "Jahresverbrauch in m³");
+        QCOMPARE(results(), QStringList({"120 L", "3", "131,400 L", "131.4 m³"}));
+        pad.setText("mg pro kg = 10\nDosis = mg pro kg * 18");
+        QCOMPARE(results(), QStringList({"10", "180"}));
+        pad.setText("kWh pro Jahr = 3500\nkWh pro Jahr * 0,30 €");
+        QCOMPARE(results(), QStringList({"3,500", "1,050 €"}));
+        pad.setText("Euro pro Monat = 300\nEuro pro Monat * 12\nkm pro Tag = 40\nkm pro Tag * 220\nm pro s = 3\n"
+                    "m pro s * 10");
+        QCOMPARE(results(), QStringList({"300", "3,600", "40", "8,800", "3", "30"}));
+        pad.setText("Summe = 1289 €\npro Kopf = Summe / 4\nPro Tag = Summe / 7\npro Person = 25 €\npro Person * 4\n"
+                    "Netto = 840 €\nNach Rabatt = Netto - 15 %\nBohnen = 1 kg\npro Tasse = 8 g");
+        QCOMPARE(results(), QStringList({"1,289 €", "322.25 €", "184.14 €", "25 €", "100 €", "840 €", "714 €", "1 kg",
+                                         "8 g"}));
+        // Names with a word of their own stay names.
         pad.setText("Nebenkosten pro Monat = 120\nMiete in Berlin = 900\nZins in Prozent = 3\n"
                     "Nebenkosten pro Monat + Miete in Berlin + Zins in Prozent");
         QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("1,023"));
+        // Right after an amount: the line says that the words are a name.
+        pad.setText("per day = 3\n50 km per day\nin cm = 7\n5 m in cm\nkm h = 10\n100 km h\nkm pro Tag = 40\n"
+                    "50 km pro Tag\npro Kopf = 4\n1000 € pro Kopf\n1000 € * pro Kopf\npro Kopf * 1000 €\n"
+                    "Nebenkosten pro Monat = 120\n2 Nebenkosten pro Monat");
+        const QStringList guarded = results();
+        QCOMPARE(guarded, QStringList({"3", "error", "7", "error", "10", "error", "40", "error", "4", "error",
+                                       "4,000 €", "4,000 €", "120", "240"}));
+        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(),
+                 QString("“per day” is a name here: write × before it or rename the line"));
+        QCOMPARE(pad.lines().at(7).toMap().value("message").toString(),
+                 QString("“km pro Tag” is a name here: write × before it or rename the line"));
+        QCOMPARE(pad.lines().at(9).toMap().value("message").toString(),
+                 QString("“pro Kopf” is a name here: write × before it or rename the line"));
+        // Above the definition the words are calc's.
+        pad.setText("50 km per day\nper day = 3");
+        QCOMPARE(results(), QStringList({"50 km/d", "3"}));
     }
 
     // NPEN-16: a trailing '=' is ignored after a name too; "a = b = c"
@@ -1701,8 +2003,34 @@ private slots:
         pad.setText(words.mid(0, 45).join(' ') + " 5 + 3");
         QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(),
                  QString("Too long: more than 2,000 characters"));
+        // Review round 2, QNP-2: decided by its digits alone, never read as
+        // a whole. A pasted row of amounts took FreeText 3 s before the
+        // refusal, on every edit of the line; a name or a number word
+        // without a digit leaves the line a note.
+        {
+            QString row;
+            while (row.size() < 19990)
+                row += "5 € ";
+            for (const QString &line : {row, "Summe = " + row, row.left(15000), "5,50 € " + row.left(12000)}) {
+                QElapsedTimer timer;
+                timer.start();
+                pad.setText(line);
+                const qint64 ms = timer.elapsed();
+                QVERIFY2(ms < 300, qPrintable(QString("%1 characters: %2 ms").arg(line.size()).arg(ms)));
+                QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(),
+                         QString("Too long: more than 2,000 characters"));
+            }
+        }
         pad.setText("Preis = 5\n" + words.mid(0, 45).join(' ') + " Preis");
-        QCOMPARE(pad.lines().at(1).toMap().value("message").toString(), QString("Too long: more than 2,000 characters"));
+        QCOMPARE(pad.lines().at(1).toMap().value("state").toString(), QString("note"));
+        pad.setText(words.mid(0, 45).join(' ') + " fünf Euro");
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
+        // Only the part that is calculated counts: digits in a long
+        // comment or label do not make a short calculation too long.
+        pad.setText("Summe: 5 + 3 # " + words.mid(0, 45).join(" 1 "));
+        QCOMPARE(pad.lines().constFirst().toMap().value("result").toString(), QString("8"));
+        pad.setText("# 2026 " + words.mid(0, 45).join(' '));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("note"));
         // A sum beyond the hard limit (10,000 terms, 39,997 characters) is
         // not read at all either.
         {
