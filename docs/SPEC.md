@@ -227,7 +227,10 @@ number written in the line is calculated again with 80 digits and shown as 0
 when it shrinks by more than 20 orders of magnitude, also when scaled or
 carrying a unit: sin 180° = 0, √2 × √2 − 2 = 0, sin(180) × 1e60 = 0,
 cos(90) × 10 N = "0 N". An honest tiny result stays and is shown with its
-digits (2e−80; sin(180) + 1e−60 = 1e−60).
+digits (2e−80; sin(180) + 1e−60 = 1e−60), unless it is more than 20 orders
+of magnitude below the noise of the first calculation: then it is lost with
+the noise and shown as 0 (sin(180) + 1e−95 = 0, while sin(180) + 1e−80 =
+1e−80).
 
 Units:
 - Since 0.6.2 a result whose units libqalculate cancelled into others (7.4 L /
@@ -442,9 +445,11 @@ meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
 - A word calc reads only since 0.7.0 (N, kN, Bar, Bit, Ah, mAh, DM, qm, cbm,
   ccm, cup, tbsp, hp, au, ly, mod, stone, acre, pint, quart, qt, Promille,
   Zentner, Mio, Mrd, Tsd, Million, Milliarde, Tausend, squared, cubed,
-  Std., Min., Sek., Ltr …) may still name a line, as it could in 0.6.4. From
-  that line down the name holds where it is typed; above it the word keeps
-  calc's meaning ("3 N" above "N = 4" is three newtons).
+  Ltr …) may still name a line, as it could in 0.6.4. From that line down
+  the name holds where it is typed; above it the word keeps calc's meaning
+  ("3 N" above "N = 4" is three newtons). "Std.", "Min." and "Sek." cannot
+  be names, because a name has no full stop ("Std. = 4" is not understood),
+  and "Std", "Min" and "Sek" are refused as words calc reads itself.
 - A name of several words is refused when all its words are calc's words
   ("per day", "in cm"), when it is one of calc's phrases ("light year"), or
   when it begins or ends with an operator or conversion word ("Kosten in",
@@ -457,9 +462,10 @@ meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
   Prozent"; shown as 0.15) counts below as if the percentage were typed
   where the name stands: with Preis = 200 €, "Preis − Rabatt" = 170 €,
   "Preis + Rabatt" = 230 €, "Preis * Rabatt" = 30 €, "50 − Rabatt" = 42.5,
-  "Rabatt + 5 %" = 0.2. A name whose line calculates a share ("Anteil = 15 %
-  von 200") is its value (30), and adding it to money is refused ("Cannot
-  add 200 € and 30").
+  "Rabatt + 5 %" = 0.2. "read as" then shows the percentage, not the name
+  ("Preis − Rabatt" reads as "Preis × (85 × percent)"). A name whose line
+  calculates a share ("Anteil = 15 % von 200") is its value (30), and
+  adding it to money is refused ("Cannot add 200 € and 30").
 
 ### Lines
 
@@ -793,7 +799,7 @@ calculates; calc calculates its line like a typed one.
 
 Two modes like Windows: "Difference between dates" and "Add or subtract days".
 `difference(QDate from, QDate to)` → `{text: "1 year, 2 months, 1 week, 3 days",
-days: "441 days", same: bool}` ("Same dates" when equal; negative order is
+days: "434 days", same: bool}` ("Same dates" when equal; negative order is
 swapped). `add(QDate from, bool subtract, int years, int months, int days)` →
 QDate (month arithmetic clamps to the month's last day, like Windows). Long
 date text via `formatDate(QDate)` → "Thursday, November 12, 2026". Dates run
