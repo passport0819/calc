@@ -57,16 +57,21 @@ Popup {
         }
 
         Label {
+            objectName: "aiPrivacy"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
             color: theme.muted
             font.pixelSize: Math.round(theme.fontSize * 0.95)
-            // Says no more than Ai::mask and Ai::clean do: digits are hidden,
-            // words are not.
+            // Says no more than Ai::mask and Ai::clean do: numbers in digits
+            // are hidden, words are not, and the few unit spellings with a
+            // digit that Ai::clean lets through (m2, m², CO2 …) go as typed,
+            // wherever they stand ("BMW M3" too); any other digit keeps the
+            // line here.
             text: qsTr("Only when you leave a line calc did not understand, its wording goes to openrouter.ai. "
                        + "Every number written in digits is replaced by N1, N2 … first and stays on this computer; "
-                       + "words go as typed, numbers written as words too. A line with digits calc cannot replace "
-                       + "is not sent at all. Calc calculates the AI's reading itself. "
+                       + "words go as typed, numbers written as words too, and so do unit spellings with a digit "
+                       + "such as m2, m3 or CO2. A line with other digits calc cannot replace is not sent at all. "
+                       + "Calc calculates the AI's reading itself. "
                        + "Providers based in China are never used. Model: %1")
                   .arg(notepad.aiModel)
         }
@@ -92,6 +97,17 @@ Popup {
                 // Enter in an empty field does nothing (it must never
                 // remove the saved key).
                 onAccepted: if (keyField.text.trim().length > 0) saveButton.clicked()
+                // An Alt combination types nothing here: with the window's
+                // Alt+1 … Alt+4 off behind the dialog, a TextField would
+                // take Alt+1 as "1", unseen in the masked field, and save it
+                // with the key. AltGr ("@", "€" on a German keyboard) is not
+                // Alt: it arrives without the Alt modifier, or with the
+                // group switch one, and still types.
+                Keys.onPressed: (event) => {
+                    if ((event.modifiers & Qt.AltModifier) && !(event.modifiers & Qt.GroupSwitchModifier)
+                            && event.key !== Qt.Key_AltGr)
+                        event.accepted = true
+                }
             }
             Button {
                 id: saveButton

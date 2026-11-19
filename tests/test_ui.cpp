@@ -16,6 +16,7 @@
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 
 #include <ctime>
@@ -2009,6 +2010,17 @@ private slots:
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
         m_notepad->setAi(&client);
+        // Also when a check below fails: the dialog closes and the notepad
+        // lets go of this test's client, which ends with the test, so that
+        // later tests start clean instead of failing after this one.
+        QObject *dialog = root()->findChild<QObject *>("aiSettings");
+        QVERIFY(dialog);
+        auto restore = qScopeGuard([&] {
+            QMetaObject::invokeMethod(dialog, "close");
+            m_notepad->setAi(nullptr);
+            m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+            QFile::remove(m_notepad->aiCachePath());
+        });
         freshNotepad();
         type("19 Prozent Mehrwertsteuer auf 240");
         QCOMPARE(server.requests, 0);
@@ -2038,8 +2050,6 @@ private slots:
         QVERIFY(!find("useAiLine")); // calc understands the line by itself now
 
         // The settings: a hidden key field.
-        QObject *dialog = root()->findChild<QObject *>("aiSettings");
-        QVERIFY(dialog);
         QMetaObject::invokeMethod(dialog, "open");
         QTRY_VERIFY(find("aiKeyField"));
         QCOMPARE(find("aiKeyField")->property("echoMode").toInt(), 2); // TextInput.Password
@@ -2048,18 +2058,22 @@ private slots:
         QStringList stored;
         m_notepad->setKeyStore([] { return QString("k"); }, [&](const QString &k) { stored << k; return true; });
         QVERIFY(m_notepad->aiHasKey());
-        QMetaObject::invokeMethod(find("aiKeyField"), "forceActiveFocus");
-        settle();
+        // Typing starts only once the field really has the keyboard (on a
+        // busy machine the dialog may still be on its way).
+        QQuickItem *field = find("aiKeyField");
+        QTRY_VERIFY(m_window->isActive());
+        QTRY_VERIFY(field->hasActiveFocus());
+        QCOMPARE(m_window->activeFocusItem(), field);
         press(Qt::Key_Return);
         QVERIFY2(stored.isEmpty(), qPrintable(stored.join(',')));
         QVERIFY(m_notepad->aiHasKey());
         type(" sk-test ");
+        QTRY_COMPARE(field->property("text").toString(), QString(" sk-test "));
         press(Qt::Key_Return);
         QCOMPARE(stored, QStringList{"sk-test"});
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));
-        m_notepad->setAi(nullptr);
-        QFile::remove(m_notepad->aiCachePath());
+        QTRY_VERIFY(!overlayBusy());
     }
 
     // 0.6.2: what the AI made of a line widens the result column to a
@@ -2580,6 +2594,253 @@ private slots:
         QCOMPARE(display(), QString("5"));
         setMode("standard");
         clickKey("C");
+    }
+
+    // RUI-2: the recall area of an entry starts right of the delete button's
+    // column. A double-click on the delete button deletes (one entry per
+    // click at most) and never recalls the entry that slides up under the
+    // mouse, even while the new row's button is not shown yet.
+    void historyTrashColumnNeverRecalls() {
+        const auto centre = [](QQuickItem *item) {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        const auto sceneRect = [](QQuickItem *item) {
+            return item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+        };
+        resize(1100, 800);
+        m_calc->clearHistory();
+        type("5+3=");
+        type("2*4=");
+        type("6-1=");
+        type("9");
+        clickKey("tabhistory");
+        QQuickItem *entry = find("history_0");
+        QVERIFY(entry);
+        QTest::mouseMove(m_window, centre(entry));
+        settle();
+        QQuickItem *trash = find("key_historydelete_0");
+        QVERIFY(trash);
+        // The recall button lies beside the delete button, not under it.
+        QVERIFY2(!sceneRect(entry).intersects(sceneRect(trash)),
+                 qPrintable(QString("entry from x %1, delete button to x %2")
+                                .arg(sceneRect(entry).left()).arg(sceneRect(trash).right())));
+        QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier, centre(trash));
+        settle();
+        const int left = int(m_calc->history().size());
+        QVERIFY2(left == 1 || left == 2, qPrintable(QString::number(left)));
+        QCOMPARE(display(), QString("9")); // nothing recalled
+        QCOMPARE(find("expression")->property("text").toString(), QString(""));
+        // Control: a click on the entry itself still recalls it.
+        entry = find("history_0");
+        QVERIFY(entry);
+        const QString result = m_calc->history().value(0).toMap().value("result").toString();
+        click(entry);
+        QCOMPARE(display(), result);
+        m_calc->clearHistory();
+        m_calc->press("C");
+        resize(400, 640);
+    }
+
+    // RUI-3: deleting an entry keeps the list where it was; the row goes
+    // away in place, by the button and by the menu. At the end of the list
+    // it stays at the end, with no gap below the last entry.
+    void historyDeleteKeepsTheScrollPosition() {
+        const auto centre = [](QQuickItem *item) {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        m_calc->clearHistory();
+        for (int i = 1; i <= 20; ++i)
+            m_calc->addNotepadEntry(QString("%1 + 0").arg(i), QString::number(i), QString::number(i));
+        QCOMPARE(m_calc->history().size(), 20);
+        clickKey("history");
+        QQuickItem *list = find("historyList");
+        QVERIFY(list);
+        QTRY_VERIFY(list->property("contentHeight").toReal() > 2 * list->height());
+        // The first entry that starts in view and its place in the list's
+        // frame (not the window's: the sheet may still be sliding in on a
+        // busy machine).
+        const auto firstShown = [&]() -> QPair<QString, qreal> {
+            QPair<QString, qreal> best{QString(), 1e9};
+            for (QQuickItem *item : allItems()) {
+                if (!item->isVisible() || !item->objectName().startsWith("history_") || !list->isAncestorOf(item))
+                    continue;
+                const qreal y = item->mapToItem(list, QPointF(0, 0)).y();
+                if (y >= -0.5 && y < best.second)
+                    best = {item->parentItem()->property("modelData").toMap().value("expression").toString(), y};
+            }
+            return best;
+        };
+
+        // In the middle of the list.
+        list->setProperty("contentY", list->property("originY").toReal() + 6.5 * (list->property("contentHeight").toReal() / 20));
+        settle();
+        const qreal middle = list->property("contentY").toReal();
+        QVERIFY(middle > 0);
+        const QPair<QString, qreal> shown = firstShown();
+        QQuickItem *victim = find("history_10");
+        QVERIFY(victim);
+        QTest::mouseMove(m_window, centre(victim));
+        settle();
+        clickKey("historydelete_10");
+        QCOMPARE(m_calc->history().size(), 19);
+        QCOMPARE(m_calc->history().value(10).toMap().value("result").toString(), QString("9"));
+        settle();
+        QVERIFY2(qAbs(list->property("contentY").toReal() - middle) < 0.5,
+                 qPrintable(QString("contentY %1, was %2").arg(list->property("contentY").toReal()).arg(middle)));
+        const QPair<QString, qreal> after = firstShown();
+        QCOMPARE(after.first, shown.first);
+        QVERIFY2(qAbs(after.second - shown.second) < 0.5,
+                 qPrintable(QString("%1 at %2, was at %3").arg(after.first).arg(after.second).arg(shown.second)));
+
+        // The menu keeps it too.
+        victim = find("history_9");
+        QVERIFY(victim);
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(victim));
+        QTRY_VERIFY(find("historyMenuDelete"));
+        click(find("historyMenuDelete"));
+        QTRY_VERIFY(!find("historyMenuDelete"));
+        QCOMPARE(m_calc->history().size(), 18);
+        settle();
+        QVERIFY2(qAbs(list->property("contentY").toReal() - middle) < 0.5,
+                 qPrintable(QString("contentY %1, was %2").arg(list->property("contentY").toReal()).arg(middle)));
+
+        // At the end: the list stays at its (new) end.
+        QMetaObject::invokeMethod(list, "positionViewAtEnd");
+        settle();
+        const qreal end = list->property("contentY").toReal();
+        QVERIFY(end > middle);
+        victim = find("history_17");
+        QVERIFY(victim);
+        QTest::mouseMove(m_window, centre(victim));
+        settle();
+        clickKey("historydelete_17");
+        QCOMPARE(m_calc->history().size(), 17);
+        settle();
+        const qreal y = list->property("contentY").toReal();
+        const qreal bottom = list->property("originY").toReal() + list->property("contentHeight").toReal();
+        QVERIFY2(y > middle, qPrintable(QString("contentY %1").arg(y)));
+        QVERIFY2(qAbs(y + list->height() - bottom) < 0.5,
+                 qPrintable(QString("contentY %1, height %2, content ends at %3").arg(y).arg(list->height()).arg(bottom)));
+        QVERIFY(find("history_16"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        m_calc->clearHistory();
+    }
+
+    // RUI-4: "Delete" in the right-click menu removes the entry that was
+    // right-clicked or nothing. An entry that comes in while the menu is
+    // open (an AI answer in Standard) closes the menu; and the menu checks
+    // the entry before it deletes.
+    void historyMenuDeletesOnlyItsEntry() {
+        const auto centre = [](QQuickItem *item) {
+            return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint();
+        };
+        const auto expressions = [&] {
+            QStringList list;
+            for (const QVariant &e : m_calc->history())
+                list << e.toMap().value("expression").toString();
+            return list;
+        };
+        resize(1100, 800);
+        m_calc->clearHistory();
+        m_calc->addNotepadEntry("1 + 1", "2", "2");
+        m_calc->addNotepadEntry("2 + 2", "4", "4");
+        m_calc->addNotepadEntry("3 + 3", "6", "6");
+        clickKey("tabhistory");
+        QQuickItem *entry = find("history_1");
+        QVERIFY(entry);
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(entry));
+        QTRY_VERIFY(find("historyMenuDelete"));
+        QPointer<QQuickItem> menuDelete = find("historyMenuDelete");
+        // An entry comes in while the menu is open.
+        m_calc->addNotepadEntry("4 + 4", "8", "8");
+        QTRY_VERIFY(!find("historyMenuDelete"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(expressions(), (QStringList{"4 + 4", "3 + 3", "2 + 2", "1 + 1"}));
+        // Even if "Delete" fired now, it would not take what lies at the
+        // remembered place now ("3 + 3").
+        QVERIFY(menuDelete);
+        QMetaObject::invokeMethod(menuDelete, "triggered");
+        settle();
+        QCOMPARE(expressions(), (QStringList{"4 + 4", "3 + 3", "2 + 2", "1 + 1"}));
+        // Control: with nothing changed, it deletes the right-clicked entry.
+        entry = find("history_2");
+        QVERIFY(entry);
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(entry));
+        QTRY_VERIFY(find("historyMenuDelete"));
+        click(find("historyMenuDelete"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(expressions(), (QStringList{"4 + 4", "3 + 3", "1 + 1"}));
+        m_calc->clearHistory();
+        resize(400, 640);
+    }
+
+    // RUI-1: while the AI settings are open, no Alt combination types into
+    // the hidden key field (it would be saved with the key) or switches the
+    // mode behind the dialog. AltGr still types: "@" and "€" on a German
+    // keyboard arrive through it, without the Alt modifier or with the
+    // group switch one.
+    void aiSettingsDropAltKeys() {
+        QStringList stored;
+        m_notepad->setKeyStore([] { return QString(); }, [&](const QString &k) { stored << k; return true; });
+        QObject *dialog = root()->findChild<QObject *>("aiSettings");
+        QVERIFY(dialog);
+        auto closeDialog = qScopeGuard([&] {
+            QMetaObject::invokeMethod(dialog, "close");
+            m_notepad->setKeyStore([] { return QString(); }, [](const QString &) { return true; });
+        });
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY(find("aiKeyField"));
+        QQuickItem *field = find("aiKeyField");
+        QTRY_VERIFY(field->hasActiveFocus());
+        const auto text = [&] { return field->property("text").toString(); };
+        press(Qt::Key_1, Qt::AltModifier);
+        press(Qt::Key_4, Qt::AltModifier);
+        press(Qt::Key_A, Qt::AltModifier);
+        press(Qt::Key_X, Qt::AltModifier | Qt::ShiftModifier);
+        press(Qt::Key_2, Qt::AltModifier | Qt::ControlModifier);
+        QCOMPARE(text(), QString());
+        QCOMPARE(mode(), QString("scientific"));
+        QVERIFY(dialog->property("visible").toBool());
+        // AltGr+Q and AltGr+E.
+        QTest::sendKeyEvent(QTest::Click, m_window, Qt::Key_At, QStringLiteral("@"), Qt::NoModifier);
+        QTest::sendKeyEvent(QTest::Click, m_window, Qt::Key(0x20AC), QString(QChar(0x20AC)), Qt::GroupSwitchModifier);
+        settle();
+        QCOMPARE(text(), QString("@") + QChar(0x20AC));
+        // Control: plain typing still goes in, and Enter saves just that.
+        type("k1");
+        QCOMPARE(text(), QString("@") + QChar(0x20AC) + "k1");
+        press(Qt::Key_Return);
+        QCOMPARE(stored, QStringList{QString("@") + QChar(0x20AC) + "k1"});
+        closeDialog.dismiss();
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!find("aiKeyField"));
+        QTRY_VERIFY(!overlayBusy());
+        m_notepad->setKeyStore([] { return QString(); }, [](const QString &) { return true; });
+        // Closed, Alt+1 switches the mode again.
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+    }
+
+    // CAU-2, RUI-5: the privacy text says what Ai::clean lets through:
+    // numbers in digits are replaced, unit spellings with a digit go as
+    // typed, a line with other digits is not sent.
+    void aiSettingsSaysWhatGoesOut() {
+        QObject *dialog = root()->findChild<QObject *>("aiSettings");
+        QVERIFY(dialog);
+        QMetaObject::invokeMethod(dialog, "open");
+        QTRY_VERIFY(find("aiPrivacy"));
+        const QString text = find("aiPrivacy")->property("text").toString();
+        QMetaObject::invokeMethod(dialog, "close");
+        QTRY_VERIFY(!overlayBusy());
+        QVERIFY2(text.contains("Every number written in digits is replaced by N1, N2"), qPrintable(text));
+        QVERIFY2(text.contains("m2, m3 or CO2") && text.contains("go as typed"), qPrintable(text));
+        QVERIFY2(text.contains("other digits calc cannot replace is not sent"), qPrintable(text));
+        // What the text promises, checked against the AI chain itself.
+        const Ai::Masked units = Ai::mask("Wohnung 85 m2 zu 11 Euro pro m2 und CO2");
+        QVERIFY(Ai::clean(units, {}));
+        QVERIFY(!units.text.contains("85") && units.text.contains("m2") && units.text.contains("CO2"));
+        QVERIFY(!Ai::clean(Ai::mask("Zimmer ½ von 300"), {}));
     }
 
     // UIQ-9, PD-3, PD-4, SCI-10, CD-6, PD-10: the shortcut list says only
