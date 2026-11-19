@@ -432,8 +432,15 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
             if (u.start < after || overlapsTaken(u))
                 continue;
             after = u.end;
-            if (!FreeText::isReserved(expr.mid(u.start, u.end - u.start)))
-                used << u;
+            if (FreeText::isReserved(expr.mid(u.start, u.end - u.start)))
+                continue;
+            // "50 km per day" with the name "per day": the line may mean
+            // calc's words or the name; neither is guessed.
+            if (FreeText::readsAsOwnWords(e.name) && FreeText::endsWithAmount(expr.left(u.start))) {
+                r.afterAmount = e.name;
+                return r;
+            }
+            used << u;
         }
         if (used.isEmpty())
             continue;
@@ -501,7 +508,7 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names) co
     // A line with a name stores its value in the slot of its own place.
     if (!parts.name.isEmpty())
         out << index;
-    out << sep << r.text << sep << r.unusable << sep;
+    out << sep << r.text << sep << r.unusable << sep << r.afterAmount << sep;
     for (const int slot : r.used)
         out << slot << '=' << m_slotVersions.value(slot) << ' ';
     const QMap<QString, QString> choices = choicesFor(line);
@@ -638,9 +645,7 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     if (!parts.name.isEmpty() && FreeText::isReserved(parts.name)) {
         // "in = 3" or "h = 8" would change what later lines mean.
         map["state"] = QStringLiteral("error");
-        map["message"] = parts.name.contains(QLatin1Char(' '))
-                             ? QStringLiteral("“%1” holds words calc reads itself; choose another name").arg(parts.name)
-                             : QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
+        map["message"] = QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
         map["name"] = QString();
         return map;
     }
@@ -665,6 +670,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     if (!resolved.unusable.isEmpty()) {
         map["state"] = QStringLiteral("error");
         map["message"] = QStringLiteral("“%1” has no result").arg(resolved.unusable);
+        return map;
+    }
+    if (!resolved.afterAmount.isEmpty()) {
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("“%1” is a name here: write × before it or rename the line")
+                             .arg(resolved.afterAmount);
         return map;
     }
     const QString &withReferences = resolved.text;

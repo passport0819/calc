@@ -61,11 +61,18 @@ public:
     // it: such a word cannot name a line. Words calc reads only since after
     // 0.6.4 ("N", "Bar", "Mio", "Promille") are not reserved: a notepad
     // written before may name a line with them, and below that line the
-    // name holds. A name of several words is
-    // reserved when all its words are calc's, when they are one of calc's
-    // phrases ("light year"), or when it begins or ends with a word that
-    // joins ("in", "per", "von").
+    // name holds. A name of several words is never reserved, as in 0.6.4.
     static bool isReserved(const QString &name);
+
+    // True for a name of several words that calc could read as its own
+    // words: all of them are calc's, they are one of calc's phrases ("light
+    // year"), or it begins or ends with a word that joins ("pro Kopf",
+    // "Kosten in"). Right after an amount ("1000 € pro Kopf") such a name
+    // is not used: the line is refused.
+    static bool readsAsOwnWords(const QString &name);
+    // Whether text ends in a number, with the units, currency or amount in
+    // words after it ("50", "1000 €", "50 km").
+    static bool endsWithAmount(const QString &text);
 
     // The currency codes calc has rates for ("EUR", "USD", ...); set by
     // Qalc whenever rates are loaded. Codes typed in upper case are read
