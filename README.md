@@ -1,6 +1,6 @@
 # Calc
 
-![Calc in Standard mode with the history pane](docs/screenshot.png)
+![Calc in Standard mode: the notepad with its results on the right, the keypad below and the history pane](docs/screenshot.png)
 
 A calculator for [Omarchy](https://omarchy.org), modelled on the Windows 11
 Calculator: the same modes, keys, keyboard shortcuts and results, drawn in the
@@ -9,15 +9,18 @@ current Omarchy theme and following theme changes live.
 - **Standard**: a notepad of calculations above the keypad. Every line shows
   its result as you type, in German or English: `5 kg in lb`,
   `19 % von 340`, `Wurzel aus 2`, `3 Stunden in Minuten`,
-  `100 Euro in Dollar`, `5 € + 2,50 $`. A line
+  `100 Euro in Dollar`, `5 € + 2,50 $`, `2 kg 500 g`, `3 Mio €`. A line
   `Rent = 850` names its result for the lines below (`Rent × 12`). Calc shows
-  how it read the line, says "not understood" instead of guessing, and asks
+  how it read the line, says "not understood" instead of guessing, says why
+  when a line cannot be calculated ("Cannot add 5 kg and 3 m"), and asks
   when something can mean two things (`1,000`, `Pfund`, `kb`), for this line
-  or always. The keys write into the line with the cursor. Calculation by
-  [libqalculate](https://qalculate.github.io/), linked in.
+  or always. Results keep the units you typed (`6,5 l/100 km` is
+  `0.065 L/km`, `2 kW × 3 h` is `6 kWh`). The keys write into the line with
+  the cursor. Calculation by [libqalculate](https://qalculate.github.io/),
+  linked in, with 40 significant digits; results show 16.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
   inverse and hyperbolic functions, powers, roots, logarithms, `n!`, `mod`,
-  F-E notation, 32 digits.
+  F-E notation, 32 digits shown.
 - **Programmer**: 64-bit integers shown in HEX, DEC, OCT and BIN at once,
   QWORD/DWORD/WORD/BYTE, AND OR XOR NOT NAND NOR, shifts and rotations, a
   bit-toggling keypad.
@@ -27,8 +30,13 @@ current Omarchy theme and following theme changes live.
   metals), volume, length, weight and mass, temperature, energy, area, speed,
   time, power, data, pressure and angle.
 
-Numbers are exact decimals (MPFR in Scientific, libqalculate in Standard), so
-`0.1 + 0.2 = 0.3`.
+Scientific calculates with binary numbers of 256 bits (MPFR, about 77
+significant digits) and shows 32, so a typed 0.1 is held as the nearest
+binary value, not as an exact decimal. Calc cleans up what that rounding
+leaves behind: sums and differences come out as typed (`0.1 + 0.2 = 0.3`),
+and mod, floor, ceil and n! work on the decimal a result stands for
+(`3.3 ÷ 0.3`, floor, is 11). Where rounding may have changed a remainder or
+an angle, Calc shows "Invalid input" instead of a wrong digit.
 
 ## Exchange rates
 
@@ -51,17 +59,29 @@ never reads Qalculate!'s own rate files.
 When the notepad does not understand a line, such as „19 Prozent
 Mehrwertsteuer auf 240 Euro“, Calc can ask a small AI model at
 `openrouter.ai` to rewrite it into a calculation. The model never
-calculates: Calc does, and shows „AI read as: 240 EUR × 19%“ above the result.
-A click on „AI ✓“ puts that calculation in place of the sentence.
+calculates: Calc does, and shows the line the AI wrote beside the result
+(„AI 240 EUR * 19% =“) and how Calc read it under the notepad („AI read as:
+240 euro × (19 × percent)“). A click on „AI ✓“ puts that calculation in place
+of the sentence.
 
 - Only lines Calc does not understand are sent, and only once you leave them.
-- Every number is replaced by N1, N2 … before sending, so only the wording
-  leaves your computer. Names of earlier lines go along, their values do not.
-  A line with digits Calc cannot replace (inside a word such as „A4711“ or
-  „Q3“, in a name such as „Konto2“, or in another script) is not sent at all.
-- Requests go only to providers that are not based in China and have known
-  server locations (`tools/ai-bench/providers.json`), without cookies.
-- Answers are remembered by wording in `~/.local/state/calc/ai-cache.json`.
+- Every number written in digits is replaced by N1, N2 … before sending and
+  stays on your computer. The words go as typed, and so do numbers written as
+  words („zwei mal dreißig“) and unit spellings with a digit such as m2, m3
+  or CO2. Names of earlier lines go along, their values do not. A line with
+  other digits Calc cannot replace (inside a word such as „A4711“ or „Q3“, in
+  a name such as „Konto2“, in another script) or with number signs such as
+  ½, ① or Ⅻ is not sent at all.
+- Requests go only to providers with no seat, parent company or servers in
+  China and with known server locations (`tools/ai-bench/providers.json`),
+  without cookies.
+- Readings are remembered by wording in `~/.local/state/calc/ai-cache.json`
+  (the newest 2,000, without your numbers). When the AI finds no calculation
+  in a line, that holds only until Calc is closed.
+- Calc checks every answer before it calculates it (all numbers used, none
+  of the AI's own except a few constants, names and minus signs kept, no
+  percent taken twice, no amount of money quietly divided by a year) and
+  shows "not understood" rather than a wrong number.
 - You need your own OpenRouter key: navigation pane → Settings → AI for
   sentences. It is stored in the desktop keyring, never in a file. The same
   dialog switches the feature off.
@@ -69,28 +89,37 @@ A click on „AI ✓“ puts that calculation in place of the sentence.
 Calc keeps the notepad, the history, the memory (Standard/Scientific and
 Programmer), the last mode and the converter category when it is closed, in
 `~/.local/state/calc/session.json` (`$XDG_STATE_HOME/calc/`), readable by your
-user only. Clearing the history or the memory removes it from that file too;
-deleting the file starts Calc empty. Answers given with "always" live in
-`~/.config/calc/settings.json`. Calc runs once: starting it again brings the
-open window to the front.
+user only. Clearing the history or the memory removes it from that file too
+(a single history entry goes with its trash button or a right-click →
+Delete); deleting the file starts Calc empty. Answers given with "always" and
+the AI switch live in `~/.config/calc/settings.json`; if that file cannot be
+read, the AI stays off and Calc prints a warning. Calc runs once: starting
+it again brings the open window to the front. It saves everything before it
+quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
+`calc --version` prints the version (0.7.0); the help (`F1`) ends with it
+too.
 
 ## Keyboard
 
 In Standard the keyboard types into the notepad (Ctrl+C/Ctrl+V copy and paste
-text, Ctrl+Z undoes, F1 opens help). The table is for the other modes.
+text, Ctrl+Z undoes, Ctrl+H shows the history, F1 opens help). The table is
+for the other modes; Date calculation is used with the mouse (Ctrl+C copies
+its result). While the AI settings are open they have the keyboard.
 
 | Keys | Action |
 |---|---|
 | `Alt+1` … `Alt+4` | Standard, Scientific, Programmer, Date calculation |
-| `0`–`9`, `.` or `,` | Digits and decimal point (numpad too) |
-| `+` `-` `*` `/`, `Enter` or `=` | Operators and equals |
-| `Esc` / `Delete` / `Backspace` | Clear (closes an open menu first) / clear entry / delete last digit |
-| `F9` | Change sign |
-| `%` `R` `@` `Q` | Percent (Mod in Scientific), 1/x, square root, square |
-| `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC |
-| `Ctrl+H`, `Ctrl+Shift+D` | History, clear history |
-| `Ctrl+C`, `Ctrl+V` | Copy and paste the number |
-| `F1` or `?` | All shortcuts |
+| `0`–`9`, `.` or `,` | Digits and decimal point (numpad too; in Programmer `.` is NAND) |
+| `+` `-` `*` `/`, `Enter` or `=` | Operators and equals (Scientific, Programmer) |
+| `Esc` / `Delete` / `Backspace` | Clear (closes an open menu first) / clear entry / delete last digit; in the Converter `Esc` and `Delete` clear the entry |
+| `F9` | Change sign (Converter: Temperature only) |
+| `%` | Mod (Scientific, Programmer) |
+| `R` `@` `Q` | 1/x, square root, square (Scientific) |
+| `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Scientific, Programmer) |
+| `Ctrl+H` | History (Standard, Scientific) |
+| `Ctrl+Shift+D` | Clear the history (Scientific) |
+| `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Scientific, Programmer, Converter) |
+| `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |
 
@@ -108,6 +137,9 @@ bin/install   # builds the Arch package and installs it (asks for sudo)
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Behaviour follows the open-source
-[Windows Calculator](https://github.com/microsoft/calculator) (MIT); calc
-uses none of its names, icons or branding.
+Calc's own code is MIT, see [LICENSE](LICENSE). The built program links
+[libqalculate](https://qalculate.github.io/) (GPL-2.0-or-later), so the
+program and its package are distributed under the GPL-2.0-or-later: whoever
+passes them on must offer the source code with them. Behaviour follows the
+open-source [Windows Calculator](https://github.com/microsoft/calculator)
+(MIT); calc uses none of its names, icons or branding.
