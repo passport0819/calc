@@ -2,6 +2,7 @@
 
 #include <QElapsedTimer>
 #include <QFile>
+#include <QSaveFile>
 #include <QSet>
 #include <QTemporaryDir>
 
@@ -42,11 +43,17 @@ class CorpusTests : public QObject {
         QString line, state, result;
     };
 
-    static QList<Row> readCorpus() {
+    // *ok is false when the file cannot be read.
+    static QList<Row> readCorpus(bool *ok = nullptr) {
         QList<Row> rows;
         QFile file(corpusPath());
-        if (!file.open(QIODevice::ReadOnly))
+        if (ok)
+            *ok = true;
+        if (!file.open(QIODevice::ReadOnly)) {
+            if (ok)
+                *ok = false;
             return rows;
+        }
         for (const QByteArray &raw : file.readAll().split('\n')) {
             if (raw.isEmpty())
                 continue;
@@ -91,9 +98,17 @@ private slots:
         const QString source = qEnvironmentVariable("CALC_CORPUS_WRITE");
         if (source.isEmpty())
             QSKIP("CALC_CORPUS_WRITE is not set");
+        // A file that is there but cannot be read must not be written
+        // over with what is left.
+        bool readable = false;
+        const QList<Row> kept = readCorpus(&readable);
+        QVERIFY2(readable || !QFileInfo::exists(corpusPath()), "tests/corpus/everyday.tsv cannot be read");
         QStringList lines;
-        for (const Row &row : readCorpus())
+        for (const Row &row : kept)
             lines << row.line;
+        // The lines already in the file stay, whatever this machine's
+        // speed today; only new lines are sifted.
+        const qsizetype existing = lines.size();
         if (source != QLatin1String("1")) {
             QFile file(source);
             QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(source));
@@ -111,10 +126,15 @@ private slots:
         QList<Row> rows;
         QSet<QString> seen;
         int foreignLines = 0, slow = 0;
-        for (const QString &line : std::as_const(lines)) {
+        for (qsizetype at = 0; at < lines.size(); ++at) {
+            const QString &line = lines.at(at);
             if (line.trimmed().isEmpty() || line.contains(QLatin1Char('\t')) || seen.contains(line))
                 continue;
             seen.insert(line);
+            if (at < existing) {
+                rows << calculate(line);
+                continue;
+            }
             if (line.contains(foreign)) {
                 ++foreignLines;
                 continue;
@@ -131,10 +151,16 @@ private slots:
             }
             rows << calculate(line);
         }
-        QFile file(corpusPath());
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        for (const Row &row : std::as_const(rows))
-            file.write((row.line + QLatin1Char('\t') + row.state + QLatin1Char('\t') + row.result + QLatin1Char('\n')).toUtf8());
+        // The old file is replaced only when every row is written.
+        QSaveFile file(corpusPath());
+        file.setDirectWriteFallback(false);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        for (const Row &row : std::as_const(rows)) {
+            const QByteArray out =
+                (row.line + QLatin1Char('\t') + row.state + QLatin1Char('\t') + row.result + QLatin1Char('\n')).toUtf8();
+            QCOMPARE(file.write(out), qint64(out.size()));
+        }
+        QVERIFY2(file.commit(), "tests/corpus/everyday.tsv could not be written");
         qInfo("%lld rows written; left out: %d with another currency, %d slow, too complex or without a rate",
               qint64(rows.size()), foreignLines, slow);
     }

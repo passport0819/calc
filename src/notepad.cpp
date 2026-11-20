@@ -14,6 +14,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <unistd.h>
 
 #include "calcengine.h"
 #include "freetext.h"
@@ -962,8 +963,12 @@ void Notepad::loadSettings() {
 QJsonObject Notepad::readSettings(bool *ok) const {
     *ok = true;
     QFile file(m_settingsPath);
-    if (!file.exists())
+    if (!file.exists()) {
+        // A link whose target is not there (a volume not mounted) is a
+        // file that cannot be read, not a missing one: it might say "off".
+        *ok = !QFileInfo(m_settingsPath).isSymLink();
         return {};
+    }
     QJsonParseError error;
     const QJsonDocument document =
         file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error) : QJsonDocument();
@@ -975,12 +980,18 @@ QJsonObject Notepad::readSettings(bool *ok) const {
 }
 
 // Keeps an unreadable settings file for a look later, under a name that
-// does not replace an earlier one, like session.json.broken.
+// does not replace an earlier one, like session.json.broken. The file
+// itself stays where it is until the new one replaces it in one step
+// (QSaveFile): if that write fails, the unreadable file is still there at
+// the next start and keeps the AI off, instead of a missing file that
+// would mean the default. So it gets a second name (a hard link, which
+// needs no permission to read it), or a copy where links are not possible.
 bool Notepad::moveSettingsAside() {
     QString target = m_settingsPath + QStringLiteral(".broken");
-    if (QFileInfo::exists(target))
+    if (QFileInfo::exists(target) || QFileInfo(target).isSymLink())
         target += QDateTime::currentDateTime().toString(QStringLiteral("-yyyyMMdd-HHmmss-zzz"));
-    if (!QFile::rename(m_settingsPath, target)) {
+    if (::link(QFile::encodeName(m_settingsPath).constData(), QFile::encodeName(target).constData()) != 0
+        && !QFile::copy(m_settingsPath, target)) {
         qWarning("calc: %s is unreadable and cannot be moved aside, settings are not saved",
                  qPrintable(m_settingsPath));
         return false;

@@ -994,6 +994,10 @@ private slots:
             {"1/2^2 kg 500 g", "1/2^2 kg 500 g"},
             {"3/2^2 h 15 min", "3/2^2 h 15 min"},
             {"1/2/2 kg 500 g", "1/2/2 kg 500 g"},
+            // A raised digit at the very start has nothing before it to look
+            // at (the check for two raised digits read before the line).
+            {"³ 5", "³ 5"},
+            {"² + 1", ""},
             // R3A-2: no conversion to permille, and never the inch.
             {"0,5 in ‰", "in ‰"},
             {"0,5 in Promille", "in Promille"},

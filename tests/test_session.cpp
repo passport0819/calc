@@ -585,6 +585,18 @@ private slots:
         writeFile(list, "[1, 2]");
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*list.json"));
         QVERIFY(!Notepad(list).aiEnabled());
+
+        // A link to a file that is not there (a volume not mounted) is
+        // unreadable, not missing: the AI stays off, and nothing is written
+        // through or over the link.
+        const QString link = m_dir.filePath(QStringLiteral("settings%1/linked.json").arg(m_run));
+        QVERIFY(QFile::link(m_dir.filePath(QStringLiteral("settings%1/not-mounted/settings.json").arg(m_run)), link));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*linked.json, the AI fallback is off"));
+        {
+            Notepad linked(link);
+            QVERIFY(!linked.aiEnabled());
+        }
+        QVERIFY(QFileInfo(link).isSymLink());
     }
 
     // Controls: a readable file keeps its switch, its model and keys calc
@@ -773,7 +785,10 @@ private slots:
             const QString lock = dir.filePath("state/calc/session.json.lock");
             QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(lock), 10000);
             QTest::qWait(500); // the window is up
-            QCOMPARE(::kill(pid_t(calc.processId()), signal), 0);
+            // 0 would be the test's own process group (the child is gone).
+            const pid_t pid = pid_t(calc.processId());
+            QVERIFY2(pid > 0, "calc ended before the signal");
+            QCOMPARE(::kill(pid, signal), 0);
             QVERIFY(calc.waitForFinished(5000));
             const QByteArray out = calc.readAll();
             QVERIFY2(calc.exitStatus() == QProcess::NormalExit, qPrintable(QString::number(signal)));
@@ -806,6 +821,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(lock), 10000);
         QTest::qWait(500); // the window is up
         const pid_t pid = pid_t(calc.processId());
+        QVERIFY2(pid > 0, "calc ended before the signal");
         QCOMPARE(::kill(pid, SIGHUP), 0);
         QCOMPARE(::kill(pid, SIGINT), 0);
         QVERIFY2(!calc.waitForFinished(2000), calc.readAll().constData());

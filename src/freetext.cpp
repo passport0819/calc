@@ -1418,7 +1418,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             auto superscript = [](const Token &s) {
                 return s.kind == Kind::Postfix && (s.text == QStringLiteral("²") || s.text == QStringLiteral("³"));
             };
-            if (previous == i - 1 && superscript(t) && superscript(tokens.at(previous)))
+            if (previous >= 0 && previous == i - 1 && superscript(t) && superscript(tokens.at(previous)))
                 bad = tokens.at(previous).text + t.text;
             // Two operators where one is meant: "5 / / 2" would be
             // libqalculate's integer division, "5 * * 2" a power. Only a

@@ -152,10 +152,13 @@ as main-row keys. Both Return and Enter mean `=`.
   `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.7.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
-  file cannot be read (not valid JSON, or not a JSON object), the AI fallback
+  file cannot be read (not valid JSON, not a JSON object, or a link whose
+  target is not there), the AI fallback
   is off for that run and calc says so once on stderr ("cannot read …, the AI
   fallback is off this time"); the file is left as it is until calc next
-  saves settings, which first moves it to `settings.json.broken`. The AI
+  saves settings, which first keeps it as `settings.json.broken` (a second
+  name for the file) and then replaces it in one step, so a save that fails
+  leaves the unreadable file, and the AI off, for the next start. The AI
   switch counts only as `true` or `false`: if `ai` is not an object, or
   `ai.enabled` is present but not a boolean (`"false"` in quotes, 0, null),
   the AI is off for that run with the warning "cannot read the AI switch in

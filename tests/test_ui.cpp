@@ -2464,6 +2464,9 @@ private slots:
     void aiCheckAndForgetSideBySide() {
         FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
         AiClient client(server.url());
+        // On every way out, also a failed check: the notepad of the whole
+        // run must not keep a client that is gone.
+        auto detach = qScopeGuard([&] { m_notepad->setAi(nullptr); });
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
         m_notepad->setAi(&client);
         QFile::remove(m_notepad->aiCachePath());
@@ -2835,11 +2838,13 @@ private slots:
         QCOMPARE(text(), typed + "k1");
         press(Qt::Key_Return);
         QCOMPARE(stored, QStringList{typed + "k1"});
+        // The store that writes into `stored` goes before the waits below
+        // can leave the test.
+        m_notepad->setKeyStore([] { return QString(); }, [](const QString &) { return true; });
         closeDialog.dismiss();
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));
         QTRY_VERIFY(!overlayBusy());
-        m_notepad->setKeyStore([] { return QString(); }, [](const QString &) { return true; });
         // Closed, Alt+1 switches the mode again.
         press(Qt::Key_1, Qt::AltModifier);
         QCOMPARE(mode(), QString("standard"));
