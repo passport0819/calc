@@ -571,11 +571,16 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
         // As calc calculates it, the answer uses exactly the names sent, each
         // as that name: the same references the line's own names stand for.
         if (!aiLine.isEmpty()) {
-            QList<int> answerSlots = resolve(aiLine, env).used;
+            const Resolved answer = resolve(aiLine, env);
+            QList<int> answerSlots = answer.used;
             QList<int> wanted = sentSlots;
             std::sort(answerSlots.begin(), answerSlots.end());
             std::sort(wanted.begin(), wanted.end());
-            if (answerSlots != wanted)
+            // A name that is a percentage must not be divided by 100 or
+            // marked as a percent once more ("Preis * Rabatt / 100").
+            const bool percentage = std::any_of(answer.names.cbegin(), answer.names.cend(),
+                                                [&](int at) { return !env.env.at(at).percent.isEmpty(); });
+            if (answerSlots != wanted || (percentage && Ai::percentageNameDividedAgain(answer.text)))
                 aiLine.clear();
         }
         if (!aiLine.isEmpty()) {
@@ -714,7 +719,14 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
             return map;
         }
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("not understood: “%1”").arg(t.unknownWord);
+        // The words as typed: a name stands where its reference was put
+        // (with a space on each side) for the calculation.
+        QString word = t.unknownWord;
+        for (auto it = resolved.placeholders.cbegin(); it != resolved.placeholders.cend(); ++it) {
+            word.replace(QLatin1Char(' ') + it.key() + QLatin1Char(' '), it.value());
+            word.replace(it.key(), it.value());
+        }
+        map["message"] = QStringLiteral("not understood: “%1”").arg(word);
         return map;
     }
     if (t.english.trimmed().isEmpty()) {
@@ -742,10 +754,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     // "Rabatt = 15 %": a name for a percentage, used as one below. Only a
     // line that is exactly a number and a percent sign or word, not a
     // share calculated ("15 % von 200"); any space between them (a no-break
-    // space in German typography), and the "−(15 %)" the ± key writes.
+    // space in German typography, a zero-width one from a web page), the
+    // minus signs and the ",5" FreeText reads, and the "−(15 %)" the ± key
+    // writes. A permille is the percentage it comes to ("15 ‰" = 1.5 %).
     static const QRegularExpression percentage(
-        QStringLiteral("^(?:[+\\-−]?\\s*[0-9][0-9.,]*\\s*(?:%|prozent|percent|pct)"
-                       "|[\\-−]\\s*\\(\\s*[0-9][0-9.,]*\\s*(?:%|prozent|percent|pct)\\s*\\))$"),
+        QStringLiteral("^(?:[+\\-−–]?[\\s\\p{Cf}]*(?:[0-9][0-9.,]*|[.,][0-9]+)[\\s\\p{Cf}]*(?:%|‰|prozent|percent|pct|promille|permille)"
+                       "|[\\-−–]\\s*\\(\\s*(?:[0-9][0-9.,]*|[.,][0-9]+)[\\s\\p{Cf}]*(?:%|‰|prozent|percent|pct|promille|permille)\\s*\\))$"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     if (!parts.name.isEmpty() && !t.partial && !r.hasUnit && percentage.match(expr.trimmed()).hasMatch()) {
         const QString percent = percentText(r.number);

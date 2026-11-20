@@ -1062,6 +1062,18 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             const int target = nextSolid(tokens, i + 1);
             const bool percent = target >= 0 && tokens.at(target).kind == Kind::Postfix
                                  && tokens.at(target).english == QLatin1String("%");
+            // "0,5 in ‰": no conversion calc has, and never the inch.
+            if (pass == 0 && target >= 0 && tokens.at(target).kind == Kind::Postfix
+                && tokens.at(target).english == QStringLiteral("‰")) {
+                QString typed;
+                for (int j = i; j <= target; ++j)
+                    if (!tokens.at(j).invisible)
+                        typed += tokens.at(j).text;
+                if (out.unknownWord.isEmpty())
+                    out.unknownWord = typed.trimmed();
+                tokens[i].kind = Kind::Unknown;
+                break;
+            }
             if (pass == 0 && !percent)
                 continue;
             if (percent) {
@@ -1309,6 +1321,14 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             }
             start = base;
             before = previousSolid(tokens, start - 1);
+            // "1/2^2 kg 500 g", "1/2/2 kg 500 g": a fraction or power in
+            // front of the fraction or power. The amounts would become its
+            // denominator or exponent.
+            if (isOperator(before, "^") || (isOperator(before, "/") && before == start - 1)) {
+                refuse(typed(termStart(before - 1) >= 0 ? termStart(before - 1) : before, end));
+                a = end;
+                continue;
+            }
         }
         // Where it stands: at the start, after an operator or an opening
         // parenthesis; a root takes the first number ("Wurzel aus 2 m 50
@@ -1425,8 +1445,14 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             || (previousSolid(tokens, s - 1) >= 0 && tokens.at(previousSolid(tokens, s - 1)).kind == Kind::Function))
             continue;
         int b = previousSolid(tokens, s - 1);
-        if (isOperator(b, "-") || isOperator(b, "+"))
+        // "2^+3²": libqalculate reads no "2^+(3²)", so a plus sign goes
+        // inside the parentheses; "2^-3²" stays 2^-(3²).
+        int openAt = s;
+        if (isOperator(b, "-") || isOperator(b, "+")) {
+            if (isOperator(b, "+"))
+                openAt = b;
             b = previousSolid(tokens, b - 1);
+        }
         if (!isOperator(b, "^"))
             continue;
         Token open, close;
@@ -1435,7 +1461,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         close.kind = Kind::Close;
         close.english = QStringLiteral(")");
         tokens.insert(i + 1, close);
-        tokens.insert(s, open);
+        tokens.insert(openAt, open);
         i += 2;
     }
     // The word to name: a currency without a rate first, then an unknown

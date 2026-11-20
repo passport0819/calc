@@ -100,6 +100,9 @@ public:
     // Mod act on, by one rule taken in this order:
     //  1. A whole number below 2^256 in magnitude is held exactly by the 256
     //     bits and is exactly that number (10^61 + 7, 2^200, 50!).
+    //     So is a value whose stored bits are, written out, a decimal of at
+    //     most 77 digits (10^60 + 0.5): nothing in it is noise. A noisy
+    //     value fills its 256 bits and has more digits than that.
     //  2. A value of 2^256 or more has lost its last digits, so its place
     //     between two whole numbers is unknown (3^200, 10^99 + 90, a typed
     //     10^99 too): floor and ceil leave it as it is, and its remainder

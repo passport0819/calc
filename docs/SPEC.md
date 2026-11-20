@@ -130,8 +130,8 @@ as main-row keys. Both Return and Enter mean `=`.
   Since 0.4.0 the file also holds `notepad`: `{text, choices}` (the Standard
   notepad's text and its "this time" answers by line text). A file without it
   (0.3.0) opens an empty notepad; the version number stays 1. A restored
-  value does not remember whether it was rounded on the way (see
-  "Scientific mode"): it counts as not rounded.
+  value is the stored value exactly, and Scientific's rules depend on that
+  value alone (see "Scientific mode"), so nothing changes with a restart.
 - One calc only (0.4.0): a second start finds `session.json.lock` held, writes
   `raise-request` into the state folder and exits with code 0. The first calc
   watches the folder, removes the file and comes to the front: `show()`,
@@ -174,7 +174,9 @@ as main-row keys. Both Return and Enter mean `=`.
   narrow no-break space, thin space or apostrophe (' or ’) between digits is
   grouping only in the whole-number part, only as 1 to 3 digits followed by
   groups of exactly three, and with one separator throughout ("1 234 567",
-  "1 234,5", "1'234.50"). A currency sign at either end is ignored ("1 234,5
+  "1 234,5", "1'234.50"). A first group that starts with 0 is not
+  grouping ("0 123", "00 000", "0.123.456", "0,123,456" are refused; "0",
+  "0,5", "0.000" and "0,123" = 0.123 are read as before). A currency sign at either end is ignored ("1 234,5
   €", "$1,234.50"). Anything else is not one number and is refused ("1,23,4",
   "1.2.3", "12 kg", "10 20", "1.5 2", "5'10", two lines, two spreadsheet
   cells). Programmer keeps Windows's integer paste rules; the converter's
@@ -232,7 +234,13 @@ of magnitude below the noise of the first calculation: then it is lost with
 the noise and shown as 0 (sin(180) + 1e−95 = 0, while sin(180) + 1e−80 =
 1e−80).
 
-Units:
+Units. For a line without a conversion the notepad shows what 0.6.4 showed:
+libqalculate's result, then the first typed unit of the result's kind with
+the largest typed prefix that keeps the number at 1 or more, otherwise
+libqalculate's own unit. The rules added in 0.7.0 replace that only where
+the list below says so; where 0.6.4 showed one unit, it stays (1 J / 1 s =
+"1 W", 12 V / 0,5 A = "24 Ω", 1000 J / 10 m = "100 N", 24 Wh / 12 V =
+"7,200 C").
 - Since 0.6.2 a result whose units libqalculate cancelled into others (7.4 L /
   100 km × 250 km), or a sum left in two units of one kind (500 mL + 1 L),
   comes back in the first unit typed of the result's kind: "18.5 L",
@@ -243,12 +251,25 @@ Units:
   "300,000 m"). This holds for a sum or difference of one unit typed with
   several prefixes too: 1 kg − 300 g = "700 g", 1 km − 300 m = "700 m",
   500 mL + 1 L = "1.5 L", 2 mg + 3 g = "3.002 g".
-- An amount of a unit typed with one prefix, or without one, keeps it
-  (since 0.7.0, grams included): 0.5 m stays "0.5 m", 0.25 L "0.25 L",
-  5000 m "5,000 m", 250 g "250 g", 5000 g "5,000 g", 0,5 g "0.5 g",
-  5000 bit "5,000 bit".
-- Units of one kind that appear with two prefixes cancel or add: 10 kg /
-  500 g = 20, 4 GB / 2 MB = 2,000, 2.99 €/kg × 500 g = "1.50 €".
+- A unit typed as the unit of an amount, with one prefix or without one,
+  keeps it (since 0.7.0, grams included): 0.5 m stays "0.5 m", 0.25 L
+  "0.25 L", 5000 m "5,000 m", 250 g "250 g", 5000 g "5,000 g", 0,5 g
+  "0.5 g", 5000 bit "5,000 bit". A unit typed only in a denominator or a
+  power keeps libqalculate's prefix, as in 0.6.4: 5 L/m² = "5 mm", 1 m³ /
+  2 m² = "500 mm", 1 m/s × 1 h = "3.6 km".
+- Among several units no prefix is chosen after units of one kind were
+  cancelled (70 kg × 9,81 m/s² × 3 km = "2,060,100 kg·m²/s²"), and base
+  units are never gathered into the gray or the sievert (10 m/s × 36 km/h =
+  "100 m²/s²").
+- Units of one kind that appear with two prefixes cancel or add when an
+  amount is divided by an amount: 10 kg / 500 g = 20, 40 g / 80 kg =
+  0.0005, 4 GB / 2 MB = 2,000, 2.99 €/kg × 500 g = "1.50 €". A rate typed
+  as units alone stays as typed: 15 mg/kg = "15 mg/kg".
+- A result is never turned by itself into a unit of the inverse kind:
+  1 / (50 Hz) = "0.02 s", 1 / (2 W) = "0.5 W^−1". A conversion typed to
+  such a unit is carried out (5 min/km in km/h = "12 km/h").
+- Prices per unit in units of one kind add up in the first term's units:
+  0,32 €/kWh − 5 ct/kWh = "0.27 €/kWh".
 - A quotient of units typed in the line is kept where libqalculate would
   change it (since 0.7.0): 0,32 €/kWh = "0.32 €/kWh", 32 ct/kWh =
   "32 ct/kWh", 6,5 l/100 km = "0.065 L/km", 100 km / 8 L = "12.5 km/L",
@@ -259,15 +280,21 @@ Units:
   (calc adds a "Wh" unit to libqalculate to show them): 3500 kWh =
   "3,500 kWh", 2 kW × 3 h = "6 kWh", 2 kWh × 0,30 = "0.6 kWh". A conversion
   to "kWh" still shows "kW·h" (3600 J in kWh = "0.001 kW·h").
-- Temperatures: one temperature of a scale plus or minus kelvins stays in
-  its scale (20 °C + 5 K = "25 °C"; with Innen = 21 °C, Innen + 2 K =
-  "23 °C"). A difference of two temperatures plus kelvins is kelvins
-  (30 °C − 20 °C + 5 K = "15 K"), and other mixed forms are kelvins as in
-  0.6.4 ((20 °C + 5 K) × 2 = "596.3 K"). A sum of two scales is refused
-  ("Cannot add °F and °C").
-- A conversion is ok only when the result is an amount of the target unit
-  and nothing else; a power of the target stays ((5 kg)² in lb =
-  "121.5090226191843 lb²").
+- Temperatures: only a line that is literally one temperature of a scale
+  plus or minus kelvin amounts stays in its scale (20 °C + 5 K = "25 °C",
+  20 °C + 5 K + 5 K = "30 °C"). Its name holds the kelvins 0.6.4 held
+  ("Ts = 20 °C + 5 K" shows 25 °C, "Ts" below is "298.15 K"). Every other
+  line is shown as in 0.6.4, lines with names, products or conversions
+  included: with Innen = 21 °C, Innen + 2 K = "296.15 K"; 20 °C + 2 × 5 K =
+  "303.15 K"; 30 °C − 20 °C + 5 K = "15 K"; (20 °C + 5 K) × 2 = "596.3 K".
+  Known limit, as in 0.6.4: a difference of temperatures converted to a
+  scale is treated as a temperature (30 °C − 20 °C + 5 K in °C =
+  "−258.15 °C"). A sum of two scales is refused ("Cannot add °F and °C").
+- A conversion is ok only when the result is an amount of exactly the
+  target with its powers, or of a whole power of it ((5 kg)² in lb =
+  "121.5090226191843 lb²"). "1 m in ft²" and "1 L in m²" are "Cannot
+  convert to …". Rates convert to rates of the same kind (5 g/kg in mg/kg =
+  "5,000 mg/kg").
 - Unit names in results: year, kcal, cal, kbit, Mbit, mbar, ct (euro cent),
   nmi and Pfund instead of libqalculate's a_j, kcal_th, kilobit, millibar,
   eurocent and pfund_de. "read as" writes every unit by its long name and
@@ -287,10 +314,16 @@ Errors (exact texts):
   → "Cannot convert to ct", "1 ft lb in J" → "Cannot convert to J",
   "1 J in N" → "Cannot convert to N", "1 m in ft in" → "Cannot convert to
   ft·in", "5 kg in %" → "Cannot convert to %".
-- "Below absolute zero": a conversion to or from a temperature scale whose
-  result lies below 0 K ("−300 °C in K"); "−5 K in K" is not affected.
+- "Below absolute zero": a single temperature amount (typed, or a name
+  holding one) converted to or from a scale, when it lies below 0 K
+  ("−300 °C in K"), and a line that is literally one scale plus or minus
+  kelvin amounts with a result below 0 K ("20 °C − 300 K"). "−5 K in K" is
+  not affected, and a line with + or − and a conversion is as in 0.6.4
+  ("(20 °C + 5 K) − 30 °C in K" = "−5 K").
 - "Cannot add 5 € and 1", "Cannot add 5 kg and 3 m": the first sum typed
-  whose terms do not add up ("(5 € + 1) × 2" → "Cannot add 5 € and 1").
+  whose terms do not add up ("(5 € + 1) × 2" → "Cannot add 5 € and 1"). A
+  term that is zero is never named ("5 kg + 0 + 3 m" → "Cannot add 5 kg and
+  3 m").
   Where none is found (a sum of more than 12 terms) only the kinds are
   named ("Cannot add an amount in € and a plain number").
 - "Cannot add °F and °C": a sum of two temperature scales.
@@ -338,8 +371,9 @@ fit.
   a value without a unit show it in percent, never the inch ("1/8 in
   Prozent" = "12.5 %"); a value with a unit gives "Cannot convert to %". It
   converts only at the end of a line, or inside parentheses around the whole
-  line ("(1/4 in %)" = "25 %"); with anything after it ("0,5 in % * 2") the
-  line is not understood. A name for such a line holds the plain value
+  line ("(1/4 in %)" = "25 %"); with anything after it ("0,5 in % * 2",
+  "0,5 in % in m") the line is not understood. "in ‰" and "in Promille"
+  are not understood. A name for such a line holds the plain value
   ("Anteil = 1/4 in %" shows 25 %, "Anteil" below is 0.25).
 - Operators: plus/und, minus/weniger, mal/x (only between values), durch,
   geteilt durch, hoch, pro (division), "im Quadrat"/"zum Quadrat", "²", "³",
@@ -357,21 +391,30 @@ fit.
 - Powers and roots (since 0.7.0): a power word or sign after another power
   applies to the whole value before it ("2 cubed squared" = 64, "2³^2" = 64);
   chains typed with ^ only keep the usual right-to-left reading ("2^3^2" =
-  512). A power after a percent applies to the whole percentage ("10 %²" =
+  512). A raised ² or ³ right after the exponent of a typed ^ is that
+  exponent's power ("2^3²" = 2^9 = 512, "2^+3²" too). Two raised digits written together
+  ("10²³", "2³²") are not understood. A power after a percent applies to the whole percentage ("10 %²" =
   "10 % im Quadrat" = 0.01). A function name without parentheses takes the
   number together with the power, factorial or parenthesised exponent after
   it ("log 10^3" = 3, "log 10^(1+2)" = 3, "sqrt 3!" = √6). A root without
   parentheses (√, Wurzel aus/von, Quadratwurzel, Kubikwurzel, sqrt, cbrt)
   takes the number with its percent ("Wurzel aus 25 %" = 0.5), and the unit
-  after its number only when the root of that unit is a plain unit:
-  "Wurzel aus 16 m²" = "4 m", "Wurzel aus 16 m²/s²" = "4 m/s",
-  "Kubikwurzel aus 8 Liter" = "0.2 m", "Wurzel aus 1 ha" = "100 m".
-  Otherwise the unit follows the root of the number: "√16 km/h" =
-  "4 km/h", "√9 m" = "3 m".
+  after its number only when that is one unit with an optional power ("m²",
+  "m^2", "m hoch 2", "m im Quadrat", "qm", "ha", "Liter"), the root of it
+  is a plain unit, and the unit ends there (end of line, closing
+  parenthesis, a conversion, + or −): "Wurzel aus 16 m²" = "4 m", "Wurzel
+  aus 16 m im Quadrat" = "4 m", "Kubikwurzel aus 8 Liter" = "0.2 m",
+  "Wurzel aus 1 ha" = "100 m". Otherwise the root takes the number and the
+  unit follows, as in 0.6.4: "√16 km/h" = "4 km/h", "√9 m" = "3 m",
+  "Wurzel aus 16 m²/s²" = "4 m²/s²", "√16 m² pro Monat" = "4 m²/month",
+  "√4 m² kg" = "2 kg·m²".
 - Compound amounts (since 0.7.0): neighbouring amounts with nothing between
   them are one amount and are added, but only when they are of one kind
   (Qalc decides, `sameKind`) and each unit is strictly smaller than the one
-  before. One unit typed with two prefixes comes out in the first, larger
+  before, and only where a value begins: at the start, after + − × ÷ or
+  their words, after an opening parenthesis or after a root. After another
+  function the function takes its number and the amounts are read as in
+  0.6.4 ("log 100 m 50 cm" = "2.5 m"). One unit typed with two prefixes comes out in the first, larger
   one (the prefix rule under "Results"): "2 kg 500 g" = "2.5 kg", "1 m
   80 cm" = "1.8 m". Different units are added the way libqalculate adds
   them, mostly into the smallest: "1 h 30 min" = "90 min", "1 h 30 min
@@ -383,8 +426,12 @@ fit.
   500 g" = "1 kg"); a spaced division divides by the whole amount ("10 /
   2 kg 500 g" = "4 kg^−1"). Not understood: amounts of different kinds or
   two currencies ("2 kg 3 m", "5 € 3 $"), units not in falling order
-  ("4 m 5 m", "3 € 2 €", "30 min 1 h", "1 ft 1 m"), and a bare number right
-  after an amount ("5 Euro 50", "5 € 50", "1 m 80", "1 h 30"), like "5 3".
+  ("4 m 5 m", "3 € 2 €", "30 min 1 h", "1 ft 1 m"), a bare number right
+  after an amount ("5 Euro 50", "5 € 50", "1 m 80", "1 h 30"), like "5 3",
+  a number before the amounts ("1 1/2 h 15 min"), a fraction or power in
+  front of the leading fraction or power ("1/2^2 kg 500 g", "1/2/2 kg
+  500 g"), and a closing parenthesis before unit, number, unit ("(2) kg
+  500 g", "(1,5) h 30 min").
 - Multipliers (since 0.7.0): after a number, Tsd/Tsd./Tausend/thousand =
   1,000; Mio/Mio./Million/Millionen/million = 1,000,000; Mrd/Mrd./Milliarde/
   Milliarden and lower-case "billion" = 10^9 ("3 Mio" = 3,000,000; "2.5 Mio
@@ -407,9 +454,10 @@ fit.
   values. "Cup", "Tbsp" and "Tsp" are read like the lower-case words; "CUP"
   is the Cuban peso. "degrees Celsius/Fahrenheit" is the temperature scale.
   "Mm" and "MM" are not millimetres.
-- Leading unit words: a unit word calc reads only since 0.7.0 at the start
-  of a line, directly before a number ("Bar 50 €", "Min. 5 €"), is not
-  understood. Words of 0.6.4 keep their reading there: "kg 5" = "5 kg",
+- Label-like unit words: a unit word calc reads only since 0.7.0 that
+  stands before a number or an opening parenthesis and is not itself the
+  unit of an amount ("Bar 50 €", "Min. 5 €", "Bar (50 €)", "- qm 20",
+  "(Bar 50 €)") is not understood, since there it is more likely a label. Words of 0.6.4 keep their reading there: "kg 5" = "5 kg",
   "EUR 20" = "20 €", "$20" = "20 $".
 - Currencies (since 0.5.0, the converter's rate table, see "Exchange rates"):
   € $ £ ¥, ISO codes in upper case for every currency the table has ("AFN";
@@ -419,9 +467,9 @@ fit.
   stay unknown; lower-case "cup" is the US cup since 0.7.0), and
   German/English names ("Euro", "Dollar", "US-Dollar", "Franken",
   "Schweizer Franken", "Pfund Sterling", "Yen", "Bitcoin", "Cent"/"ct" =
-  euro cent …, list in `freetext.cpp`). "cent", "cents" and "ct" in a line
-  that holds any currency other than the euro are not understood ("50 $ +
-  50 cents"); "eurocent" is always the euro cent. "Pfund" asks between
+  euro cent …, list in `freetext.cpp`). "cent", "cents", "Cent" and "ct"
+  are euro cents in every line, as in 0.6.4, also beside or converted to
+  another currency ("50 ct in USD"; "50 $ + 50 cents" adds half a euro). "Pfund" asks between
   pound, German Pfund and pound sterling. A currency without a rate is an
   error ("No exchange rate for “Franken”"). Money is shown like the
   converter shows it (the currency's minor units). Every currency result
@@ -450,29 +498,34 @@ meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
   ("3 N" above "N = 4" is three newtons). "Std.", "Min." and "Sek." cannot
   be names, because a name has no full stop ("Std. = 4" is not understood),
   and "Std", "Min" and "Sek" are refused as words calc reads itself.
-- A name of several words is refused when all its words are calc's words
-  ("per day", "in cm"), when it is one of calc's phrases ("light year"), or
-  when it begins or ends with an operator or conversion word ("Kosten in",
-  "in Berlin", "Anteil von"). "Miete Juni" is a name; "Miete" inside it is
-  not a use of a name "Miete".
+- A name of several words is always a name, as in 0.6.4 ("Miete Juni",
+  "pro Kopf", "per day", "Nach Rabatt"); "Miete" inside "Miete Juni" is not
+  a use of a name "Miete". Where such a name consists only of words calc
+  reads itself, or begins or ends with a joining word (pro, per, in, von,
+  nach …), and stands right after an amount in a later line ("1000 € pro
+  Kopf", "50 km per day"), that line shows "“pro Kopf” is a name here:
+  write × before it or rename the line" instead of guessing.
 - A name of an earlier line brings the units it was typed with, so
   "Strecke * Verbrauch" (390 km, 7 l/100 km) gives "27.3 L" like the same
   amounts typed in one line.
 - A name whose line is just a percentage ("Rabatt = 15 %", "MwSt = 19
-  Prozent"; shown as 0.15) counts below as if the percentage were typed
+  Prozent", "15 percent", also with a no-break or zero-width space before
+  the sign, with an en dash as the minus, as ",5 %", and the "−(15 %)" the
+  ± key writes; shown as 0.15) counts below as if the percentage were typed
   where the name stands: with Preis = 200 €, "Preis − Rabatt" = 170 €,
   "Preis + Rabatt" = 230 €, "Preis * Rabatt" = 30 €, "50 − Rabatt" = 42.5,
   "Rabatt + 5 %" = 0.2. "read as" then shows the percentage, not the name
   ("Preis − Rabatt" reads as "Preis × (85 × percent)"). A name whose line
   calculates a share ("Anteil = 15 % von 200") is its value (30), and
-  adding it to money is refused ("Cannot add 200 € and 30").
+  adding it to money is refused ("Cannot add 200 € and 30"). A permille is
+  the percentage it comes to: with "Rabatt = 15 ‰", "200 − Rabatt" = 197.
 
 ### Lines
 
 - What is calculated in a line (without name, label or comment) may be at
-  most 2,000 characters long. A longer line that holds nothing to calculate
-  stays a note; a longer line with a value is the error "Too long: more than
-  2,000 characters". A line of more than 20,000 characters is always a note
+  most 2,000 characters long. A longer part is never read: with a digit in
+  it the line is the error "Too long: more than 2,000 characters", without
+  one it stays a note. A line of more than 20,000 characters is always a note
   and is not read at all, even when it holds numbers.
 - Each line has its own 300 ms limit ("Too complex" beyond it).
 - After a change calc calculates again only the lines whose text, answers or
@@ -537,32 +590,42 @@ acot`, hyperbolic `sinh cosh tanh sech csch coth`, inverse hyperbolic `asinh
 … acoth`, `angle` (cycles DEG → RAD → GRAD; property `angleUnit` "DEG"/"RAD"/"GRAD").
 Trig in degrees gives exact values at multiples of 90° (sin 180 = 0,
 cos 90 = 0, tan 90 = "Invalid input"); a trigonometric function of a value
-at or beyond 1e+100 is "Invalid input", as in Windows.
+at or beyond 1e+100 is "Invalid input", as in Windows (in DEG and GRAD
+already from 2^256, see below).
 
 The number a value stands for (since 0.7.0). mod, floor, ceil, n! and the
 reduction of degree and gradian angles act on the number a value stands for,
 not on its binary rounding (`Real::denoised`, `Real::decimalRemainder`):
-- A computed value counts as the short decimal (at most 40 significant
-  digits) next to it only when it differs from it by rounding noise, at most
-  2⁻²⁴⁰ of itself (about 10⁻⁷²): 3.3 ÷ 0.3 floor = 11, tan 45 floor = 1,
-  1 mod 0.1 = 0, 0.3 mod 0.1 = 0, −(sin 30 × 2) n! = "Invalid input". A
-  value farther off is a number of its own: 1 + 10⁻⁶¹ ceil = 2, 1 − 10⁻⁶¹
-  floor = 0. Typed numbers stand for what was typed (2.9999999 floor = 2).
-- A whole number that the 256 bits hold exactly and that no rounding
-  produced is exact, however long: (10^61 + 7) mod 10 = 7, 2^200 mod 7 = 4,
-  50! mod 7 = 0. Mod of two short decimals is exact (10^70 mod 0.3 = 0.1).
-- Refused with "Invalid input" (since 0.7.0): a whole number whose last
-  digits 256 bits cannot hold (3^200 mod 7, (2^300 + 1) mod 2); a remainder
-  or angle that rounding on the way may have changed, that is when the
-  value's uncertainty (2⁻²⁴⁰ of the larger operand) or the rounding of a
-  rounded operand reaches 10⁻³⁴ of the divisor or of the remainder
-  (tan(10^99 + 90), because the sum is held as 10^99; (1/3)·10^40 mod 7;
-  (1 + 10⁻⁶¹) mod 1; also clean decimals that were rounded on the way at
-  about 1.8e38 times the divisor or more); and a mod whose quotient needs
-  more than 65536 bits (about 10^19728).
-- In DEG and GRAD the angle is reduced exactly modulo 360 / 400 before it
-  is converted, so sin(10^99) = sin 280° = −0.98480775301220805936674302458952
-  and sin(2^140) is sin 256°. RAD arguments are not reduced exactly.
+One rule decides, in this order:
+1. A whole number below 2^256 in magnitude is exactly that number, however
+   long: 2^200 mod 7 = 4, (10^61 + 7) mod 10 = 7, 50! mod 7 = 0, sin(2^140)
+   in DEG = sin 256°. So is a value whose stored bits are, written out, a
+   decimal of at most 77 digits: (10^60 + 0.5) mod 7 = 1.5.
+2. A value of magnitude 2^256 (about 1.16e77) or more has lost its last
+   digits. Mod and the DEG/GRAD reduction of it give "Invalid input",
+   whatever its history, a typed 1e99 included (3^200 mod 7, 2^256 mod 7,
+   1e99 mod 7, sin 1e99, tan(10^99 + 90)); floor and ceil return it
+   unchanged.
+3. Any other value that agrees with a decimal of at most 40 significant
+   digits in its first 60 significant digits is that decimal: tan 45 floor
+   = 1, 3.3 ÷ 0.3 floor = 11, (100000.3 − 100000) × 10 floor = 3, 1 mod 0.1
+   = 0, 10^70 mod 0.3 = 0.1. Otherwise it is used as stored, as in 0.6.4
+   ((1/3)·10^40 mod 7 = 1.3333333333333333333333333333333). Typed numbers
+   stand for what was typed (2.9999999 floor = 2).
+
+Known and accepted limits: a value that differs from a short decimal only
+beyond its 60th significant digit counts as that decimal (1 + 10⁻⁶¹ ceil =
+1; (10^40 + 10⁻²⁵) mod 7 = 4); a value that is neither whole nor a short
+decimal and is very large next to the divisor can show wrong last digits,
+as in 0.6.4 (2^250 × 0.1 mod 7 = 4.400390625, true 4.4); a product of
+decimals between 2^255 and 2^256 is rounded to a whole number that may be
+off by one (8.9 × 10^76 mod 7 = 1, true 2, as in 0.6.4); a divisor that is
+no short decimal can leave the divisor instead of 0 (1 mod (1 ÷ 3) =
+0.333…, as in 0.6.4). A mod whose quotient needs more than 65536
+bits (about 10^19728) is "Invalid input". The rules depend only on the
+stored value, so a value restored from the session behaves the same. In DEG
+and GRAD the angle is reduced exactly modulo 360 / 400 before it is
+converted; RAD arguments are not reduced exactly.
 
 The clear key (since 0.7.0) follows Windows's IsInputEmpty, as on the
 Programmer page (`CalcEngine::inputEmpty`): it reads CE while the last
@@ -705,22 +768,40 @@ calculates; calc calculates its line like a typed one.
   label, name or comment syntax in it is refused, so an answer never names
   a line. It must use exactly the names sent with the line, each of them,
   as those names when calculated ("e" for a name E is Euler's number and
-  fails: "name … not used", "name … not sent"). A number typed with a minus
-  (with no operand before the minus) must be negated or subtracted exactly
-  once ("minus before N1 lost"; "N2 - -N1" and "-(-N1)" are refused); a
-  minus after an amount with its unit or currency ("80 € - 25 %", "500 Euro
-  - 200 Euro") is a subtraction. Percent twice: a percent together with a
+  fails: "name … not used", "name … not sent"). A name defined as a plain
+  percentage ("Rabatt = 15 %") is sent and checked like any other name;
+  an answer that divides it by 100 or marks it as a percent again ("Preis
+  * Rabatt / 100", "Preis - Rabatt%") is refused, since the model sees only
+  the name. A placeholder must come back as sent ("N01" is refused).
+  Signs: a minus typed before a number is that number's sign when nothing
+  that can be calculated stands before it, or when it has a space on one
+  side only ("500 Euro -200 Euro", "Konto 5 -3"); between two amounts a
+  minus with spaces on both sides or on neither subtracts ("80 € - 25 %",
+  "80€-25%"). A number typed with its sign must stand in the answer every
+  time as that signed number: "-N1" at the start, after "(", "*", "/", "^"
+  or a subtracting "-", optionally in parentheses ("N2 - (-N1)", "N2 +
+  (-N1)", "N2 * -N1"). Refused ("minus before N1 lost"): subtracting it
+  without its sign ("N2 - N1"), adding it with "+-", negating it twice
+  ("-(-N1)", "- +-N1"), abs() around it, and a negative number of the
+  model's own ("* -1", "(-1)"). Percent twice: a percent together with a
   division by 100 (also "/ (100 + …)", "* 0.01", or percent written as a
   word: percent, pct, Prozent) in the same term of the sum, and any "100%",
-  are refused ("percent divided by 100 twice"); "/ 100" followed by a unit
-  ("EUR / 100 g", a price per 100 g) is not a second division. Money per
-  year: an answer that divides by a year ("/ 1 year", "/ year", "per year")
-  is refused unless a time multiplied in the same product takes the year
-  back ("N1 EUR * N2% * N3 month / year") or the result is converted to a
-  rate per time ("to EUR/month"); it is accepted when the divided amount
-  carries only units that are clearly no money (km, kg, L, kWh …). Currency
+  are refused ("percent divided by 100 twice"). "/ 100" is a price per
+  hundred units, and no second division, only when a mass, volume or
+  length calc knows follows the 100 directly ("EUR / 100 g") and no percent
+  stands before the "/", closing parentheses aside; anything else after the 100 ("to EUR", a currency,
+  an unknown word such as "Stück") leaves it a second hundredth. Money per
+  year: an answer that divides by a year in any spelling calc reads ("/ 1
+  year", "/ Jahr", "per year", "pro Jahr") is refused unless a time
+  multiplied in the same term outside the divisor takes the year back ("N1
+  EUR * N2% * N3 month / year"; a time inside a parenthesised divisor does
+  not) or the result is converted to a rate per time ("to EUR/month"). It
+  is accepted when the divided amount is clearly no money: calc reads its
+  unit as a unit and cannot convert it to euros (km, kg, L, kWh, m³ …), or
+  the answer converts to a target that is no currency ("to kW"). Currency
   codes in any case, currency words, currency signs, a plain number and
-  names count as money. Money per month or week is not refused. The line
+  names count as money. The bench (`--ai-bench`, `--ai-rejudge`) judges
+  with these same checks. Money per month or week is not refused. The line
   with the numbers put back must be read by FreeText and libqalculate like
   a typed one (unknown words are refused as always), and only a complete
   reading counts ("ok", never "partial"). The typed line's "this time"

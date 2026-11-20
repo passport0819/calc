@@ -181,6 +181,22 @@ private slots:
         QVERIFY(known);
         QVERIFY(Real(10).pow(Real(61)).denoised() == Real(10).pow(Real(61)));
 
+        // A fraction the bits hold exactly is not noise, however far behind
+        // the first digit it stands (0.6.4 had these right).
+        const Real half = Real(10).pow(Real(60)) + Real::parse("0.5");
+        QVERIFY(half.denoised() == half);
+        QCOMPARE(half.decimalRemainder(Real(7), &known).toString(32), QString("1.5"));
+        QVERIFY(known);
+        QCOMPARE((Real(10).pow(Real(65)) + Real::parse("1.25")).decimalRemainder(Real(4), &known).toString(32),
+                 QString("1.25"));
+        QCOMPARE((Real(10).pow(Real(70)) + Real::parse("12345.5")).decimalRemainder(Real(7), &known).toString(32),
+                 QString("1.5"));
+        // Noise is still cleaned: these fill their bits.
+        QCOMPARE((Real::parse("3.3") / Real::parse("0.3")).denoised().toString(32), QString("11"));
+        QCOMPARE(((Real::parse("100000.3") - Real(100000)) * Real(10)).denoised().toString(32), QString("3"));
+        QCOMPARE((Real::parse("1.1") * Real::parse("1e45")).decimalRemainder(Real(7), &known).toString(32),
+                 QString("1"));
+
         Real(2).pow(Real(256)).decimalRemainder(Real(7), &known);
         QVERIFY(!known);
         Real(3).pow(Real(200)).decimalRemainder(Real(7), &known);

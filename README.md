@@ -35,8 +35,9 @@ significant digits) and shows 32, so a typed 0.1 is held as the nearest
 binary value, not as an exact decimal. Calc cleans up what that rounding
 leaves behind: sums and differences come out as typed (`0.1 + 0.2 = 0.3`),
 and mod, floor, ceil and n! work on the decimal a result stands for
-(`3.3 ÷ 0.3`, floor, is 11). Where rounding may have changed a remainder or
-an angle, Calc shows "Invalid input" instead of a wrong digit.
+(`3.3 ÷ 0.3`, floor, is 11). A number too large for its last digits to be
+held (2^256, about 1.16e77, and above) has no remainder and no angle in
+degrees: Calc shows "Invalid input" instead of a wrong digit.
 
 ## Exchange rates
 

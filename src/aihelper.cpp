@@ -149,7 +149,7 @@ bool percentTwice(const QString &expression) {
     // kg" divides the percent). A conversion word, a constant, a currency,
     // a word calc does not know ("Stück") or anything else after the 100
     // leaves it a hundredth ("/ 100 to EUR", "/ 100 e").
-    static const QRegularExpression percentBefore(QStringLiteral("(?:%|\\b(?:percent|pct|prozent))\\s*$"),
+    static const QRegularExpression percentBefore(QStringLiteral("(?:%|\\b(?:percent|pct|prozent))[\\s)]*$"),
                                                   QRegularExpression::CaseInsensitiveOption);
     const auto perHundredUnits = [](const QString &term, const QRegularExpressionMatch &m) {
         if (term.at(m.capturedStart()) != QLatin1Char('/'))
@@ -346,6 +346,13 @@ bool clean(const Masked &masked, const QStringList &names) {
     return std::none_of(names.cbegin(), names.cend(), hasDigit);
 }
 
+bool percentageNameDividedAgain(const QString &resolved) {
+    // "(15 %) %", "(15 %) percent": the percentage taken as a percent again.
+    static const QRegularExpression again(QStringLiteral("%\\s*\\)[\\s)]*(?:%|(?:percent|pct|prozent)\\b)"),
+                                          QRegularExpression::CaseInsensitiveOption);
+    return resolved.contains(again) || percentTwice(resolved);
+}
+
 QString unmask(const QString &expression, const QStringList &numbers, QString *error) {
     // The answer is one expression. A comment ("#", "//") would hide what
     // follows from the calculation (a placeholder there counts as used but
@@ -364,6 +371,16 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
     if (percentTwice(expression)) {
         if (error)
             *error = QStringLiteral("percent divided by 100 twice");
+        return {};
+    }
+    // A placeholder comes back as it went out. "N01" would be put back as
+    // N1 here, but every check that compares placeholders by their text
+    // (the kept minus) would miss it.
+    static const QRegularExpression padded(QStringLiteral("(?<![\\p{L}\\p{Nd}_])N0\\d"),
+                                           QRegularExpression::UseUnicodePropertiesOption);
+    if (expression.contains(padded)) {
+        if (error)
+            *error = QStringLiteral("placeholder not as sent");
         return {};
     }
     // Numbers the model adds itself may only be the constants the wording

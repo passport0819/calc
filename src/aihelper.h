@@ -76,6 +76,13 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
 // is one of calc's words is calc's ("e" is Euler's number, not the name E).
 bool namesKept(const QString &expression, const QStringList &sent, const QStringList &known, QString *error = nullptr);
 
+// For an answer that uses a name defined as a percentage ("Rabatt = 15 %"):
+// resolved is the answer with the percentage written where its name stood
+// ("N1 EUR * (15 %) / 100"). True when that percentage is divided by 100
+// again or taken as a percent again ("Rabatt / 100", "Rabatt%"). The model
+// sees only the name, so it cannot know the name is a percentage already.
+bool percentageNameDividedAgain(const QString &resolved);
+
 // The instructions for the model: the line syntax calc reads, the JSON form
 // of the answer and examples.
 QString systemPrompt();

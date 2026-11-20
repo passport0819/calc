@@ -122,6 +122,19 @@ private slots:
             QVERIFY(error.contains("twice"));
         }
         QCOMPARE(Ai::unmask("N2 * N1% / 1000", {"7", "5"}), QString("5 * 7% / 1000"));
+        // A percent behind a closing parenthesis is still a percent before
+        // "/ 100 kg": no price per hundred units.
+        for (const QString &twice : {QString("(N2 EUR * N1%) / 100 kg"), QString("(N1%) / 100 kg * N2 EUR"),
+                                     QString("N2 EUR * (N1%) / 100 g")}) {
+            QVERIFY2(Ai::unmask(twice, {"19", "240"}, &error).isEmpty(), qPrintable(twice));
+            QVERIFY(error.contains("twice"));
+        }
+        QCOMPARE(Ai::unmask("N2 EUR / 100 g * N1 g", {"250", "1,99"}), QString("1,99 EUR / 100 g * 250 g"));
+        // A placeholder comes back as sent: "N01" would slip past the
+        // checks that compare placeholders by their text.
+        QVERIFY(Ai::unmask("N2 EUR + N01 EUR", {"500", "200"}, &error).isEmpty());
+        QVERIFY(error.contains("not as sent"));
+        QVERIFY(Ai::unmask("N02 * N1", {"500", "200"}, &error).isEmpty());
         // A number the model brings itself is a made-up fact unless it is a
         // constant the wording implies.
         QVERIFY(Ai::unmask("N1 * 3700000", {"2"}, &error).isEmpty());
@@ -1921,6 +1934,27 @@ private slots:
             s.pad.setCursorLine(3);
             QTRY_COMPARE(s.line(2)["state"].toString(), QString("error"));
             QCOMPARE(s.line(2)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        // The model sees only the name, not that it is a percentage. An
+        // answer that divides it by 100 or marks it as a percent again
+        // gave 199.70 € here; it is refused. The right forms stay.
+        for (const char *wrong : {"Preis * (1 - Rabatt / 100)", "Preis - Preis * Rabatt / 100", "Preis - Rabatt%",
+                                  "Preis * (1 - Rabatt%)", "Preis * (1 - (Rabatt) percent)", "Preis - Preis * Rabatt * 0.01"}) {
+            QFile::remove(m_dir.filePath("ai-cache.json"));
+            Setup s(m_dir.path(), 200, says(wrong));
+            s.pad.setText("Preis = 200 €\nRabatt = 15 %\nPreis abzüglich Rabatt bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(2)["result"].toString().isEmpty(), wrong);
+            QCOMPARE(s.line(2)["aiNote"].toString(), QString("AI reading failed"));
+        }
+        for (const char *right : {"Preis * (1 - Rabatt)", "Preis - Preis * Rabatt", "Preis - Rabatt"}) {
+            QFile::remove(m_dir.filePath("ai-cache.json"));
+            Setup s(m_dir.path(), 200, says(right));
+            s.pad.setText("Preis = 200 €\nRabatt = 15 %\nPreis abzüglich Rabatt bitte\n");
+            s.pad.setCursorLine(3);
+            QTRY_COMPARE(s.line(2)["state"].toString(), QString("ok"));
+            QVERIFY2(s.line(2)["result"].toString() == QString("170 €"), right);
         }
     }
 

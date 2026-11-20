@@ -82,6 +82,13 @@ private slots:
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("expected");
         const QList<QPair<const char *, const char *>> cases = {
+            // R3B-2: no prefix on a squared second among several units.
+            {"70 kg * 9,81 m/s² * 3 km", "2,060,100 kg·m²/s²"},
+            {"1 kg * 1 m/s * 1000 km", "1,000,000 kg·m²/s"},
+            {"1000 kg * 10 m/s² / 2 mm", "5,000,000 kg/s²"},
+            // R3B-9: two speeds give no radiation dose (was 100 Gy).
+            {"10 m/s * 36 km/h", "100 m²/s²"},
+            {"0,5 * 80 kg * (36 km/h)^2 / 2 s", "2,000 W"},
             // NPDE-9, NPU-1: units of one kind cancel.
             {"10 kg / 500 g", "20"},
             {"2 m / 50 cm", "4"},
@@ -982,6 +989,15 @@ private slots:
             {"5 ft 11", "ft 11"},
             {"5 m 20", "m 20"},
             {"1 h 30 min 20", "min 20"},
+            // R3A-1: a fraction or power in front of the leading fraction or
+            // power of a compound amount.
+            {"1/2^2 kg 500 g", "1/2^2 kg 500 g"},
+            {"3/2^2 h 15 min", "3/2^2 h 15 min"},
+            {"1/2/2 kg 500 g", "1/2/2 kg 500 g"},
+            // R3A-2: no conversion to permille, and never the inch.
+            {"0,5 in ‰", "in ‰"},
+            {"0,5 in Promille", "in Promille"},
+            {"0,5 in ‰ in m", "in ‰"},
             // NPEN-4: a number right after a power or factorial.
             {"7²3", "²3"},
             {"2² 3", "² 3"},
@@ -1154,6 +1170,19 @@ private slots:
                          "Rabatt in %\n-Rabatt"),
                  QStringList({"0.15", "200 €", "170 €", "170 €", "230 €", "30 €", "0.15", "0.3", "30 €", "170 €",
                               "1,333.33 €", "0.3", "0.0225", "15 %", "−0.15"}));
+        // R3A-3, R3A-4: a permille, an en dash as the minus, a number that
+        // starts with its comma and a zero-width space before the sign
+        // give below what the same percentage typed in place gives.
+        QCOMPARE(results(QString::fromUtf8("Rabatt = 15 ‰\n200 - Rabatt\n200 - 15 ‰\nR2 = –15 %\n200 - R2\nR3 = ,5 %\n200 - R3\n"
+                                           "R4 = 15\u200B%\n200 - R4\nR5 = 3 Promille\n1000 - R5")),
+                 QStringList({"0.015", "197", "197", "−0.15", "230", "0.005", "199", "0.15", "170", "0.003", "997"}));
+        // R3A-7: a plus sign before an exponent with a raised digit, as in
+        // 0.6.4; R3A-8: a refusal names the name, not calc's reference.
+        QCOMPARE(results("2^+3²\n2^+1²\n2^ +3²\n2^-3²\n2^3²\n1/2 kg 500 g\n1/2² kg 500 g\n10 / 2 kg 500 g"),
+                 QStringList({"512", "2", "512", "0.001953125", "512", "1 kg", "750 g", "4 kg^−1"}));
+        QCOMPARE(results("Gewicht = 2 kg\n(Gewicht) 1 kg 500 g\n(Gewicht + 1) 1 kg 500 g").mid(1),
+                 QStringList({"error: not understood: “(Gewicht) 1 kg 500 g”",
+                              "error: not understood: “(Gewicht + 1) 1 kg 500 g”"}));
         // The percent word, a decimal comma, a sign, a trailing '=', any
         // case, a name of several words.
         QCOMPARE(results("MwSt = 19 Prozent\nNetto = 100 €\nNetto + MwSt\nnetto + mwst\nSkonto = 2,5 % =\nNetto - Skonto\n"

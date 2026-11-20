@@ -1962,14 +1962,27 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 cancelled = cancelled || (!unit->isCurrency() && !sixUnits.count(unit));
             base = base && cancelled;
             MathStructure again;
+            // Not the gray or the sievert: m²/s² from two speeds is no
+            // radiation dose (10 m/s × 36 km/h stays 100 m²/s²).
+            static Unit *const gray = CALCULATOR->getUnit("Gy");
+            static Unit *const sievert = CALCULATOR->getUnit("Sv");
             if (base && optimal(firstEo, again) && amountUnit(again)
-                && !amountUnit(again)->isCurrency())
+                && !amountUnit(again)->isCurrency() && amountUnit(again) != gray && amountUnit(again) != sievert)
                 six = again;
             if (d->timedOut)
                 return tooComplex;
         }
         if (newer) {
             autoPrefixes = !retyped;
+            // After the calculation without typed prefixes, a prefix is
+            // chosen only for an amount of one unit. Among several units
+            // libqalculate may put it on a squared second (70 kg × 9.81
+            // m/s² × 3 km as 2.0601 kg·m²/ms²).
+            if (mixed) {
+                std::set<Unit *> left;
+                collectUnits(value, left);
+                autoPrefixes = autoPrefixes && left.size() <= 1;
+            }
         } else {
             value = six;
             // An amount of a unit's reciprocal keeps the prefix it has: 1 /

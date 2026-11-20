@@ -48,7 +48,7 @@ QString roundedDigits(mpfr_srcptr value, int count, mpfr_exp_t *exponent, bool *
 // How a finite value is read by Real::denoised and Real::decimalRemainder;
 // see the rule at Real::denoised.
 enum class Reading {
-    Whole,     // a whole number below 2^256: exactly itself
+    Whole,     // a whole number below 2^256, or a decimal the bits hold exactly: itself
     LostUnits, // 2^256 or more: its last digits are gone
     Decimal,   // stands for the short decimal in *decimal
     Itself,    // anything else
@@ -59,6 +59,40 @@ enum class Reading {
 constexpr int CleanDigits = 60;
 constexpr int ShortDigits = 40;
 
+// Whether the stored bits are, digit for digit, a decimal of at most
+// ExactDigits significant digits (10^60 + 0.5, 10^65 + 1.25). Such a value
+// has nothing to clean: rounding it to CleanDigits would drop a fraction
+// that is really there. 77 digits is what 256 bits hold (2^256 has 78).
+// A stored 0.1 is no such value: written out it has some 250 digits.
+constexpr int ExactDigits = 77;
+bool heldExactly(mpfr_srcptr value) {
+    mpz_t mantissa;
+    mpz_init(mantissa);
+    // value = mantissa × 2^exponent.
+    mpfr_exp_t exponent = mpfr_get_z_2exp(mantissa, value);
+    const mp_bitcnt_t zeros = mpz_scan1(mantissa, 0);
+    mpz_fdiv_q_2exp(mantissa, mantissa, zeros);
+    exponent += static_cast<mpfr_exp_t>(zeros);
+    bool exact = false;
+    // mantissa / 2^k = mantissa × 5^k / 10^k, and 5^k alone has more than
+    // ExactDigits digits from k = 111 on.
+    if (exponent < 0 && exponent >= -110) {
+        mpz_t five;
+        mpz_init(five);
+        mpz_ui_pow_ui(five, 5, static_cast<unsigned long>(-exponent));
+        mpz_mul(mantissa, mantissa, five);
+        mpz_abs(mantissa, mantissa);
+        char *digits = mpz_get_str(nullptr, 10, mantissa);
+        exact = qstrlen(digits) <= ExactDigits;
+        void (*release)(void *, size_t) = nullptr;
+        mp_get_memory_functions(nullptr, nullptr, &release);
+        release(digits, qstrlen(digits) + 1);
+        mpz_clear(five);
+    }
+    mpz_clear(mantissa);
+    return exact;
+}
+
 // For Reading::Decimal, *decimal is the decimal as an integer mantissa and a
 // power of ten ("-123e-7"), without a decimal point, so that MPFR reads it
 // the same in every locale.
@@ -67,7 +101,7 @@ Reading reading(mpfr_srcptr value, QByteArray *decimal) {
         return Reading::Whole;
     if (mpfr_get_exp(value) > Real::Precision)
         return Reading::LostUnits;
-    if (mpfr_integer_p(value))
+    if (mpfr_integer_p(value) || heldExactly(value))
         return Reading::Whole;
     mpfr_exp_t exponent = 0;
     bool negative = false;
