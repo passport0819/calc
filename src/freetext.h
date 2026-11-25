@@ -42,7 +42,8 @@ public:
         QString unknownWord;
         // A currency was typed that calc has no exchange rate for.
         bool currency = false;
-        // The line has dollars and cents ("20 $ + 50 cents"), the dollars
+        // The line has dollars and cents ("20 $ + 50 cents", "5 CAD + 50
+        // ct"), the dollars of any currency named a dollar (setDollarCodes),
         // typed or through a name (Context::dollarReferences): calc's cent
         // is the euro's, so the line is refused.
         bool centsWithDollars = false;
@@ -77,7 +78,7 @@ public:
     struct Context {
         // References ("zzcalcref3") that hold an amount of money.
         QSet<QString> moneyReferences;
-        // References whose value has US dollars in it ("5 $", "20 $/h"):
+        // References whose value has dollars in it ("5 $", "20 $/h", "5 CAD"):
         // cents typed beside one are refused, as beside a typed dollar.
         QSet<QString> dollarReferences;
         // Words calc reads itself that a line above tried to use as a name,
@@ -118,6 +119,10 @@ public:
     // Qalc whenever rates are loaded. Codes typed in upper case are read
     // as currencies only when they are in this set.
     static void setCurrencyCodes(const QSet<QString> &codes);
+    // The codes of every currency named a dollar ("USD", "CAD", "TWD"):
+    // cents beside any of them are refused (Translation::centsWithDollars).
+    // Set by Qalc with the currency codes; "USD" counts without it.
+    static void setDollarCodes(const QSet<QString> &codes);
 
     // How many of the second unit make one of the first, as FreeText writes
     // them ("kg", "g" -> 1000), and 0 when they are not of one kind; set by

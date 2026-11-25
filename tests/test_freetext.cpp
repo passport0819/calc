@@ -2973,6 +2973,19 @@ private slots:
             {"h (20 €)", "h (20 €)"},
             {"(3 h) (20 €)", "(3 h) (20 €)"},
             {"(3 h) 20 €", "(3 h) 20 €"},
+            // Review F-003: the money divided by a plain number is no price
+            // per unit, a plain number between them changes nothing, and
+            // money below a fraction line is still money.
+            {"Monat 50 € / 2", "Monat 50 €"},
+            {"kg 5 € / 2", "kg 5 €"},
+            {"Monat 50 € / (2)", "Monat 50 €"},
+            {"20 € (1/2) h", "20 € (1/2) h"},
+            {"20 € √4 h", "20 € √4 h"},
+            {"20 € √(4) h", "20 € √(4) h"},
+            {"20 € (2) (3) h", "20 € (2) (3) h"},
+            {"h (1/2) 20 €", "h (1/2) 20 €"},
+            {"(10 / 2 €) h", "(10 / 2 €) h"},
+            {"h (10 / 2 €)", "h (10 / 2 €)"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.named);
@@ -3052,6 +3065,14 @@ private slots:
             {"20 % von 50 €", "10 €"},
             {"2 (5 €)", "10 €"},
             {"(5 €) 2", "10 €"},
+            // Review F-003: a price per unit stays, divided by a unit only.
+            {"20 € / 2", "10 €"},
+            {"20 € (1/2)", "10 €"},
+            {"(1/2) 20 €", "10 €"},
+            {"√4 × 20 €", "40 €"},
+            {"(10 / 2) h", "5 h"},
+            {"Monat 50 €/Monat", "50 €"},
+            {"(2 h) 20 €/(1 h)", "40 €"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.result);
@@ -3331,6 +3352,22 @@ private slots:
             {"300 K - 20 °C + 5 K in °C", "!"},
             {"300 K - 20 °C in °F", "!"},
             {"abs(20 °C - 30 °C + 5 K) in °C", "!"},
+            // Review F-005: a negative temperature added after another is
+            // one subtracted; more than one temperature with kelvins (the
+            // sum is in kelvins from absolute zero, 2 × 293.15 + 5 K); a
+            // difference without kelvins (shown in its scale) only in that
+            // scale ("30 °C − 20 °C in °F" was 50 °F, in K 283.15 K).
+            {"30 °C + (-20 °C) + 5 K in °C", "!"},
+            {"30 °C + (-20 °C) in °F", "!"},
+            {"300 K + (-20 °C) in °C", "!"},
+            {"5 K + (-20 °C) in °C", "!"},
+            {"20 °C + 20 °C + 5 K in °C", "+"},
+            {"2 * 20 °C + 5 K in °C", "+"},
+            {"20 °C + 20 °C + 5 K in °F", "+"},
+            {"30 °C - 20 °C in °F", "!"},
+            {"100 °F - 50 °F in °C", "!"},
+            {"30 °C - 20 °C in K", "!"},
+            {"100 °F - 50 °F in K", "!"},
             // No difference, or not onto a scale: as before.
             {"30 °C - 20 °C + 5 K", "15 K"},
             {"30 °C - 20 °C + 5 K in K", "15 K"},
@@ -3352,6 +3389,20 @@ private slots:
             // Its sum is a temperature again: 303.15 − 293.15 + 283.15 + 5 K.
             {"30 °C - 20 °C + 10 °C + 5 K in °C", "25 °C"},
             {"25 °C + (30 °C - 20 °C + 5 K) in °C", "40 °C"},
+            // Review F-005: what stays. A temperature that is negative on
+            // its own, a difference in its own scale, a sum of one scale
+            // without kelvins (shown as one temperature in that scale) and
+            // sums with kelvins in kelvins.
+            {"-20 °C + 5 K in °F", "5 °F"},
+            {"30 °C + (-20 °C)", "10 °C"},
+            {"30 °C + (-20 °C) in °C", "10 °C"},
+            {"100 °F - 50 °F in °F", "50 °F"},
+            {"100 °F - 50 °F", "50 °F"},
+            {"20 °C + 20 °C + 5 K", "591.3 K"},
+            {"20 °C + 20 °C + 5 K in K", "591.3 K"},
+            {"20 °C + 5 °C in °F", "77 °F"},
+            {"20 °C + 5 °C in °C", "25 °C"},
+            {"30 °C - 20 °C + 10 °C in K", "293.15 K"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.shown);
@@ -3361,15 +3412,19 @@ private slots:
         QFETCH(QString, input);
         QFETCH(QString, shown);
         const QVariantMap map = line(input);
-        if (shown != QLatin1String("!")) {
+        if (shown != QLatin1String("!") && shown != QLatin1String("+")) {
             QCOMPARE(map.value("result").toString(), shown);
             QCOMPARE(map.value("state").toString(), QString("ok"));
             return;
         }
         QCOMPARE(map.value("state").toString(), QString("error"));
         QCOMPARE(map.value("result").toString(), QString());
+        // "!" a difference, "+" more than one temperature.
+        const QString target = input.mid(input.lastIndexOf(QLatin1String(" in ")) + 4);
         QCOMPARE(map.value("message").toString(),
-                 QString("A temperature difference cannot be converted to %1").arg(input.right(2)));
+                 QString(shown == QLatin1String("+") ? "A sum of temperatures cannot be converted to %1"
+                                                     : "A temperature difference cannot be converted to %1")
+                     .arg(target));
     }
 
     // The same through names, whatever line the difference was worked out in.
@@ -3377,7 +3432,8 @@ private slots:
         Notepad pad(m_dir.filePath("none.json"));
         pad.setText("Innen = 21 °C\nAussen = 5 °C\nInnen - Aussen + 2 K in °C\nE = Innen - Aussen + 2 K\nE\nE in K\nE in °C\n"
                     "E * 2 in °F\nE + 1 K in °C\nAussen + E in °C\nWarm = Innen + 2 K\nWarm in °C\nWarm - Aussen\nWarm - Aussen in °C\n"
-                    "D = Innen - Aussen\nD in °C\nG = Innen - Aussen + 2 K in K\nG in °C\nH = Warm in °C\nH in °F\nE = 5 K\nE in °C");
+                    "D = Innen - Aussen\nD in °C\nG = Innen - Aussen + 2 K in K\nG in °C\nH = Warm in °C\nH in °F\nE = 5 K\nE in °C\n"
+                    "Innen - Aussen in K\nInnen - Aussen in °F\nAussen + (-1 °C) + 1 K in °C");
         auto shown = [&pad](int i) {
             const QVariantMap map = pad.lines().at(i).toMap();
             return map.value("state").toString() == QLatin1String("ok") ? map.value("result").toString()
@@ -3398,6 +3454,12 @@ private slots:
         QCOMPARE(shown(17), toC);
         QCOMPARE(shown(19), QString("73.4 °F"));
         QCOMPARE(shown(21), QString("−268.15 °C"));
+        // Review F-005: a difference without kelvins in its own scale only.
+        // (A name holds a temperature whatever it was worked out from, so
+        // "D in °F" is converted, as before.)
+        QCOMPARE(shown(22), QString("A temperature difference cannot be converted to K"));
+        QCOMPARE(shown(23), QString("A temperature difference cannot be converted to °F"));
+        QCOMPARE(shown(24), toC);
     }
 };
 
