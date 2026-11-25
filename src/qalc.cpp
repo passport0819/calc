@@ -78,6 +78,7 @@ struct TypedForm {
     bool sameUnitsKnown = false;                    // the same, sums only of the very same units
     std::vector<TypedQuotient> quotients;           // each quotient typed (€/kWh, 100 km / 8 L)
     bool rate = false;                              // a rate of one kind typed as units alone (mg/kg)
+    bool plain = false;                             // one amount and nothing else (250 ct)
 };
 
 // One entry per reference slot that holds a result: replaced when the slot
@@ -445,6 +446,24 @@ void sumTerms(const MathStructure &sum, std::vector<const MathStructure *> &term
     }
 }
 
+// One amount as typed, nothing calculated: "250 ct", "−250 ct", a unit a
+// line was converted to ("ct"), or a name holding one of these.
+bool plainAmount(const MathStructure &m) {
+    if (const TypedForm *form = typedFormOf(m))
+        return form->plain;
+    if (m.isUnit())
+        return true;
+    if (m.isNegate())
+        return m.size() == 1 && plainAmount(m[0]);
+    if (!m.isMultiplication() || m.size() != 2)
+        return false;
+    // "−250 ct" is read as −1 × 250 ct.
+    if (m[0].isNumber() && m[0].number().isMinusOne() && m[1].isMultiplication())
+        return plainAmount(m[1]);
+    const MathStructure &number = m[0].isNegate() && m[0].size() == 1 ? m[0][0] : m[0];
+    return number.isNumber() && m[1].isUnit();
+}
+
 // The unit of an amount typed as a number and one unit ("20 °C", "−5 K"),
 // nullptr for anything else.
 Unit *typedAmountUnit(const MathStructure &m) {
@@ -534,8 +553,9 @@ bool prefixedPowers(const MathStructure &m, const std::set<Unit *> &perPrefix, P
 // A converted value is an amount of exactly the target, or of a whole power
 // of it: every unit with the target's power times one whole k. "3.28 ft"
 // is no amount of ft², "1 N·m" none of N, "3.28 ft·in/in" none of ft·in;
-// (5 kg)² in lb is 121.5 lb² (k = 2), 1 / (5 kg) in lb 0.0907 lb^−1.
-bool landsIn(const MathStructure &value, const MathStructure &target) {
+// (5 kg)² in lb is 121.5 lb² (k = 2), 1 / (5 kg) in lb 0.0907 lb^−1
+// (k = −1).
+bool landsIn(const MathStructure &value, const MathStructure &target, int &k) {
     std::map<Unit *, std::set<Prefix *>> targetPrefixes;
     std::function<void(const MathStructure &)> walk = [&](const MathStructure &m) {
         if (m.isUnit())
@@ -556,7 +576,7 @@ bool landsIn(const MathStructure &value, const MathStructure &target) {
             it = it->second == 0 ? powers->erase(it) : std::next(it);
     if (want.empty() || want.size() != got.size())
         return false;
-    int k = 0;
+    k = 0;
     for (const auto &unit : want) {
         const auto found = got.find(unit.first);
         if (found == got.end() || found->second % unit.second != 0)
@@ -567,6 +587,44 @@ bool landsIn(const MathStructure &value, const MathStructure &target) {
         k = times;
     }
     return true;
+}
+
+// A unit (with its prefix) and its power in an amount.
+struct Factor {
+    MathStructure unit;
+    int power;
+};
+
+// The units of an amount with their powers, as they stand, in order:
+// "2 €/kg" has €¹ and kg⁻¹. False for anything but numbers and whole
+// powers of units multiplied and divided.
+bool unitFactors(const MathStructure &m, std::vector<Factor> &factors, int times = 1) {
+    switch (m.type()) {
+    case STRUCT_NUMBER:
+        return true;
+    case STRUCT_UNIT:
+        factors.push_back({m, times});
+        return true;
+    case STRUCT_MULTIPLICATION:
+        for (size_t i = 0; i < m.size(); ++i)
+            if (!unitFactors(m[i], factors, times))
+                return false;
+        return true;
+    case STRUCT_DIVISION:
+        return m.size() == 2 && unitFactors(m[0], factors, times) && unitFactors(m[1], factors, -times);
+    case STRUCT_INVERSE:
+        return m.size() == 1 && unitFactors(m[0], factors, -times);
+    case STRUCT_NEGATE:
+        return m.size() == 1 && unitFactors(m[0], factors, times);
+    case STRUCT_POWER:
+        if (m.size() != 2 || !m[0].isUnit() || !m[1].isNumber() || !m[1].number().isInteger()
+            || !m[1].number().isLessThanOrEqualTo(1000) || !m[1].number().isGreaterThanOrEqualTo(-1000))
+            return false;
+        factors.push_back({m[0], times * m[1].number().intValue()});
+        return true;
+    default:
+        return false;
+    }
 }
 
 // An amount of one unit ("700 g", "1 W"): that unit, nullptr otherwise.
@@ -625,6 +683,16 @@ bool zeroByZero(const MathStructure &m) {
 // kilo, as the kilogram is the base unit).
 void setTypedPrefix(MathStructure &unit, Prefix *prefix) {
     unit.setPrefix(prefix ? prefix : CALCULATOR->getDecimalNullPrefix());
+}
+
+// A factor of an amount as it is shown, its missing prefix forced (see
+// setTypedPrefix).
+MathStructure shownFactor(const Factor &factor, int power) {
+    MathStructure unit(factor.unit);
+    setTypedPrefix(unit, prefixOf(factor.unit));
+    if (power != 1)
+        unit.raise(MathStructure(power, 1, 0));
+    return unit;
 }
 
 // An amount of a unit (300000 m) shown with the largest typed prefix that
@@ -998,7 +1066,13 @@ struct Qalc::Private {
     QElapsedTimer clock;
     bool timedOut = false;
 
+    // Set while evaluate() calculates the part of a line before its
+    // conversion: that comes out of the line's own time.
+    bool nested = false;
+
     void startClock() {
+        if (nested)
+            return;
         clock.start();
         timedOut = false;
     }
@@ -1073,13 +1147,60 @@ struct Qalc::Private {
         return displayNames(text);
     }
 
+    // The prefix libqalculate picks for an amount of one unit when it prints
+    // it ("5 km" for 5000 m) is one the notepad reads: a result is also put
+    // back into a line (from the history, a copy). "5 kt" would be knots
+    // there, "5 ronto-metres" nothing. True without a prefix, too.
+    bool prefixReadsBack(const MathStructure &value) {
+        MathStructure shown(value);
+        const PrintOptions po = printOptions(true, false, ShownPrecision);
+        CALCULATOR->setPrecision(ShownPrecision);
+        const bool done = controlled([&] { shown.format(po); });
+        CALCULATOR->setPrecision(EvalPrecision);
+        if (shown.isNegate() && shown.size() == 1)
+            shown = MathStructure(shown[0]);
+        if (!done || !shown.isMultiplication() || shown.size() != 2 || !shown[1].isUnit())
+            return true;
+        Prefix *prefix = prefixOf(shown[1]);
+        if (!prefix)
+            return true;
+        static std::map<std::pair<Unit *, Prefix *>, bool> known;
+        const std::pair<Unit *, Prefix *> key(shown[1].unit(), prefix);
+        if (const auto found = known.find(key); found != known.end())
+            return found->second;
+        shown[0].set(2, 1, 0);
+        const QString text = show(shown, false);
+        if (timedOut)
+            return true;
+        const FreeText::Translation read = FreeText::translate(text);
+        bool same = false;
+        if (read.hasValue && !read.partial && read.questions.isEmpty() && read.unknownWord.isEmpty()) {
+            MathStructure parsed;
+            CALCULATOR->parse(&parsed, read.english.toStdString(), eo.parse_options);
+            QString ignored;
+            same = !takeMessages(ignored) && parsed.isMultiplication() && parsed.size() == 2 && parsed[0].isNumber()
+                   && parsed[0].number().equals(Number(2, 1, 0)) && parsed[1].isUnit() && parsed[1].unit() == key.first
+                   && prefixOf(parsed[1]) == prefix;
+        }
+        known[key] = same;
+        return same;
+    }
+
     // Names libqalculate has no symbol for: the euro cent (its own name is
-    // "eurocent") and calc's German Pfund.
+    // "eurocent"), calc's German Pfund, ampere-hours and watt-hours.
     static QString displayNames(QString text) {
         static const QRegularExpression cent(QStringLiteral("\\beurocents?\\b"));
         static const QRegularExpression pfund(QStringLiteral("\\bpfund[_ ]de\\b"));
+        // Ampere-hours and watt-hours as they are typed ("60 Ah", "kWh/m²",
+        // "kg/Ah"): only the units FreeText reads, and only where nothing
+        // else is multiplied with them.
+        static const QRegularExpression under(QStringLiteral("\\((m?A|[kM]?W)·h\\)"));
+        static const QRegularExpression hours(
+            QStringLiteral("(?<![\\p{L}\\p{No}·/])(m?A|[kM]?W)·h(?![\\p{L}\\p{No}·^⁻])"));
         text.replace(cent, QStringLiteral("ct"));
         text.replace(pfund, QStringLiteral("Pfund"));
+        text.replace(under, QStringLiteral("\\1h"));
+        text.replace(hours, QStringLiteral("\\1h"));
         return text;
     }
 
@@ -1184,6 +1305,122 @@ struct Qalc::Private {
         };
         const bool zeroBefore = before.isZero() || (before.isMultiplication() && before.size() > 0 && before[0].isZero());
         return zeroBefore && ratioOf(unitsAlone(before), unitsAlone(after), ratio);
+    }
+
+    // m is a plain number once everything in it is cancelled.
+    bool pureNumber(MathStructure m, Number &number) {
+        EvaluationOptions plain = eo;
+        plain.keep_prefixes = false;
+        const bool done = controlled([&] { m.eval(plain); });
+        QString ignored;
+        if (takeMessages(ignored) || !done || !m.isNumber() || !m.number().isReal() || m.number().isInfinite())
+            return false;
+        number = m.number();
+        return true;
+    }
+
+    // The amount before in these units: (before / units) × units, when that
+    // quotient is a plain number. typed: the units as a line would have them
+    // typed, what is divided by behind one '/'.
+    bool inUnits(const MathStructure &before, const std::vector<Factor> &factors, MathStructure &out, MathStructure &typed) {
+        MathStructure units, over, under;
+        bool any = false, anyOver = false, anyUnder = false;
+        auto put = [](MathStructure &product, bool &started, const MathStructure &factor) {
+            if (started)
+                product.multiply(factor, true);
+            else
+                product = factor;
+            started = true;
+        };
+        for (const Factor &factor : factors) {
+            put(units, any, shownFactor(factor, factor.power));
+            MathStructure plainUnit(factor.unit);
+            if (std::abs(factor.power) != 1)
+                plainUnit.raise(MathStructure(std::abs(factor.power), 1, 0));
+            put(factor.power > 0 ? over : under, factor.power > 0 ? anyOver : anyUnder, plainUnit);
+        }
+        MathStructure ratio(before);
+        ratio.divide(units);
+        Number number;
+        if (!any || !pureNumber(ratio, number))
+            return false;
+        out = MathStructure(number);
+        for (const Factor &factor : factors)
+            out.multiply(shownFactor(factor, factor.power), true);
+        if (!anyOver)
+            over.set(1, 1, 0);
+        typed = over;
+        if (anyUnder)
+            typed.transform(STRUCT_DIVISION, under);
+        return true;
+    }
+
+    // "100 km/h in mi", "2 €/kg in lb": before is an amount of several units
+    // and the target, one unit (or a power of one), is of the kind of exactly
+    // one of them, with its power; only that one is replaced. "5 g/kg in
+    // g/g": a ratio of one kind (or a number out of amounts of that kind,
+    // "40 g / 80 kg") in the ratio of one unit to itself.
+    bool partialConversion(const MathStructure &before, const MathStructure &target, const std::set<Unit *> &fromUnits,
+                           MathStructure &out, MathStructure &typed) {
+        std::vector<Factor> have, want;
+        if (!unitFactors(before, have) || !unitFactors(target, want) || want.empty())
+            return false;
+        // A temperature in a rate is a difference, a scale is none; units
+        // that are no multiple of their base unit have no rate either.
+        static Unit *const kelvin = CALCULATOR->getUnit("K");
+        auto unfit = [](Unit *unit) { return isTemperatureScale(unit) || unit->hasNonlinearRelationToBase(); };
+        for (const std::vector<Factor> *factors : {&have, &want})
+            for (const Factor &factor : *factors)
+                if (unfit(factor.unit.unit()))
+                    return false;
+        if (want.size() == 2 && want[0].power == 1 && want[1].power == -1 && want[0].unit.unit() == want[1].unit.unit()
+            && prefixOf(want[0].unit) == prefixOf(want[1].unit)) {
+            Unit *unit = want[0].unit.unit();
+            if (unit == kelvin || unit->isCurrency())
+                return false;
+            if (have.empty()) {
+                for (Unit *from : fromUnits)
+                    if (!oneKind(from, unit))
+                        return false;
+                if (fromUnits.empty())
+                    return false;
+            } else if (have.size() != 2 || have[0].power * have[1].power != -1 || !oneKind(have[0].unit.unit(), unit)
+                       || !oneKind(have[1].unit.unit(), unit)) {
+                return false;
+            }
+            return inUnits(before, want, out, typed);
+        }
+        // Watt-hours are read as watts × hours.
+        Unit *watt = CALCULATOR->getUnit("W"), *hour = CALCULATOR->getUnit("h");
+        if (wattHour && want.size() == 2 && want[0].power == 1 && want[1].power == 1 && want[0].unit.unit() == watt
+            && want[1].unit.unit() == hour) {
+            MathStructure unit(wattHour);
+            setTypedPrefix(unit, prefixOf(want[0].unit));
+            want = {{unit, 1}};
+        }
+        if (want.size() != 1 || want[0].power < 1 || have.size() < 2 || want[0].unit.unit() == kelvin)
+            return false;
+        int matches = 0;
+        size_t match = 0;
+        for (size_t i = 0; i < have.size(); ++i) {
+            // The powers of both, whatever side of the '/' the unit is on.
+            MathStructure ratio = shownFactor(have[i], std::abs(have[i].power));
+            ratio.divide(shownFactor(want[0], want[0].power));
+            Number ignored;
+            if (pureNumber(ratio, ignored)) {
+                ++matches;
+                match = i;
+            }
+            if (timedOut)
+                return false;
+        }
+        // The very unit it has already is nothing to convert ("300 €/month
+        // in €" asks for money, which it is not).
+        if (matches != 1
+            || (have[match].unit.unit() == want[0].unit.unit() && prefixOf(have[match].unit) == prefixOf(want[0].unit)))
+            return false;
+        have[match] = {want[0].unit, have[match].power > 0 ? want[0].power : -want[0].power};
+        return inUnits(before, have, out, typed);
     }
 };
 
@@ -1408,6 +1645,7 @@ void Qalc::storeLastAs(int index) {
         typedPrefixes(d->lastTyped, form.prefixes);
         amountPrefixes(d->lastTyped, form.amounts);
         form.rate = typedRate(d->lastTyped);
+        form.plain = plainAmount(d->lastTyped);
         form.powersKnown = unitPowers(d->lastTyped, form.powers);
         UnitPowers same;
         form.sameUnitsKnown = unitPowers(d->lastTyped, same, true);
@@ -1583,6 +1821,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     collectUnits(target, targetUnits);
 
     static const QRegularExpression toWord(QStringLiteral("\\bto\\b"));
+    std::string from = expression;
+    std::set<Unit *> fromUnits;
     if (targetUnits.empty() && english.contains(toWord)) {
         // "to" with something that is not a unit.
         result.error = QStringLiteral("not understood");
@@ -1592,12 +1832,11 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // libqalculate gives a value without a unit the base unit of the
         // target's kind: "1000 to g" would be 1000 kg, "1 to °F" 1 K. Only
         // what was typed before the conversion counts.
-        std::string from = expression, to;
+        std::string to;
         if (CALCULATOR->separateToExpression(from, to, eo)) {
             MathStructure typedFrom;
             CALCULATOR->parse(&typedFrom, from, eo.parse_options);
             d->takeMessages(message);
-            std::set<Unit *> fromUnits;
             collectUnits(typedFrom, fromUnits);
             if (fromUnits.empty()) {
                 result.error = QStringLiteral("Cannot convert: no unit to convert from");
@@ -1622,6 +1861,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     // What a name of this line holds: the value shown, unless said below.
     MathStructure stored;
     bool storedApart = false;
+    // What the line counts as typed for a later line that uses its name.
+    MathStructure countsAs = targetUnits.empty() ? parsed : target;
     if (!targetUnits.empty()) {
         collectUnits(value, resultUnits);
         // The unit alone ("m"), without libqalculate's 1 before it.
@@ -1633,11 +1874,35 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // The result is an amount of the target and nothing else (see
         // landsIn). A target of the inverse kind is asked for: 5 min/km in
         // km/h is 12 km/h, 5 L/100 km in km/L 20 km/L.
-        if (!landsIn(value, unitOnly)) {
+        int power = 0;
+        const bool lands = landsIn(value, unitOnly, power);
+        if (!lands || power != 1) {
             if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
                 qInfo("qalc: %s: not in the target: %s", qPrintable(english), qPrintable(d->print(value, ShownPrecision, true)));
-            result.error = cannot;
-            return d->timedOut ? tooComplex : result;
+            // One unit of what the line comes to may still be the target's
+            // (see partialConversion): the amount as it would be shown
+            // without the conversion. Before a power of the target, too:
+            // 6.5 L / 100 km in mi is 0.105 L/mi, not 2.5e−14 mi².
+            bool partly = false;
+            if (!d->nested && from != expression) {
+                d->nested = true;
+                const bool shown = evaluate(fromStd(from)).ok;
+                d->nested = false;
+                const MathStructure before = d->last;
+                d->lastOk = false;
+                partly = shown && d->partialConversion(before, unitOnly, fromUnits, value, countsAs);
+            }
+            if (d->timedOut)
+                return tooComplex;
+            if (!partly && !lands) {
+                result.error = cannot;
+                return result;
+            }
+            if (partly) {
+                autoPrefixes = false;
+                resultUnits.clear();
+                collectUnits(value, resultUnits);
+            }
         }
         // One temperature converted to or from a scale is an absolute one:
         // below 0 K it exists nowhere ("−300 °C in K" is no −26.85 K). Any
@@ -1674,6 +1939,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         std::map<Unit *, std::set<Prefix *>> prefixes, amounts;
         typedPrefixes(parsed, prefixes);
         amountPrefixes(parsed, amounts);
+        static Unit *const gram = CALCULATOR->getUnit("g");
         Unit *watt = CALCULATOR->getUnit("W");
         Unit *hour = CALCULATOR->getUnit("h");
         // Watts typed with hours stand for watt-hours (kWh is kW × h),
@@ -1983,29 +2249,48 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 collectUnits(value, left);
                 autoPrefixes = autoPrefixes && left.size() <= 1;
             }
+            // An amount of a unit typed without a prefix has libqalculate's:
+            // 6000 m² / 200 cm is 3 km. Not grams, and not energy, which is
+            // shown with the watt's prefix as typed.
+            if (retyped && value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isUnit()
+                && !prefixOf(value[1]) && value[1].unit() != gram && value[1].unit() != d->wattHour
+                && !value[1].unit()->isCurrency()) {
+                dropNullPrefixes(value);
+                autoPrefixes = true;
+            }
         } else {
             value = six;
             // An amount of a unit's reciprocal keeps the prefix it has: 1 /
             // (2 W) is 0.5 W^−1, not 500 kW^−1.
+            // Grams without a prefix would print as kilograms then; they
+            // get libqalculate's prefix: 100 / (2 g) is 50 g^−1.
             autoPrefixes = !(value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isPower()
-                             && value[1][0].isUnit() && value[1][1].isNumber() && value[1][1].number().isNegative());
+                             && value[1][0].isUnit() && value[1][1].isNumber() && value[1][1].number().isNegative())
+                           || (value[1][0].unit() == gram && !prefixOf(value[1][0]));
         }
         if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
             qInfo("qalc: %s: 0.6.4 %s, shown %s", qPrintable(english), qPrintable(d->print(six, ShownPrecision, true)),
                   newer ? "the newer rules" : "0.6.4's");
-        // An amount of a unit typed with one prefix only, and typed as an
-        // amount's unit, keeps the prefix: 0.5 m stays 0.5 m (libqalculate
-        // would show 500 mm), 250 g stays 250 g. A unit typed only inside a
-        // quotient or a power keeps libqalculate's prefix: 5 L/m² is 5 mm.
+        // An amount of a unit typed with one prefix only (or none), and
+        // typed as an amount's unit, has libqalculate's prefix, as in 0.6.4
+        // (500 m + 500 m is 1 km, 1 L / 4 is 250 mL), but for plain grams:
+        // never typed with a prefix and with no other unit of mass, they
+        // stay grams (800 g + 300 g is 1,100 g). So does a unit that would
+        // not read back (see prefixReadsBack).
         if (autoPrefixes && value.isMultiplication() && value.size() == 2 && value[0].isNumber() && value[1].isUnit()
             && !value[1].unit()->isCurrency() && amounts.count(value[1].unit()) && prefixes[value[1].unit()].size() == 1) {
             Prefix *typedPrefix = *prefixes[value[1].unit()].begin();
-            if (Prefix *now = prefixOf(value[1]))
-                value[0].number() *= now->value();
-            if (typedPrefix)
-                value[0].number() /= typedPrefix->value();
-            setTypedPrefix(value[1], typedPrefix);
-            autoPrefixes = false;
+            bool pureGrams = value[1].unit() == gram && !typedPrefix;
+            for (Unit *unit : typed)
+                pureGrams = pureGrams && (unit == gram || !oneKind(unit, gram));
+            if (pureGrams || !d->prefixReadsBack(value)) {
+                if (Prefix *now = prefixOf(value[1]))
+                    value[0].number() *= now->value();
+                if (typedPrefix)
+                    value[0].number() /= typedPrefix->value();
+                setTypedPrefix(value[1], typedPrefix);
+                autoPrefixes = false;
+            }
         }
         // A line that is one temperature changed by kelvins is shown in its
         // scale (20 °C + 5 K = 25 °C); its name holds 0.6.4's kelvins.
@@ -2190,6 +2475,22 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         result.fixedRate = anyFixed && result.currencies.isEmpty();
     }
 
+    // Cents that come to a euro or more are shown in euro: 5 ct × 30 is
+    // 1.50 €. An amount just typed stays as typed, and the name of the line
+    // holds the cents, so it calculates like the line typed in its place.
+    static Unit *const cent = CALCULATOR->getUnit("eurocent"), *const euro = CALCULATOR->getUnit("EUR");
+    if (targetUnits.empty() && cent && euro && value.isMultiplication() && isAmountOf(value, cent) && !plainAmount(parsed)) {
+        Number size = value[0].number();
+        size.abs();
+        if (size.isGreaterThanOrEqualTo(100)) {
+            if (!storedApart)
+                stored = value;
+            storedApart = true;
+            value[0].number() /= 100;
+            value[1].setUnit(euro);
+        }
+    }
+
     result.ok = true;
     result.hasUnit = !resultUnits.empty();
     result.text = d->show(value, autoPrefixes);
@@ -2224,7 +2525,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         stored = value;
     dropNullPrefixes(stored);
     d->last = stored;
-    d->lastTyped = targetUnits.empty() ? parsed : target;
+    d->lastTyped = countsAs;
     d->lastOk = true;
     return result;
 }
