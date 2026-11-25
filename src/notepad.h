@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QMap>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
@@ -12,6 +13,7 @@
 #include <functional>
 
 #include "aihelper.h"
+#include "freetext.h"
 
 // The Standard mode: a notepad of calculations. Every line is calculated on
 // its own while it is typed and shows its result beside it; a line
@@ -28,6 +30,18 @@
 //   question  a word or number means two things; calc asks first
 //   error     not understood, or a calculation error; never a number
 //   asking    not understood by calc; the AI fallback is being asked
+//
+// Never a number where calc cannot be sure of it (owner decisions after
+// 0.8.0's review): money and a unit next to each other with no operator
+// ("45 € Bar", "Monat 50 €", "(20 €) h", a name holding money: "Miete h")
+// is an error that says to write × or / (FreeText::Translation::moneyUnit);
+// a raised digit behind a gap after another power ("2² ³", "2^3 ²") is not
+// understood; a temperature difference in kelvins is not converted onto a
+// scale ("30 °C − 20 °C + 5 K in °C", Qalc); a long line whose only digits
+// stand inside words ("H2O", "A4") is a note. A word calc reads itself that
+// a line above tried as a name ("Stunden = 8") gets a hint instead of a
+// number where a later line uses it bare ("Stunden × 20 €"); with a number
+// it is the unit as always ("3 Stunden"), see FreeText::Context.
 //
 // AI fallback (aihelper.h): a line calc does not understand is sent to a
 // small model at OpenRouter once it is finished (the cursor has left it),
@@ -168,6 +182,7 @@ private:
         // reads as if it had been typed there, so "Preis - Rabatt" takes
         // 15 % off.
         QString percent;
+        bool money; // its line is an amount of money ("Miete = 850 €")
     };
     // A name's entry from the map of its line.
     static Env envOf(const QVariantMap &map, int line);
@@ -179,7 +194,9 @@ private:
         QHash<QString, int> latest;        // lower-case name -> its last definition in env
         QHash<QString, QList<int>> all;    // lower-case name -> every definition in env
         int maxWords = 0;                  // the most words a name has
+        QSet<QString> refused;             // lower case: calc's own words tried as a name
         void add(const Env &e);
+        void addRefused(const QVariantMap &map); // the map of a line above
     };
     // A line's names replaced by the references calc calculates with.
     struct Resolved {
@@ -189,6 +206,7 @@ private:
         // A name that calc could read as its own words, right after an
         // amount ("1000 € pro Kopf" with the name "pro Kopf").
         QString afterAmount;
+        FreeText::Context context;             // the money among the references
         QList<int> used;                       // the reference slots used
         QList<int> names;                      // each name used, as its index in Names::env (percentages too)
         // Where the names stood: in the typed expression and in text.

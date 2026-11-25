@@ -51,10 +51,40 @@ public:
         // Where the conversion word ("in", "to", "→") starts in the input;
         // -1 without a conversion.
         int conversionAt = -1;
+        // Money and a unit next to each other with no operator between them
+        // ("45 € Bar", "Monat 50 €", "(20 €) h"), as typed; empty for none.
+        // libqalculate would multiply the two, so nothing may be calculated
+        // then. A price per unit multiplies as always ("12 €/h 3 h", "(2 h)
+        // 20 €/h"), as does a name behind a unit ("3 h Lohn"). Only set when
+        // every word is understood.
+        QString moneyUnit;
+        // A word of Context::refusedNames used bare (see there), as typed
+        // and in English ("Stunden", "h"); nothing may be calculated then.
+        QString refusedName;
+        QString refusedEnglish;
+        // The word is a constant ("pi"), not a unit.
+        bool refusedConstant = false;
+    };
+
+    // What the lines above a line say about its words.
+    struct Context {
+        // References ("zzcalcref3") that hold an amount of money.
+        QSet<QString> moneyReferences;
+        // Words calc reads itself that a line above tried to use as a name,
+        // in lower case ("stunden" after "Stunden = 8"). One of them used
+        // bare is most likely that name: at the start, behind an operator or
+        // an opening parenthesis, with no number on either side. It is a
+        // unit as always behind a number or another unit ("3 Stunden", "5 kW
+        // h"), in front of a number ("EUR 20"), in a price or rate per unit
+        // ("20 €/h", "20 € pro Stunde") and as the target of a conversion;
+        // divided by with a space or a word ("160 € / Stunden", "durch
+        // Stunden") it is used as a value.
+        QSet<QString> refusedNames;
     };
 
     // choices: question key -> option id.
-    static Translation translate(const QString &input, const QMap<QString, QString> &choices = {});
+    static Translation translate(const QString &input, const QMap<QString, QString> &choices = {},
+                                 const Context &context = Context());
 
     // True for a word FreeText reads itself (a unit, function, operator or
     // conversion word, or "kb", "Pfund" that ask), spelled as calc reads
@@ -102,4 +132,8 @@ public:
     // fallback replaces exactly these with placeholders before anything
     // leaves the computer.
     static QList<QPair<int, int>> numberSpans(const QString &input);
+    // Whether a digit stands outside a word ("5", "5 kg", "3D", but not
+    // "H2O" or "A4"): where translate() would find a number. One pass over
+    // the characters, for lines too long to be read.
+    static bool hasNumber(const QString &input);
 };

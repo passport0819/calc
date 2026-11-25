@@ -62,6 +62,19 @@ using UnitPowers = std::map<Unit *, int>;
 // alone ("€/kWh", not "100 km / 8 L").
 using TypedQuotient = std::pair<UnitPowers, bool>;
 
+// How temperatures of a scale (°C, °F) take part in an amount. One of them
+// makes it a temperature, one taken from another a difference; beside
+// kelvins libqalculate gives the difference in kelvins.
+struct Temperatures {
+    double scales = 0;       // temperatures of a scale, the subtracted ones negative
+    bool subtracted = false; // one was subtracted
+    bool kelvins = false;    // kelvins take part
+    bool any() const { return scales != 0 || subtracted || kelvins; }
+    // "30 °C − 20 °C + 5 K", "300 K − 20 °C": a number of kelvins that is
+    // no temperature. "30 °C − 20 °C + 10 °C + 5 K" is one again.
+    bool difference() const { return subtracted && kelvins && scales < 0.999; }
+};
+
 // What a notepad reference was typed as ("6.5 L / 100 km"), where its value
 // has lost the units typed (libqalculate keeps L / km as m²). The unit a
 // result comes back in is chosen from these, so a line that uses the name
@@ -70,6 +83,7 @@ using TypedQuotient = std::pair<UnitPowers, bool>;
 // walking every use again would take uses^depth steps (a compound-interest
 // sheet uses each year twice in the next).
 struct TypedForm {
+    Temperatures temperatures;                      // of the value it holds
     std::vector<Unit *> units;                      // in typing order, each once
     std::map<Unit *, std::set<Prefix *>> prefixes;  // the prefixes each was typed with
     std::map<Unit *, std::set<Prefix *>> amounts;   // the same for units typed as an amount's unit (250 g)
@@ -483,6 +497,65 @@ Unit *scaleChangedByKelvins(const MathStructure &parsed) {
         ++kelvins;
     }
     return scale && kelvins > 0 ? scale : nullptr;
+}
+
+// How temperatures take part in m as typed (see Temperatures).
+Temperatures temperaturesIn(const MathStructure &m) {
+    static Unit *const kelvin = CALCULATOR->getUnit("K");
+    Temperatures t;
+    if (const TypedForm *form = typedFormOf(m))
+        return form->temperatures;
+    Unit *unit = m.isUnit() ? m.unit() : typedAmountUnit(m);
+    if (unit) {
+        t.scales = isTemperatureScale(unit) ? 1 : 0;
+        t.kelvins = unit == kelvin;
+        return t;
+    }
+    auto scaled = [](Temperatures part, double by) {
+        part.scales *= by;
+        return part;
+    };
+    if (m.isAddition()) {
+        for (size_t i = 0; i < m.size(); ++i) {
+            const Temperatures term = temperaturesIn(m[i]);
+            t.scales += term.scales;
+            t.subtracted = t.subtracted || term.subtracted || term.scales < 0;
+            t.kelvins = t.kelvins || term.kelvins;
+        }
+        return t;
+    }
+    if (m.isNegate() && m.size() == 1)
+        return scaled(temperaturesIn(m[0]), -1);
+    if (m.isMultiplication() || m.isDivision()) {
+        // One factor with temperatures, times or divided by plain numbers
+        // and other units; anything else is no amount of temperature.
+        double by = 1;
+        int found = 0;
+        for (size_t i = 0; i < m.size(); ++i) {
+            if (m[i].isNumber()) {
+                const double number = m[i].number().floatValue();
+                by *= m.isDivision() && i > 0 ? (number != 0 ? 1 / number : 0) : number;
+                continue;
+            }
+            if (m[i].isInverse() && m[i].size() == 1 && m[i][0].isNumber()) {
+                const double number = m[i][0].number().floatValue();
+                by *= number != 0 ? 1 / number : 0;
+                continue;
+            }
+            const Temperatures factor = temperaturesIn(m[i]);
+            if (!factor.any())
+                continue;
+            if (m.isDivision() && i > 0)
+                return {};
+            ++found;
+            t = factor;
+        }
+        return found == 1 ? scaled(t, by) : Temperatures();
+    }
+    // The size of a difference is one too.
+    if (m.isFunction() && m.size() == 1 && m.function() == CALCULATOR->getActiveFunction("abs"))
+        return temperaturesIn(m[0]);
+    return t;
 }
 
 // The temperature unit of a line that is one temperature amount alone
@@ -988,6 +1061,7 @@ struct Qalc::Private {
     MathStructure last;
     // What the last line was typed as (its target when it converts).
     MathStructure lastTyped;
+    Temperatures lastTemperatures; // how temperatures take part in last
     bool lastOk = false;
     Unit *wattHour = nullptr;
 
@@ -1408,6 +1482,7 @@ void Qalc::storeLastAs(int index) {
         typedPrefixes(d->lastTyped, form.prefixes);
         amountPrefixes(d->lastTyped, form.amounts);
         form.rate = typedRate(d->lastTyped);
+        form.temperatures = d->lastTemperatures;
         form.powersKnown = unitPowers(d->lastTyped, form.powers);
         UnitPowers same;
         form.sameUnitsKnown = unitPowers(d->lastTyped, same, true);
@@ -1638,6 +1713,15 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 qInfo("qalc: %s: not in the target: %s", qPrintable(english), qPrintable(d->print(value, ShownPrecision, true)));
             result.error = cannot;
             return d->timedOut ? tooComplex : result;
+        }
+        // A difference of temperatures in kelvins has no place on a scale:
+        // "30 °C − 20 °C + 5 K in °C" is no −258.15 °C.
+        for (Unit *unit : targetUnits) {
+            if (isTemperatureScale(unit) && temperaturesIn(parsed).difference()) {
+                result.error = QStringLiteral("A temperature difference cannot be converted to %1")
+                                   .arg(Private::displayNames(d->print(unitOnly, ShownPrecision, true, false, false)));
+                return d->timedOut ? tooComplex : result;
+            }
         }
         // One temperature converted to or from a scale is an absolute one:
         // below 0 K it exists nowhere ("−300 °C in K" is no −26.85 K). Any
@@ -2192,6 +2276,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
 
     result.ok = true;
     result.hasUnit = !resultUnits.empty();
+    if (Unit *unit = value.isUnit() ? value.unit() : typedAmountUnit(value))
+        result.money = unit->isCurrency();
     result.text = d->show(value, autoPrefixes);
     if (!result.hasUnit && value.isNumber())
         result.number = d->print(value, NumberPrecision, false);
@@ -2225,6 +2311,13 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     dropNullPrefixes(stored);
     d->last = stored;
     d->lastTyped = targetUnits.empty() ? parsed : target;
+    // A name that holds an amount of a scale holds a temperature, whatever
+    // it was worked out from ("D = 30 °C − 20 °C" is 10 °C in "D + 2 K").
+    d->lastTemperatures = Temperatures();
+    if (Unit *unit = typedAmountUnit(stored); unit && isTemperatureScale(unit))
+        d->lastTemperatures.scales = 1;
+    else
+        d->lastTemperatures = temperaturesIn(parsed);
     d->lastOk = true;
     return result;
 }

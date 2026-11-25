@@ -42,6 +42,8 @@ public:
         // "Cannot convert to m", "not understood").
         QString error;
         bool hasUnit = false;
+        // An amount of money ("850 €"), not a price per unit.
+        bool money = false;
         // The currencies a rate was needed for ("USD"), and the date and
         // source of the oldest of their rates: ratesSource is "ECB",
         // "market" or "ECB, market". fixedRate: only old euro currencies

@@ -217,8 +217,9 @@ QString percentText(const QString &number) {
 // reading 10,000 terms ("1 + 1 + …", a pasted column) takes libqalculate
 // seconds, and 5,000 nested parentheses as long, while the window waits.
 // Such a line is never read as a whole, not even by FreeText (a pasted row
-// of "5 € 5 € …" takes it seconds): one with a digit is refused at once,
-// one without any is a long line of words and stays a note.
+// of "5 € 5 € …" takes it seconds): one with a digit outside a word is
+// refused at once, one without any ("H2O", "A4" are words) is a long line
+// of words and stays a note, as a short one does.
 constexpr int MaxExpressionLength = 2000;
 // A line longer than this is a note without being looked at at all.
 constexpr int MaxLineLength = 20000;
@@ -388,9 +389,23 @@ void Notepad::Names::add(const Env &e) {
     env << e;
 }
 
+void Notepad::Names::addRefused(const QVariantMap &map) {
+    const QString name = map.value("refusedName").toString();
+    if (!name.isEmpty())
+        refused.insert(name);
+}
+
 Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) const {
     Resolved r;
     r.text = expr;
+    // Of the words refused as names only those in the line, so a result
+    // depends on nothing else (reuseKey).
+    if (!names.refused.isEmpty())
+        for (const QPair<int, int> &word : wordsOf(expr)) {
+            const QString w = expr.mid(word.first, word.second - word.first).toLower();
+            if (names.refused.contains(w))
+                r.context.refusedNames.insert(w);
+        }
     if (names.env.isEmpty())
         return r;
     // Where each name stands in the line, by its last definition.
@@ -461,6 +476,8 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
         }
         if (e.percent.isEmpty())
             r.placeholders.insert(Qalc::referenceName(slot), e.name);
+        if (e.money)
+            r.context.moneyReferences.insert(Qalc::referenceName(slot));
         r.used << slot;
         r.names << at;
     }
@@ -491,7 +508,8 @@ int Notepad::Resolved::typedAt(int at) const {
 }
 
 Notepad::Env Notepad::envOf(const QVariantMap &map, int line) {
-    return Env{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString()};
+    return Env{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString(),
+               map.value("money").toBool()};
 }
 
 QString Notepad::reuseKey(int index, const QString &line, const Names &names) const {
@@ -513,6 +531,9 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names) co
     out << sep << r.text << sep << r.unusable << sep << r.afterAmount << sep;
     for (const int slot : r.used)
         out << slot << '=' << m_slotVersions.value(slot) << ' ';
+    QStringList refused(r.context.refusedNames.cbegin(), r.context.refusedNames.cend());
+    refused.sort();
+    out << sep << refused.join(QLatin1Char(' '));
     const QMap<QString, QString> choices = choicesFor(line);
     for (auto it = choices.cbegin(); it != choices.cend(); ++it)
         out << sep << it.key() << '=' << it.value();
@@ -653,6 +674,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         map["state"] = QStringLiteral("error");
         map["message"] = QStringLiteral("“%1” is a word calc reads itself; choose another name").arg(parts.name);
         map["name"] = QString();
+        // The lines below that use the word as if it were the name say so.
+        map["refusedName"] = parts.name.toLower();
         return map;
     }
     // "5 + 3 =", "total = 5 + 3 =": the '=' asks for the result calc shows
@@ -667,9 +690,7 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     }
 
     if (expr.size() > MaxExpressionLength) {
-        const bool digit = expr.size() <= MaxLineLength
-                           && std::any_of(expr.cbegin(), expr.cend(), [](QChar c) { return c.isDigit(); });
-        if (!digit) {
+        if (expr.size() > MaxLineLength || !FreeText::hasNumber(expr)) {
             map["state"] = QStringLiteral("note");
             return map;
         }
@@ -695,7 +716,18 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     const QHash<QString, QString> &placeholders = resolved.placeholders;
 
     const QMap<QString, QString> choices = choicesFor(choiceKey);
-    const FreeText::Translation t = FreeText::translate(withReferences, choices);
+    const FreeText::Translation t = FreeText::translate(withReferences, choices, resolved.context);
+    // Words as typed: a name stands where its reference was put (with a
+    // space on each side) for the calculation.
+    auto asTyped = [&placeholders](QString words) {
+        for (auto it = placeholders.cbegin(); it != placeholders.cend(); ++it) {
+            words.replace(QLatin1Char(' ') + it.key() + QLatin1Char(' '), it.value());
+            words.replace(it.key() + QLatin1Char(' '), it.value());
+            words.replace(QLatin1Char(' ') + it.key(), it.value());
+            words.replace(it.key(), it.value());
+        }
+        return words;
+    };
 
     QVariantList remembered;
     const QMap<QString, QString> once = m_lineChoices.value(choiceKey);
@@ -709,6 +741,25 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         map["questions"] = questionList(t.questions);
         return map;
     }
+    // Before "not understood", which the AI may be asked about: it would
+    // read the word as the unit, too.
+    if (t.hasValue && !t.refusedName.isEmpty()) {
+        QString reading = t.refusedEnglish;
+        if (!t.refusedConstant) {
+            // The unit's long name, from "1 hour".
+            const Qalc::Result unit = Qalc::instance().evaluate(QStringLiteral("1 ") + t.refusedEnglish);
+            static const QRegularExpression one(QStringLiteral("^1(?:\\s*[×·])?\\s*"));
+            if (unit.ok)
+                reading = QString(unit.readAs).remove(one);
+            if (reading.startsWith(QLatin1Char('(')) && wrapsWhole(reading, 0))
+                reading = reading.mid(1, reading.size() - 2);
+        }
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("“%1” was not accepted as a name above; it is read as the %2 %3")
+                             .arg(t.refusedName, t.refusedConstant ? QStringLiteral("constant") : QStringLiteral("unit"),
+                                  reading);
+        return map;
+    }
     if (t.currency) {
         map["state"] = QStringLiteral("error");
         map["message"] = QStringLiteral("No exchange rate for “%1”").arg(t.unknownWord);
@@ -720,14 +771,14 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
             return map;
         }
         map["state"] = QStringLiteral("error");
-        // The words as typed: a name stands where its reference was put
-        // (with a space on each side) for the calculation.
-        QString word = t.unknownWord;
-        for (auto it = resolved.placeholders.cbegin(); it != resolved.placeholders.cend(); ++it) {
-            word.replace(QLatin1Char(' ') + it.key() + QLatin1Char(' '), it.value());
-            word.replace(it.key(), it.value());
-        }
-        map["message"] = QStringLiteral("not understood: “%1”").arg(word);
+        map["message"] = QStringLiteral("not understood: “%1”").arg(asTyped(t.unknownWord));
+        return map;
+    }
+    if (!t.moneyUnit.isEmpty()) {
+        // Not "not understood" either: the message says what to write.
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("“%1”: write × or / between money and unit, or leave the unit out")
+                             .arg(asTyped(t.moneyUnit));
         return map;
     }
     if (t.english.trimmed().isEmpty()) {
@@ -752,6 +803,7 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     map["number"] = r.number;
     map["readAs"] = readAs;
     map["hasUnit"] = r.hasUnit;
+    map["money"] = r.money;
     // "Rabatt = 15 %": a name for a percentage, used as one below. Only a
     // line that is exactly a number and a percent sign or word, not a
     // share calculated ("15 % von 200"); any space between them (a no-break
@@ -813,6 +865,7 @@ void Notepad::recalculate(int from) {
         const QString name = map.value("name").toString();
         if (!name.isEmpty())
             names.add(envOf(map, i));
+        names.addRefused(map);
     }
     for (int i = from; i < m_lineTexts.size(); ++i) {
         const QString &text = m_lineTexts.at(i);
@@ -846,6 +899,7 @@ void Notepad::recalculate(int from) {
             }
             names.add(envOf(map, i));
         }
+        names.addRefused(map);
         m_lines << map;
         m_calculated << Calculated{key, name.isEmpty() ? 0 : m_slotVersions.value(slot)};
     }
