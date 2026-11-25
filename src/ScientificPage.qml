@@ -8,6 +8,7 @@ Item {
 
     property bool showMemoryListKey: true
     signal openMemoryList()
+    signal displayMenuRequested(Item item, point position)
 
     // The 2nd key of the keypad, and the 2nd/hyp toggles of the flyout.
     property bool second: false
@@ -52,8 +53,10 @@ Item {
         NumberDisplay {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.round(Math.max(theme.fontSize * 5, Math.min(theme.fontSize * 11, page.height * 0.2)))
+            id: numberDisplay
             expression: calc.expression
             value: calc.display
+            onMenuRequested: (position) => page.displayMenuRequested(numberDisplay, position)
         }
 
         Item {

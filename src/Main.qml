@@ -52,6 +52,9 @@ ApplicationWindow {
     function setMode(newMode, category) {
         if (newMode === "converter" && category !== undefined)
             converter.category = category
+        // A tab stop that goes must not be where the keyboard is.
+        if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date")
+            keyHandler.forceActiveFocus()
         calc.scientific = newMode === "scientific"
         mode = newMode
         session.mode = newMode
@@ -77,6 +80,7 @@ ApplicationWindow {
 
     function closeTopPopup() {
         if (aiSettings.visible) { aiSettings.close(); return true }
+        if (displayMenu.visible) { displayMenu.close(); return true }
         if (help.visible) { help.close(); return true }
         if (navigation.visible) { navigation.close(); return true }
         if (pageLoader.item && pageLoader.item.closePopups())
@@ -112,14 +116,22 @@ ApplicationWindow {
         return keyHandler
     }
 
+    // The keys of a tab stop go through here first (CalcKey, UnitPicker).
+    readonly property alias typingTarget: keyHandler
+
+    // The converter and date calculation have stops for Tab.
+    readonly property bool tabMode: mode === "converter" || mode === "date"
+
     // The keyboard always belongs to the calculator: whenever focus ends up
-    // nowhere, on the window itself, or somewhere outside an open popup, it
-    // goes back to the key handler (or the notepad). Keys never stop working
-    // after a click.
+    // nowhere, on the window itself, or somewhere outside an open popup or a
+    // tab stop, it goes back to the key handler (or the notepad). Keys never
+    // stop working after a click.
     function restoreKeyFocus() {
         const target = keyTarget()
         const item = win.activeFocusItem
         if (item === target)
+            return
+        if (item && item.tabStop === true && tabMode && !aiSettings.visible)
             return
         if (item && insideOverlay(item) && (!aiSettings.visible || insideDialog(item)))
             return
@@ -137,7 +149,11 @@ ApplicationWindow {
     }
 
     function copyNumber() {
-        clipboard.text = activeEngine.copyText()
+        copyToClipboard(activeEngine.copyText())
+    }
+
+    function copyToClipboard(text) {
+        clipboard.text = text
         clipboard.selectAll()
         clipboard.copy()
         clipboard.text = ""
@@ -182,6 +198,12 @@ ApplicationWindow {
         onActivated: win.copyNumber()
     }
     Shortcut {
+        sequence: "Ctrl+Shift+C"
+        context: Qt.ApplicationShortcut
+        enabled: win.mode === "converter" && !win.dialogOpen
+        onActivated: win.copyToClipboard(converter.copyConverted())
+    }
+    Shortcut {
         sequences: [StandardKey.Paste]
         context: Qt.ApplicationShortcut
         enabled: win.mode !== "standard" && !win.dialogOpen
@@ -205,6 +227,13 @@ ApplicationWindow {
             }
             if (event.text === "?") {
                 help.visible ? help.close() : help.open()
+                event.accepted = true
+                return
+            }
+            // The navigation pane takes the arrows, Enter and Space. (A
+            // choice closes it at once, and the key is still used up.)
+            if (navigation.visible && !help.visible && !aiSettings.visible) {
+                navList.handleKey(event)
                 event.accepted = true
                 return
             }
@@ -239,11 +268,18 @@ ApplicationWindow {
                 y: 4
                 width: parent.height - 8
                 height: parent.height - 8
+                // The category selector, so it is a stop where Tab has some.
+                tabStop: win.tabMode
                 Accessible.name: qsTr("Open navigation")
                 contentItem: Item {
                     Glyph { anchors.centerIn: parent; name: "menu"; width: theme.fontSize * 1.5; height: width }
                 }
-                onClicked: navigation.open()
+                onClicked: {
+                    navigation.open()
+                    // By keyboard the pane starts at the current entry.
+                    if (activeFocus)
+                        navList.marked = navList.currentEntry()
+                }
             }
 
             Label {
@@ -333,6 +369,7 @@ ApplicationWindow {
         ScientificPage {
             showMemoryListKey: !win.paneShown
             onOpenMemoryList: win.showList("memory")
+            onDisplayMenuRequested: (item, position) => displayMenu.show(-1, item, position)
         }
     }
     Component {
@@ -343,7 +380,56 @@ ApplicationWindow {
         }
     }
     Component { id: datePage; DatePage {} }
-    Component { id: converterPage; ConverterPage {} }
+    Component {
+        id: converterPage
+        ConverterPage {
+            onDisplayMenuRequested: (field, item, position) => displayMenu.show(field, item, position)
+        }
+    }
+
+    // Right-click on the number (Scientific) or on a value of the converter.
+    // The notepad has the menu of a text field, with Copy and Paste in it.
+    Menu {
+        id: displayMenu
+        // The converter's field it was opened on, else -1.
+        property int field: -1
+        function show(index, item, position) {
+            field = index
+            popup(item, position)
+        }
+        padding: 4
+        Material.roundedScale: theme.radius
+        onClosed: win.restoreKeyFocus()
+        background: Rectangle {
+            implicitWidth: Math.round(theme.fontSize * 10)
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+        MenuItem {
+            objectName: "displayMenuCopy"
+            text: qsTr("Copy")
+            // The number as Ctrl+C copies it, or the converted value as
+            // Ctrl+Shift+C does.
+            onTriggered: {
+                if (displayMenu.field >= 0 && converter.activeField !== displayMenu.field)
+                    win.copyToClipboard(converter.copyConverted())
+                else
+                    win.copyNumber()
+            }
+        }
+        MenuItem {
+            objectName: "displayMenuPaste"
+            text: qsTr("Paste")
+            // Into the field that was clicked, like typing after a click.
+            onTriggered: {
+                if (displayMenu.field >= 0)
+                    converter.activeField = displayMenu.field
+                win.pasteNumber()
+            }
+        }
+    }
 
     // The navigation pane: the calculators, then the converter categories.
     Drawer {
@@ -357,6 +443,7 @@ ApplicationWindow {
         dragMargin: 0
         focus: false
         Material.roundedScale: theme.radius
+        onAboutToShow: navList.marked = -1
         onClosed: win.restoreKeyFocus()
 
         background: Rectangle {
@@ -390,12 +477,67 @@ ApplicationWindow {
                     items.push({mode: "converter", category: i, t: names[i]})
                 items.push({header: qsTr("Settings")})
                 items.push({mode: "ai", t: qsTr("AI for sentences")})
+                items.push({mode: "ontop", t: qsTr("Keep on top")})
                 return items
+            }
+
+            // The entry the arrow keys have reached; none before one was
+            // pressed, so Enter alone changes nothing.
+            property int marked: -1
+            onMarkedChanged: if (marked >= 0) positionViewAtIndex(marked, ListView.Contain)
+
+            function isCurrent(entry) {
+                return win.mode === entry.mode && (entry.mode !== "converter" || converter.category === entry.category)
+            }
+            function currentEntry() { return model.findIndex(isCurrent) }
+            function isChoice(entry) {
+                return entry.header === undefined && (entry.mode !== "ontop" || keepOnTop.available)
+            }
+            function activate(entry) {
+                if (entry.mode === "ai") {
+                    navigation.close()
+                    aiSettings.open()
+                } else if (entry.mode === "ontop") {
+                    keepOnTop.on = !keepOnTop.on
+                } else {
+                    win.setMode(entry.mode, entry.category)
+                }
+            }
+            function handleKey(event) {
+                const last = model.length - 1
+                const step = event.key === Qt.Key_Up || event.key === Qt.Key_End ? -1 : 1
+                let next = marked >= 0 ? marked : currentEntry()
+                switch (event.key) {
+                case Qt.Key_Up:
+                case Qt.Key_Down:
+                    next += step
+                    break
+                case Qt.Key_Home:
+                    next = 0
+                    break
+                case Qt.Key_End:
+                    next = last
+                    break
+                case Qt.Key_Return:
+                case Qt.Key_Enter:
+                case Qt.Key_Space:
+                    if (marked >= 0 && !event.isAutoRepeat)
+                        activate(model[marked])
+                    return
+                default:
+                    return
+                }
+                while (next >= 0 && next <= last && !isChoice(model[next]))
+                    next += step
+                if (next >= 0 && next <= last)
+                    marked = next
             }
 
             delegate: Item {
                 id: navItem
                 required property var modelData
+                required property int index
+                readonly property bool onTop: modelData.mode === "ontop"
                 width: ListView.view.width
                 height: modelData.header !== undefined ? Math.round(theme.fontSize * 2.6)
                                                        : Math.round(theme.fontSize * 3)
@@ -412,9 +554,18 @@ ApplicationWindow {
                     bottomPadding: 4
                 }
 
+                // A disabled key is not hovered itself.
+                HoverHandler {
+                    id: navHover
+                    enabled: navItem.onTop
+                }
+                ToolTip.visible: navHover.hovered && !keepOnTop.available
+                ToolTip.text: navItem.onTop ? keepOnTop.unavailableReason : ""
+
                 CalcKey {
-                    readonly property bool current: win.mode === navItem.modelData.mode
-                        && (navItem.modelData.mode !== "converter" || converter.category === navItem.modelData.category)
+                    readonly property bool current: navList.isCurrent(navItem.modelData)
+                    enabled: navList.isChoice(navItem.modelData)
+                    ring: navList.marked === navItem.index
                     visible: navItem.modelData.header === undefined
                     objectName: navItem.modelData.mode === "converter" ? "nav_converter_" + navItem.modelData.category
                                                                        : "nav_" + navItem.modelData.mode
@@ -428,13 +579,21 @@ ApplicationWindow {
                     textAlignment: Text.AlignLeft
                     leftPadding: 16
                     Accessible.name: text
-                    onClicked: {
-                        if (navItem.modelData.mode === "ai") {
-                            navigation.close()
-                            aiSettings.open()
-                        } else {
-                            win.setMode(navItem.modelData.mode, navItem.modelData.category)
-                        }
+                    Accessible.role: navItem.onTop ? Accessible.CheckBox : Accessible.Button
+                    Accessible.checkable: navItem.onTop
+                    Accessible.checked: navItem.onTop && keepOnTop.on
+                    Accessible.description: navItem.onTop ? keepOnTop.unavailableReason : ""
+                    onClicked: navList.activate(navItem.modelData)
+
+                    Label {
+                        objectName: "ontopState"
+                        visible: navItem.onTop && keepOnTop.available
+                        anchors.right: parent.right
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: keepOnTop.on ? qsTr("On") : qsTr("Off")
+                        color: keepOnTop.on ? theme.accent : theme.muted
+                        font.pixelSize: Math.round(theme.fontSize * 1.1)
                     }
 
                     Rectangle {

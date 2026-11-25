@@ -15,6 +15,13 @@ Item {
     // Lets the number wrap at its group spaces onto up to four lines.
     property bool wrap: false
 
+    // Right-click: the page that has a menu for it opens it there.
+    signal menuRequested(point position)
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: (eventPoint) => root.menuRequested(eventPoint.position)
+    }
+
     Label {
         id: expressionLine
         objectName: "expression"

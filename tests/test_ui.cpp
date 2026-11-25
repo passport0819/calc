@@ -24,6 +24,7 @@
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
+#include "keepontop.h"
 #include "notepad.h"
 #include "ratetable.h"
 #include "programmer.h"
@@ -49,6 +50,9 @@ class UiTests : public QObject {
     DateCalc *m_datecalc = nullptr;
     Session *m_session = nullptr;
     Notepad *m_notepad = nullptr;
+    KeepOnTop *m_keepOnTop = nullptr;
+    // What KeepOnTop would have run; the tests never reach a compositor.
+    QList<QStringList> m_commands;
     QString m_startMode;
     bool m_startScientific = false;
     QQmlApplicationEngine *m_engine = nullptr;
@@ -195,6 +199,32 @@ class UiTests : public QObject {
 
     QString focusName() const {
         return m_window->activeFocusItem() ? m_window->activeFocusItem()->objectName() : QStringLiteral("<none>");
+    }
+
+    // The converter's two units, by abbreviation.
+    void setUnits(const QString &from, const QString &to) {
+        const QVariantList units = m_converter->currentUnits();
+        for (int i = 0; i < units.size(); ++i) {
+            const QString abbreviation = units[i].toMap().value("abbreviation").toString();
+            if (abbreviation == from)
+                m_converter->setFromUnit(i);
+            if (abbreviation == to)
+                m_converter->setToUnit(i);
+        }
+        settle();
+    }
+
+    // Whether the frame that shows where the keyboard is lies around item.
+    bool ringOf(QQuickItem *item) const {
+        QQuickItem *background = item ? item->property("background").value<QQuickItem *>() : nullptr;
+        return background && QQmlProperty::read(background, "border.width").toInt() >= 2
+            && QQmlProperty::read(background, "border.color").value<QColor>() == m_theme->accent();
+    }
+
+    void rightClick(QQuickItem *item) {
+        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre.toPoint());
+        settle();
     }
 
     // The popup an item belongs to (its ancestor right below the overlay),
@@ -362,6 +392,13 @@ private slots:
         m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
         m_session->attachNotepad(m_notepad);
 
+        m_keepOnTop = new KeepOnTop;
+        m_keepOnTop->setBackend(KeepOnTop::Hyprland);
+        m_keepOnTop->setRunner([this](const QString &program, const QStringList &arguments) {
+            m_commands << QStringList{program} + arguments;
+            return true;
+        });
+
         m_engine = new QQmlApplicationEngine;
         QQmlContext *context = m_engine->rootContext();
         context->setContextProperty("translator", m_translator);
@@ -372,6 +409,7 @@ private slots:
         context->setContextProperty("datecalc", m_datecalc);
         context->setContextProperty("session", m_session);
         context->setContextProperty("notepad", m_notepad);
+        context->setContextProperty("keepOnTop", m_keepOnTop);
         m_engine->load(QUrl("qrc:/Main.qml"));
         QVERIFY(!m_engine->rootObjects().isEmpty());
         m_startMode = mode();
@@ -391,6 +429,7 @@ private slots:
         m_engine = nullptr;
         QCoreApplication::processEvents();
         delete m_session;
+        delete m_keepOnTop;
         delete m_notepad;
         delete m_datecalc;
         delete m_converter;
@@ -2849,7 +2888,6 @@ private slots:
         press(Qt::Key_4, Qt::AltModifier);
         press(Qt::Key_A, Qt::AltModifier);
         press(Qt::Key_X, Qt::AltModifier | Qt::ShiftModifier);
-        press(Qt::Key_2, Qt::AltModifier | Qt::ControlModifier);
         QCOMPARE(text(), QString());
         QCOMPARE(mode(), QString("scientific"));
         QVERIFY(dialog->property("visible").toBool());
@@ -2877,6 +2915,26 @@ private slots:
         QCOMPARE(text(), "@" + euro + "@");
         send(Qt::Key(0x20AC), euro, Qt::AltModifier | Qt::ControlModifier | Qt::GroupSwitchModifier);
         QCOMPARE(text(), "@" + euro + "@" + euro);
+        // AltGr as Ctrl+Alt, without the group switch marker: what types a
+        // character is inserted; what types none or a control character is
+        // not, and Ctrl alone stays a shortcut.
+        const Qt::KeyboardModifiers ctrlAlt = Qt::ControlModifier | Qt::AltModifier;
+        const QString before = text();
+        send(Qt::Key_BraceLeft, "{", ctrlAlt);
+        send(Qt::Key_At, "@", ctrlAlt | Qt::ShiftModifier);
+        send(Qt::Key(0x20AC), euro, ctrlAlt);
+        QCOMPARE(text(), before + "{@" + euro);
+        send(Qt::Key_A, QString(QChar(1)), ctrlAlt);
+        send(Qt::Key_B, QString(), ctrlAlt);
+        send(Qt::Key_Return, "\r", ctrlAlt);
+        send(Qt::Key_2, "2", ctrlAlt | Qt::MetaModifier);
+        QCOMPARE(text(), before + "{@" + euro);
+        QVERIFY(stored.isEmpty());
+        QGuiApplication::clipboard()->setText("pasted");
+        press(Qt::Key_A, Qt::ControlModifier);
+        press(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(text(), QString("pasted"));
+        QGuiApplication::clipboard()->clear();
         // Neither the marked keys nor the dropped ones switched the mode.
         QCOMPARE(mode(), QString("scientific"));
         QVERIFY(dialog->property("visible").toBool());
@@ -2955,6 +3013,10 @@ private slots:
             QVERIFY2(keys["Scientific"].contains(k), k);
         QVERIFY(!all["Scientific"].contains("Percent"));
         QVERIFY(all["Converter"].contains("F9") && all["Converter"].contains("Temperature"));
+        QVERIFY(keys["Converter"].contains("Ctrl+Shift+C"));
+        QVERIFY(keys["Converter"].contains("Tab / Shift+Tab"));
+        QVERIFY(keys["Date calculation"].contains("Tab / Shift+Tab"));
+        QVERIFY(!all["Date calculation"].contains("typing does nothing"));
         QVERIFY(all["Date calculation"].contains("mouse"));
 
         // The keys do what the list says, through the window.
@@ -3024,6 +3086,534 @@ private slots:
         QVERIFY(!find("helpVersion"));
         press(Qt::Key_Escape);
         QTRY_VERIFY(!overlayBusy());
+    }
+
+    // Ctrl+C copies the typed number, Ctrl+Shift+C the converted value as
+    // displayed, whichever field is typed into.
+    void converterCopiesTheConvertedValue() {
+        setMode("converter", Converter::Length);
+        m_converter->setActiveField(0);
+        m_converter->press("CE");
+        setUnits("in", "cm");
+        type("1234");
+        press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("1234"));
+        press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("3,134.36"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), m_converter->toValue());
+        clickKey("field1");
+        press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("1,234"));
+        m_converter->setActiveField(0);
+        // Elsewhere it copies nothing.
+        QGuiApplication::clipboard()->setText("kept");
+        setMode("scientific");
+        press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("kept"));
+        QGuiApplication::clipboard()->clear();
+    }
+
+    // Tab reaches the category selector (the menu button) and the unit
+    // lists, visibly; arrows, Space and Enter operate them, and a typed
+    // number still goes to the display.
+    void converterWorksWithTab() {
+        setMode("converter", Converter::Length);
+        m_converter->setActiveField(0);
+        m_converter->press("CE");
+        setUnits("in", "cm");
+        QCOMPARE(focusName(), QString("keyHandler"));
+        for (int round = 0; round < 2; ++round) {
+            for (const char *name : {"key_nav", "key_unit0", "key_unit1"}) {
+                press(Qt::Key_Tab);
+                QCOMPARE(focusName(), QString(name));
+                QVERIFY2(ringOf(m_window->activeFocusItem()), name);
+            }
+        }
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(focusName(), QString("key_unit0"));
+        QVERIFY(!ringOf(find("key_unit1")));
+
+        // Typing goes on, and so do the other keys of the mode.
+        type("12.5");
+        QCOMPARE(m_converter->fromValue(), QString("12.5"));
+        press(Qt::Key_Backspace);
+        QCOMPARE(m_converter->fromValue(), QString("12."));
+        press(Qt::Key_2);
+        QCOMPARE(m_converter->toValue(), QString("30.988"));
+        press(Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("12.2"));
+        QCOMPARE(focusName(), QString("key_unit0"));
+        // A click on a key does not stop the keyboard either.
+        clickKey("7");
+        press(Qt::Key_8);
+        QCOMPARE(m_converter->fromValue(), QString("12.278"));
+
+        // Arrows choose the neighbour. (In the middle of the list: inches
+        // have two more units below them.)
+        QQuickItem *picker = find("key_unit0");
+        QObject *popup = picker->property("popup").value<QObject *>();
+        const int inch = m_converter->fromUnit();
+        press(Qt::Key_Down);
+        QCOMPARE(m_converter->fromUnit(), inch + 1);
+        QCOMPARE(picker->property("currentIndex").toInt(), inch + 1);
+        press(Qt::Key_Up);
+        QCOMPARE(m_converter->fromUnit(), inch);
+        // Space and Enter open the list, arrows move in it, Enter chooses.
+        for (const Qt::Key open : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter}) {
+            m_converter->setFromUnit(inch);
+            press(open);
+            QTRY_VERIFY(popup->property("opened").toBool());
+            press(Qt::Key_Down);
+            press(Qt::Key_Down);
+            QCOMPARE(m_converter->fromUnit(), inch);
+            press(Qt::Key_Return);
+            QTRY_VERIFY(!popup->property("visible").toBool());
+            QCOMPARE(m_converter->fromUnit(), inch + 2);
+            QCOMPARE(focusName(), QString("key_unit0"));
+        }
+        // Esc closes the list first: nothing is chosen or cleared.
+        m_converter->press("CE");
+        type("3");
+        press(Qt::Key_Space);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        press(Qt::Key_Down);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!popup->property("visible").toBool());
+        QCOMPARE(m_converter->fromUnit(), inch + 2);
+        QCOMPARE(m_converter->fromValue(), QString("3"));
+        press(Qt::Key_Escape);
+        QCOMPARE(m_converter->fromValue(), QString("0"));
+        // Behind the help nothing changes.
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        press(Qt::Key_Down);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_converter->fromUnit(), inch + 2);
+
+        // The category selector: Enter opens the navigation pane at the
+        // current category, arrows move in it and Enter takes it.
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(focusName(), QString("key_nav"));
+        press(Qt::Key_Return);
+        QTRY_VERIFY(ringOf(find(QString("nav_converter_%1").arg(int(Converter::Length)))));
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        press(Qt::Key_Up);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_converter->category(), int(Converter::Length) + 1);
+        QCOMPARE(focusName(), QString("key_nav"));
+        type("9");
+        QCOMPARE(m_converter->fromValue(), QString("9"));
+        // Space opens it too, Esc closes it with nothing chosen or typed.
+        press(Qt::Key_Space);
+        QTRY_VERIFY(find("nav_date"));
+        press(Qt::Key_Down);
+        press(Qt::Key_5);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_converter->category(), int(Converter::Length) + 1);
+        QCOMPARE(m_converter->fromValue(), QString("9"));
+        // From the first category up to the calculators, over the heading.
+        setMode("converter", Converter::Currency);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("nav_date"));
+        press(Qt::Key_Up);
+        QVERIFY(ringOf(find("nav_date")));
+        press(Qt::Key_Up);
+        press(Qt::Key_Up);
+        press(Qt::Key_Space);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(mode(), QString("scientific"));
+
+        // Scientific has no stops: the keyboard stays the calculator's.
+        QCOMPARE(focusName(), QString("keyHandler"));
+        press(Qt::Key_Tab);
+        QCOMPARE(focusName(), QString("keyHandler"));
+        type("6*7=");
+        QCOMPARE(display(), QString("42"));
+        // Opened by mouse, Enter in the navigation pane chooses nothing
+        // before an arrow key was pressed.
+        clickKey("nav");
+        QTRY_VERIFY(find("nav_date"));
+        press(Qt::Key_Return);
+        QCOMPARE(mode(), QString("scientific"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("42"));
+        QGuiApplication::clipboard()->clear();
+        m_converter->setCategory(Converter::Length);
+    }
+
+    // Date calculation by keyboard alone.
+    void dateCalculationWorksWithTab() {
+        setMode("date");
+        m_datecalc->setDifferenceMode(true);
+        m_datecalc->setFromDate(QDate(2026, 3, 31));
+        m_datecalc->setToDate(QDate(2026, 3, 10));
+        settle();
+        for (const char *name : {"key_nav", "key_datemode", "key_from", "key_to", "key_nav", "key_datemode", "key_from"}) {
+            press(Qt::Key_Tab);
+            QCOMPARE(focusName(), QString(name));
+            QVERIFY2(ringOf(m_window->activeFocusItem()), name);
+        }
+        // Closed, the arrows step a day.
+        press(Qt::Key_Up);
+        QCOMPARE(m_datecalc->fromDate(), QDate(2026, 4, 1));
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        QCOMPARE(m_datecalc->fromDate(), QDate(2026, 3, 30));
+        // Open, they move in the calendar, over the ends of the month;
+        // nothing is picked before Enter.
+        for (const Qt::Key open : {Qt::Key_Return, Qt::Key_Space}) {
+            m_datecalc->setFromDate(QDate(2026, 3, 31));
+            press(open);
+            QTRY_VERIFY(find("calendar_title"));
+            QVERIFY(ringOf(find("day_2026_3_31")));
+            press(Qt::Key_Right);
+            QVERIFY(ringOf(find("day_2026_4_1")));
+            QCOMPARE(find("calendar_title")->property("text").toString(), QString("April 2026"));
+            press(Qt::Key_Down);
+            press(Qt::Key_Left);
+            QVERIFY(ringOf(find("day_2026_4_7")));
+            QVERIFY(!ringOf(find("day_2026_4_1")));
+            press(Qt::Key_Up);
+            QVERIFY(ringOf(find("day_2026_3_31")));
+            press(Qt::Key_PageUp);
+            QVERIFY(ringOf(find("day_2026_2_28"))); // February has no 31st
+            press(Qt::Key_PageDown, Qt::ShiftModifier);
+            QVERIFY(ringOf(find("day_2027_2_28")));
+            press(Qt::Key_Home);
+            QVERIFY(ringOf(find("day_2027_2_1")));
+            press(Qt::Key_End);
+            QVERIFY(ringOf(find("day_2027_2_28")));
+            QCOMPARE(m_datecalc->fromDate(), QDate(2026, 3, 31));
+            press(open);
+            QTRY_VERIFY(!find("calendar_title"));
+            QCOMPARE(m_datecalc->fromDate(), QDate(2027, 2, 28));
+            QCOMPARE(focusName(), QString("key_from"));
+        }
+        // Esc and Tab close it with nothing picked.
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("calendar_title"));
+        press(Qt::Key_Right);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("calendar_title"));
+        QCOMPARE(focusName(), QString("key_from"));
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("calendar_title"));
+        press(Qt::Key_Right);
+        press(Qt::Key_Tab);
+        QTRY_VERIFY(!find("calendar_title"));
+        QCOMPARE(focusName(), QString("key_to"));
+        QCOMPARE(m_datecalc->fromDate(), QDate(2027, 2, 28));
+        // The year page: the arrows move a year or a row of four, Enter
+        // shows the month of that year.
+        m_datecalc->setToDate(QDate(2026, 11, 18));
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("calendar_title"));
+        click(find("calendar_title"));
+        QVERIFY(find("year_2026"));
+        press(Qt::Key_Right);
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCOMPARE(find("calendar_title")->property("text").toString(), QString("November 2031"));
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!find("calendar_title"));
+        QCOMPARE(m_datecalc->toDate(), QDate(2031, 11, 18));
+        // The allowed range holds.
+        m_datecalc->setToDate(QDate(9999, 12, 31));
+        press(Qt::Key_Up);
+        QCOMPARE(m_datecalc->toDate(), QDate(9999, 12, 31));
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("calendar_title"));
+        press(Qt::Key_PageDown);
+        press(Qt::Key_Down);
+        QVERIFY(ringOf(find("day_9999_12_31")));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("calendar_title"));
+        m_datecalc->setToDate(QDate(1601, 1, 1));
+        press(Qt::Key_Down);
+        QCOMPARE(m_datecalc->toDate(), QDate(1601, 1, 1));
+
+        // The other calculation, chosen by keyboard, and its stops.
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(focusName(), QString("key_datemode"));
+        m_datecalc->setSubtract(false);
+        m_datecalc->setYears(0);
+        m_datecalc->setMonths(0);
+        m_datecalc->setDays(0);
+        press(Qt::Key_Down);
+        QVERIFY(!m_datecalc->differenceMode());
+        for (const char *name : {"key_start", "key_add", "key_subtract", "key_years", "key_months", "key_days"}) {
+            press(Qt::Key_Tab);
+            QCOMPARE(focusName(), QString(name));
+            QVERIFY2(ringOf(m_window->activeFocusItem()), name);
+        }
+        press(Qt::Key_Down);
+        QCOMPARE(m_datecalc->days(), 1);
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        press(Qt::Key_Space);
+        QTRY_VERIFY(overlayBusy());
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_datecalc->years(), 2);
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(focusName(), QString("key_subtract"));
+        press(Qt::Key_Space);
+        QVERIFY(m_datecalc->subtract());
+        press(Qt::Key_Left);
+        QVERIFY(!m_datecalc->subtract());
+        QCOMPARE(focusName(), QString("key_add"));
+        press(Qt::Key_Right);
+        QVERIFY(m_datecalc->subtract());
+        QCOMPARE(focusName(), QString("key_subtract"));
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        press(Qt::Key_Return);
+        QVERIFY(!m_datecalc->subtract());
+        // Alt+1 still leaves, and the notepad has the keyboard.
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        QCOMPARE(focusName(), QString("notepad"));
+        m_datecalc->setDifferenceMode(true);
+        m_datecalc->setDays(0);
+        m_datecalc->setYears(0);
+    }
+
+    // Right-click on a display: Copy and Paste, the same as Ctrl+C and
+    // Ctrl+V; the keyboard goes back to the calculator.
+    void displayMenuCopiesAndPastes() {
+        auto choose = [&](QQuickItem *on, const char *entry) {
+            QVERIFY(on);
+            rightClick(on);
+            QTRY_VERIFY(find("displayMenuCopy"));
+            QVERIFY(find("displayMenuPaste"));
+            QVERIFY(find(entry)->isEnabled());
+            click(find(entry));
+            QTRY_VERIFY(!overlayBusy());
+        };
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        // Scientific.
+        type("1234");
+        choose(find("display"), "displayMenuCopy");
+        QCOMPARE(clipboard->text(), QString("1234"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+        clipboard->setText(" 1.234,56 ");
+        choose(find("display"), "displayMenuPaste");
+        QCOMPARE(display(), QString("1,234.56"));
+        press(Qt::Key_Escape);
+        QCOMPARE(display(), QString("0"));
+        clipboard->setText("no number");
+        choose(find("display"), "displayMenuPaste");
+        QCOMPARE(display(), QString("0"));
+        // Esc closes the menu and does not press C.
+        type("7");
+        rightClick(find("display"));
+        QTRY_VERIFY(find("displayMenuCopy"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("7"));
+        type("8");
+        QCOMPARE(display(), QString("78"));
+
+        // Converter: the field that was clicked.
+        setMode("converter", Converter::Length);
+        m_converter->setActiveField(0);
+        m_converter->press("CE");
+        setUnits("in", "cm");
+        type("1234");
+        choose(find("key_field0"), "displayMenuCopy");
+        QCOMPARE(clipboard->text(), QString("1234"));
+        choose(find("key_field1"), "displayMenuCopy");
+        QCOMPARE(clipboard->text(), QString("3,134.36"));
+        QCOMPARE(m_converter->activeField(), 0);
+        clipboard->setText("2,5");
+        choose(find("key_field0"), "displayMenuPaste");
+        QCOMPARE(m_converter->fromValue(), QString("2.5"));
+        clipboard->setText("25.4");
+        choose(find("key_field1"), "displayMenuPaste");
+        QCOMPARE(m_converter->activeField(), 1);
+        QCOMPARE(m_converter->toValue(), QString("25.4"));
+        QCOMPARE(m_converter->fromValue(), QString("10"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+        m_converter->setActiveField(0);
+
+        // The notepad has a text field's menu: its Copy takes the selection,
+        // its Paste inserts what Ctrl+V would.
+        freshNotepad();
+        type("12 + 34");
+        QQuickItem *editor = find("notepad");
+        const auto entry = [](const QString &text) -> QQuickItem * {
+            for (QWindow *window : QGuiApplication::allWindows()) {
+                auto *quick = qobject_cast<QQuickWindow *>(window);
+                if (!quick || !quick->isVisible())
+                    continue;
+                QList<QQuickItem *> items;
+                collect(quick->contentItem(), items);
+                for (QQuickItem *item : items)
+                    if (item->isVisible() && item->inherits("QQuickMenuItem") && item->property("text").toString() == text)
+                        return item;
+            }
+            return nullptr;
+        };
+        const auto chooseIn = [&](const QString &text) {
+            rightClick(editor);
+            QTRY_VERIFY(entry(text));
+            QVERIFY(entry(text)->isEnabled());
+            QQuickItem *item = entry(text);
+            const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+            QTest::mouseClick(item->window(), Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+            QTRY_VERIFY(!entry(text));
+            settle();
+        };
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 5), Q_ARG(int, 7));
+        chooseIn("Copy");
+        QCOMPARE(clipboard->text(), QString("34"));
+        QCOMPARE(notepadText(), QString("12 + 34"));
+        m_window->requestActivate(); // offscreen no window manager does it
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        QMetaObject::invokeMethod(editor, "select", Q_ARG(int, 5), Q_ARG(int, 7));
+        clipboard->setText("8 kg");
+        chooseIn("Paste");
+        QCOMPARE(notepadText(), QString("12 + 8 kg"));
+        m_window->requestActivate(); // offscreen no window manager does it
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        QTRY_VERIFY(m_window->isActive());
+        type("x");
+        QCOMPARE(notepadText(), QString("12 + 8 kgx"));
+        clickKey("C");
+        clipboard->clear();
+    }
+
+    // "Keep on top" in the navigation pane: off at first, one command per
+    // click on Hyprland, disabled with the reason where it cannot work.
+    void keepOnTopToggle() {
+        resize(400, 1100);
+        m_commands.clear();
+        QVERIFY(!m_keepOnTop->on());
+        clickKey("nav");
+        QTRY_VERIFY(find("nav_ontop"));
+        QTRY_VERIFY(find("nav_ontop")->mapToScene(QPointF(0, 0)).x() >= 0);
+        QCOMPARE(find("nav_ontop")->property("text").toString(), QString("Keep on top"));
+        QCOMPARE(find("ontopState")->property("text").toString(), QString("Off"));
+        click(find("nav_ontop"));
+        QVERIFY(m_keepOnTop->on());
+        QCOMPARE(find("ontopState")->property("text").toString(), QString("On"));
+        QCOMPARE(m_commands.size(), 1);
+        QCOMPARE(m_commands[0].value(0), QString("hyprctl"));
+        click(find("nav_ontop"));
+        QVERIFY(!m_keepOnTop->on());
+        QCOMPARE(m_commands.size(), 2);
+        QVERIFY(m_commands[0] != m_commands[1]);
+        // Where it cannot work.
+        m_keepOnTop->setBackend(KeepOnTop::None);
+        settle();
+        QQuickItem *entry = find("nav_ontop");
+        QVERIFY(entry && !entry->isEnabled());
+        QVERIFY(!find("ontopState"));
+        click(entry);
+        QVERIFY(!m_keepOnTop->on());
+        QCOMPARE(m_commands.size(), 2);
+        const QPoint centre = entry->mapToScene(QPointF(entry->width() / 2, entry->height() / 2)).toPoint();
+        QTest::mouseMove(m_window, centre + QPoint(0, 2));
+        QTest::mouseMove(m_window, centre);
+        QVERIFY(!m_keepOnTop->unavailableReason().isEmpty());
+        const auto tipShown = [&] {
+            for (QQuickItem *item : allItems())
+                if (item->isVisible() && item->property("text").toString() == m_keepOnTop->unavailableReason())
+                    return true;
+            return false;
+        };
+        QTRY_VERIFY(tipShown());
+        QTest::mouseMove(m_window, QPoint(399, 1099));
+        QTRY_VERIFY(!tipShown());
+        m_keepOnTop->setBackend(KeepOnTop::Hyprland);
+        closePopups();
+        resize(400, 640);
+    }
+
+    // The same without a window: a fake hyprctl on PATH notes what it is
+    // asked for; X11 gets the window flag.
+    void keepOnTopBackends() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString log = dir.filePath("log");
+        const QByteArray path = qgetenv("PATH");
+        const bool hadSignature = qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE");
+        const QByteArray signature = qgetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        auto restore = qScopeGuard([&] {
+            qputenv("PATH", path);
+            if (hadSignature)
+                qputenv("HYPRLAND_INSTANCE_SIGNATURE", signature);
+            else
+                qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        });
+        qputenv("PATH", dir.path().toUtf8());
+        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
+        // Without hyprctl it is not offered.
+        QCOMPARE(KeepOnTop::detect(), KeepOnTop::None);
+        QVERIFY(!KeepOnTop().available());
+        writeFile(dir.filePath("hyprctl"),
+                  "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + log.toUtf8() + "'\n");
+        QVERIFY(QFile::setPermissions(dir.filePath("hyprctl"),
+                                      QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        QCOMPARE(KeepOnTop::detect(), KeepOnTop::Hyprland);
+        const auto lines = [&] {
+            QFile file(log);
+            return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts)
+                                                  : QStringList();
+        };
+        const QString pid = QString("pid:%1").arg(QCoreApplication::applicationPid());
+        KeepOnTop hyprland;
+        QSignalSpy changed(&hyprland, &KeepOnTop::onChanged);
+        QVERIFY(hyprland.available());
+        QVERIFY(!hyprland.on());
+        hyprland.setOn(false);
+        hyprland.setOn(true);
+        hyprland.setOn(true);
+        QTRY_COMPARE(lines().size(), 1);
+        // Floating first, since only a floating window can be pinned, in
+        // both of Hyprland's languages (hyprland.lua and hyprland.conf).
+        QCOMPARE(lines().at(0),
+                 QString("--batch dispatch hl.dsp.window.float({ action = \"on\", window = \"%1\" }) ; "
+                         "dispatch hl.dsp.window.pin({ action = \"on\", window = \"%1\" }) ; "
+                         "dispatch setfloating %1 ; dispatch pin %1").arg(pid));
+        hyprland.setOn(false);
+        QTRY_COMPARE(lines().size(), 2);
+        QCOMPARE(lines().at(1),
+                 QString("--batch dispatch hl.dsp.window.pin({ action = \"off\", window = \"%1\" }) ; "
+                         "dispatch pin %1").arg(pid));
+        QVERIFY(!hyprland.on());
+        QCOMPARE(changed.count(), 2);
+        // A command that cannot be started leaves it off.
+        hyprland.setRunner([](const QString &, const QStringList &) { return false; });
+        hyprland.setOn(true);
+        QVERIFY(!hyprland.on());
+        QVERIFY(!s_warnings.isEmpty() && s_warnings.last().contains("keep on top"));
+        s_warnings.clear();
+
+        // X11.
+        qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
+        QCOMPARE(KeepOnTop::detect(), KeepOnTop::None); // offscreen is neither
+        QWindow window;
+        KeepOnTop x11;
+        x11.setBackend(KeepOnTop::X11);
+        x11.setWindow(&window);
+        x11.setOn(true);
+        QVERIFY(window.flags() & Qt::WindowStaysOnTopHint);
+        x11.setOn(false);
+        QVERIFY(!(window.flags() & Qt::WindowStaysOnTopHint));
+        // Nowhere else.
+        KeepOnTop none;
+        none.setBackend(KeepOnTop::None);
+        none.setOn(true);
+        QVERIFY(!none.on());
+        QCOMPARE(lines().size(), 2);
     }
 
     void renderForReview() {

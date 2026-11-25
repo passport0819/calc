@@ -418,8 +418,15 @@ void Converter::setCategory(int category) {
     restoreUnits(category);
     // Windows keeps the typed number across categories but drops a minus sign
     // where negative values make no sense (UnitConverter::SetCurrentCategory).
-    if (!definitions().at(category).supportsNegative && m_input.startsWith('-'))
+    // Only a minus pressed before the first digit waits there: it is the sign
+    // of a number not typed yet, and comes back with Temperature.
+    if (!definitions().at(category).supportsNegative && m_input.startsWith('-')) {
+        m_pendingMinus = m_input == QLatin1String("-0");
         m_input.remove(0, 1);
+    } else if (definitions().at(category).supportsNegative && m_pendingMinus) {
+        m_pendingMinus = false;
+        m_input.prepend('-');
+    }
     // The active field's unit changed, so the next digit starts a new number.
     m_switched = true;
     emit categoryChanged();
@@ -471,6 +478,7 @@ void Converter::setActiveField(int field) {
     // field becomes the input, the old input stays visible unchanged in the
     // other field, and the next key (except negate) starts a new number.
     std::swap(m_input, m_output);
+    m_pendingMinus = false;
     m_switched = true;
     m_activeField = field;
     emit activeFieldChanged();
@@ -772,11 +780,18 @@ void Converter::fitInputToCurrency() {
 
 // ---- Input ----
 
-void Converter::appendDigit(QChar digit) {
-    if (m_switched) {
+void Converter::startNumber() {
+    if (!m_switched)
+        return;
+    // "-0" is ± pressed before the first digit: its minus belongs to the new
+    // number.
+    if (m_input != QLatin1String("-0"))
         m_input = QStringLiteral("0");
-        m_switched = false;
-    }
+    m_switched = false;
+}
+
+void Converter::appendDigit(QChar digit) {
+    startNumber();
     const bool negative = m_input.startsWith('-');
     const QString body = negative ? m_input.mid(1) : m_input;
     if (body == QLatin1String("0")) {
@@ -805,10 +820,7 @@ void Converter::press(const QString &command) {
     } else if (command == QLatin1String(".")) {
         if (computeDisabledCommands().contains(command))
             return;
-        if (m_switched) {
-            m_input = QStringLiteral("0");
-            m_switched = false;
-        }
+        startNumber();
         if (!m_input.contains('.'))
             m_input += '.';
     } else if (command == QLatin1String("back")) {
@@ -835,6 +847,7 @@ void Converter::press(const QString &command) {
     } else {
         return;
     }
+    m_pendingMinus = false;
     recalculate();
 }
 
@@ -898,6 +911,10 @@ QString Converter::copyText() const {
     return text;
 }
 
+QString Converter::copyConverted() const {
+    return m_activeField == 0 ? m_toValue : m_fromValue;
+}
+
 bool Converter::paste(const QString &text) {
     // The text is read with the rule Scientific and the notepad share
     // (NumberText::plain), so "1.234,56" and "1,234.56" are both 1234.56 and
@@ -959,6 +976,7 @@ bool Converter::paste(const QString &text) {
     if (integer.size() + fraction.size() > MaxDigits)
         return false;
     m_input = m.captured(1) + integer + point + fraction;
+    m_pendingMinus = false;
     m_switched = false;
     recalculate();
     return true;

@@ -3,11 +3,31 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 // A drop-down of units (or the converter's and date mode's other choices),
-// drawn flat like Windows. It never keeps the keyboard focus.
+// drawn flat like Windows. A click never gives it the keyboard; Tab does:
+// the arrows choose, Space and Enter open the list. The window's key handler
+// gets every key first, so typed digits still go to the display.
 ComboBox {
     id: picker
 
-    focusPolicy: Qt.NoFocus
+    readonly property bool tabStop: true
+    focusPolicy: Qt.TabFocus
+    Keys.forwardTo: ApplicationWindow.window?.typingTarget ? [ApplicationWindow.window.typingTarget] : []
+    // The drop-down itself opens with Space only. It takes the choice when
+    // Enter is released, so the list opens no earlier than that.
+    property bool enterDown: false
+    Keys.onPressed: (event) => {
+        if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !popup.visible) {
+            enterDown = true
+            event.accepted = true
+        }
+    }
+    Keys.onReleased: (event) => {
+        if (!enterDown || event.isAutoRepeat || (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter))
+            return
+        enterDown = false
+        event.accepted = true
+        popup.open()
+    }
     flat: true
     hoverEnabled: true
     font.pixelSize: Math.round(theme.fontSize * 1.1)
@@ -24,8 +44,9 @@ ComboBox {
         color: picker.pressed ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.pressedFillAlpha)
              : picker.hovered ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.hoverFillAlpha)
              : "transparent"
-        border.width: picker.hovered ? theme.borderWidth : 0
-        border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.hoverBorderAlpha)
+        border.width: picker.activeFocus ? Math.max(2, theme.borderWidth) : picker.hovered ? theme.borderWidth : 0
+        border.color: picker.activeFocus ? theme.accent
+                    : Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.hoverBorderAlpha)
     }
 
     // The ComboBox already keeps the arrow's room in its own rightPadding, so

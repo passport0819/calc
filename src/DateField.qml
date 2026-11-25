@@ -9,6 +9,9 @@ import QtQuick.Controls.Material
 // would give the day before in every time zone west of UTC. A picked day goes
 // back as new Date(y, m, d) in local time, which Qt turns into that same
 // calendar day.
+// By keyboard (the field is a tab stop): closed, ↑ and ↓ step a day and Space
+// or Enter opens the calendar; open, the arrows, PageUp/PageDown (Shift: a
+// year), Home and End move in it and Space or Enter picks.
 CalcKey {
     id: field
 
@@ -26,7 +29,72 @@ CalcKey {
         calendar.year = date.getUTCFullYear()
         calendar.month = date.getUTCMonth()
         popup.yearView = false
+        cursor = date
         popup.toggle()
+    }
+    onActiveFocusChanged: if (!activeFocus) popup.close()
+
+    // The day (or, in the year view, the year) the arrows have reached in
+    // the calendar, at UTC midnight like the model's dates. Marked only
+    // while the field has the keyboard.
+    property var cursor: date
+
+    // The day, months and days away from a date; a day the month does not
+    // have becomes its last one, and it stays within the allowed range.
+    function moved(from, months, days) {
+        const total = from.getUTCFullYear() * 12 + from.getUTCMonth() + months
+        const last = new Date(Date.UTC(Math.floor(total / 12), total % 12 + 1, 0)).getUTCDate()
+        const day = months === 0 ? from.getUTCDate() : Math.min(from.getUTCDate(), last)
+        const time = Date.UTC(Math.floor(total / 12), total % 12, day + days)
+        return new Date(Math.max(minimumDate.getTime(), Math.min(maximumDate.getTime(), time)))
+    }
+    function pick(a) {
+        picked(new Date(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate()))
+    }
+    function moveCursor(months, days) {
+        cursor = moved(cursor, months, days)
+        popup.showMonth(modelMonth(cursor))
+        popup.showPage(cursor.getUTCFullYear() - cursor.getUTCFullYear() % 20)
+    }
+
+    // True when the key was for the calendar, or for the closed field.
+    function handleKey(event) {
+        const key = event.key
+        const step = {}
+        step[Qt.Key_Left] = [-1, 0]
+        step[Qt.Key_Right] = [1, 0]
+        step[Qt.Key_Up] = [0, -1]
+        step[Qt.Key_Down] = [0, 1]
+        const move = step[key]
+        if (!popup.visible) {
+            if (key !== Qt.Key_Up && key !== Qt.Key_Down)
+                return false
+            pick(moved(date, 0, -move[1]))
+            return true
+        }
+        const inYears = popup.yearView
+        if (move) {
+            const n = move[0] + move[1] * (inYears ? years.columns : 7)
+            moveCursor(inYears ? 12 * n : 0, inYears ? 0 : n)
+        } else if (key === Qt.Key_PageUp || key === Qt.Key_PageDown) {
+            moveCursor((key === Qt.Key_PageUp ? -1 : 1) * (inYears ? 240 : event.modifiers & Qt.ShiftModifier ? 12 : 1), 0)
+        } else if (!inYears && (key === Qt.Key_Home || key === Qt.Key_End)) {
+            const last = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).getUTCDate()
+            moveCursor(0, (key === Qt.Key_Home ? 1 : last) - cursor.getUTCDate())
+        } else if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
+            if (event.isAutoRepeat)
+                return true
+            if (inYears) {
+                popup.showMonth(modelMonth(cursor))
+                popup.yearView = false
+            } else {
+                pick(cursor)
+                popup.close()
+            }
+        } else {
+            return false
+        }
+        return true
     }
 
     function close() {
@@ -219,6 +287,7 @@ CalcKey {
                             kind: "flat"
                             textScale: 1.0
                             active: selected
+                            ring: field.activeFocus && field.sameDay(field.cursor, year, month, day)
                             opacity: !enabled ? 0.35 : month === calendar.month ? 1 : 0.55
                             enabled: field.inRange(year, month, day)
                             Accessible.name: popup.english.toString(new Date(year, month, day), "dddd, MMMM d, yyyy")
@@ -227,8 +296,20 @@ CalcKey {
                                 color: dayKey.selected ? theme.accent
                                      : dayKey.hovered ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.hoverFillAlpha)
                                      : "transparent"
-                                border.width: dayKey.today && !dayKey.selected ? theme.borderWidth : 0
+                                border.width: dayKey.ring ? Math.max(2, theme.borderWidth)
+                                            : dayKey.today && !dayKey.selected ? theme.borderWidth : 0
                                 border.color: theme.accent
+                                // On the selected day, which is filled with
+                                // the accent, an inner line shows the frame.
+                                Rectangle {
+                                    visible: dayKey.ring && dayKey.selected
+                                    anchors.fill: parent
+                                    anchors.margins: 2
+                                    radius: parent.radius
+                                    color: "transparent"
+                                    border.width: 1
+                                    border.color: theme.accentForeground
+                                }
                             }
                             onClicked: {
                                 field.picked(new Date(year, month, day))
@@ -259,6 +340,7 @@ CalcKey {
                             width: (years.width - years.spacing * (years.columns - 1)) / years.columns
                             height: (years.height - years.spacing * 4) / 5
                             active: year === calendar.year
+                            ring: field.activeFocus && year === field.cursor.getUTCFullYear()
                             enabled: year >= field.minimumDate.getUTCFullYear() && year <= field.maximumDate.getUTCFullYear()
                             onClicked: {
                                 popup.showMonth(year * 12 + calendar.month)

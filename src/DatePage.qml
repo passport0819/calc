@@ -55,6 +55,7 @@ Item {
             Caption { text: qsTr("From") }
             DateField {
                 id: fromField
+                tabStop: true
                 command: "from"
                 Layout.fillWidth: true
                 Layout.maximumWidth: theme.fontSize * 26
@@ -66,6 +67,7 @@ Item {
             Caption { text: qsTr("To") }
             DateField {
                 id: toField
+                tabStop: true
                 command: "to"
                 Layout.fillWidth: true
                 Layout.maximumWidth: theme.fontSize * 26
@@ -103,6 +105,7 @@ Item {
             Caption { text: qsTr("From") }
             DateField {
                 id: startField
+                tabStop: true
                 command: "start"
                 Layout.fillWidth: true
                 Layout.maximumWidth: theme.fontSize * 26
@@ -119,15 +122,24 @@ Item {
                 Layout.topMargin: 6
 
                 Repeater {
+                    id: directions
                     model: [
                         {c: "add", t: qsTr("Add"), subtract: false},
                         {c: "subtract", t: qsTr("Subtract"), subtract: true}
                     ]
+                    function choose(index) {
+                        datecalc.subtract = index === 1
+                        itemAt(index).forceActiveFocus(Qt.TabFocusReason)
+                    }
                     CalcKey {
                         required property var modelData
                         required property int index
                         readonly property bool chosen: datecalc.subtract === modelData.subtract
                         command: modelData.c
+                        tabStop: true
+                        // ← and → choose the other one, like radio buttons.
+                        Keys.onLeftPressed: directions.choose(0)
+                        Keys.onRightPressed: directions.choose(1)
                         text: (chosen ? "◉  " : "○  ") + modelData.t
                         kind: "flat"
                         textScale: 1.05
