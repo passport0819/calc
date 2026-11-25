@@ -815,7 +815,24 @@ QList<QPair<int, int>> FreeText::numberSpans(const QString &input) {
     return spans;
 }
 
-FreeText::Translation FreeText::translate(const QString &input, const QMap<QString, QString> &choices) {
+bool FreeText::hasNumber(const QString &input) {
+    int i = 0;
+    while (i < input.size()) {
+        if (isWordStart(input.at(i))) {
+            do
+                ++i;
+            while (i < input.size() && isWordChar(input.at(i)));
+        } else if (input.at(i).isDigit()) {
+            return true;
+        } else {
+            ++i;
+        }
+    }
+    return false;
+}
+
+FreeText::Translation FreeText::translate(const QString &input, const QMap<QString, QString> &choices,
+                                          const Context &context) {
     Translation out;
     QList<Token> tokens = tokenize(input);
     joinCurrencyNames(tokens);
@@ -1625,6 +1642,29 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             };
             if (previous >= 0 && previous == i - 1 && superscript(t) && superscript(tokens.at(previous)))
                 bad = tokens.at(previous).text + t.text;
+            // A raised digit behind a gap, whatever space it is, after
+            // another power ("2² ³", "2^3 ²"): (2²)³, 2^(2³) or a typing
+            // slip, not understood. "2^3²" without a gap, "(2^3) ²" and the
+            // words ("2² squared") have one reading.
+            if (previous >= 0 && previous < i - 1 && superscript(t)) {
+                int end = previous;
+                while (end > 0 && tokens.at(end).kind == Kind::Postfix && !superscript(tokens.at(end)))
+                    end = previousSolid(tokens, end - 1);
+                if (end >= 0 && superscript(tokens.at(end))) {
+                    bad = typed(end, i);
+                } else if (end >= 0) {
+                    int s = termStart(end);
+                    int b = s >= 0 ? previousSolid(tokens, s - 1) : -1;
+                    while (b >= 0 && (isRoot(b) || tokens.at(b).kind == Kind::Function))
+                        b = previousSolid(tokens, b - 1);
+                    if (isOperator(b, "-") || isOperator(b, "+"))
+                        b = previousSolid(tokens, b - 1);
+                    if (s >= 0 && isOperator(b, "^")) {
+                        const int base = previousSolid(tokens, b - 1);
+                        bad = typed(termStart(base) >= 0 ? termStart(base) : qMax(base, 0), i);
+                    }
+                }
+            }
             // Two operators where one is meant: "5 / / 2" would be
             // libqalculate's integer division, "5 * * 2" a power. Only a
             // sign may follow an operator ("2 * -3").
@@ -1691,6 +1731,162 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             out.unknownWord = !currencyWord.isEmpty() ? currencyWord : !unknown.isEmpty() ? unknown : conversion;
         // The line is refused for the missing rate only when that is the word named.
         out.currency = !currencyWord.isEmpty() && out.unknownWord == currencyWord;
+    }
+
+    // Money and a unit next to each other ("45 € Bar", "Monat 50 €"): no
+    // product anybody means (see Translation::moneyUnit).
+    auto isMoney = [&](int at) {
+        const Token &t = tokens.at(at);
+        return (t.kind == Kind::Unit
+                && (t.english == QLatin1String("eurocent") || t.english == QLatin1String("EUR")
+                    || t.english == QLatin1String("GBP") || currencyCodeSet().contains(t.english)))
+               || (t.kind == Kind::Value && context.moneyReferences.contains(t.text));
+    };
+    auto isPlainUnit = [&](int at) { return tokens.at(at).kind == Kind::Unit && !isMoney(at); };
+    enum class Side { Other, Money, Unit };
+    // A parenthesis from open to close: money or units in it, not both, and
+    // none of them divided by ("(10 € / 5 €) h" is 2 h). The compound
+    // amounts above are parentheses too.
+    auto group = [&](int open, int close) {
+        bool money = false, unit = false, divided = false;
+        for (int j = open + 1; j < close; ++j) {
+            if (tokens.at(j).space)
+                continue;
+            if (isOperator(j, "/"))
+                divided = true;
+            const bool m = isMoney(j), u = isPlainUnit(j);
+            if ((m || u) && divided)
+                return Side::Other;
+            money = money || m;
+            unit = unit || u;
+        }
+        return money == unit ? Side::Other : money ? Side::Money : Side::Unit;
+    };
+    // What ends at token end, and where it starts.
+    auto endingAt = [&](int end, int &start) {
+        start = end;
+        if (isMoney(end) || isPlainUnit(end)) {
+            const int n = previousSolid(tokens, end - 1);
+            if (tokens.at(end).kind == Kind::Unit && n >= 0 && tokens.at(n).kind == Kind::Number)
+                start = n;
+            return isMoney(end) ? Side::Money : Side::Unit;
+        }
+        if (tokens.at(end).kind == Kind::Close && termStart(end) >= 0) {
+            start = termStart(end);
+            return group(start, end);
+        }
+        // "€ 20": the currency before its number.
+        if (tokens.at(end).kind == Kind::Number) {
+            const int p = previousSolid(tokens, end - 1);
+            if (p >= 0 && isMoney(p) && tokens.at(p).kind == Kind::Unit) {
+                const int n = previousSolid(tokens, p - 1);
+                if (n >= 0 && tokens.at(n).kind == Kind::Number)
+                    return Side::Other;
+                start = p;
+                return Side::Money;
+            }
+        }
+        // "m²", "m^2"
+        int base = -1;
+        if (tokens.at(end).kind == Kind::Postfix && tokens.at(end).english.startsWith(QLatin1Char('^')))
+            base = previousSolid(tokens, end - 1);
+        else if (tokens.at(end).kind == Kind::Number && isOperator(previousSolid(tokens, end - 1), "^"))
+            base = previousSolid(tokens, previousSolid(tokens, end - 1) - 1);
+        if (base >= 0 && isPlainUnit(base)) {
+            const int n = previousSolid(tokens, base - 1);
+            start = n >= 0 && tokens.at(n).kind == Kind::Number ? n : base;
+            return Side::Unit;
+        }
+        return Side::Other;
+    };
+    // What starts at token start, and where it ends. A name is a value like
+    // a number and multiplies what is before it, as always ("3 h Lohn").
+    auto startingAt = [&](int start, int &end) {
+        end = start;
+        if (tokens.at(start).kind == Kind::Open) {
+            int depth = 0;
+            for (int j = start; j < tokens.size(); ++j) {
+                depth += tokens.at(j).kind == Kind::Open ? 1 : tokens.at(j).kind == Kind::Close ? -1 : 0;
+                if (depth == 0) {
+                    end = j;
+                    return group(start, j);
+                }
+            }
+            end = int(tokens.size()) - 1;
+            return group(start, int(tokens.size()));
+        }
+        if (tokens.at(start).kind == Kind::Number) {
+            const int u = nextSolid(tokens, start + 1);
+            if (u < 0 || tokens.at(u).kind != Kind::Unit)
+                return Side::Other;
+            end = u;
+            return isMoney(u) ? Side::Money : Side::Unit;
+        }
+        if (tokens.at(start).kind != Kind::Unit)
+            return Side::Other;
+        return isMoney(start) ? Side::Money : Side::Unit;
+    };
+    if (out.unknownWord.isEmpty()) {
+        for (int i = nextSolid(tokens, 0); i >= 0 && out.moneyUnit.isEmpty(); i = nextSolid(tokens, i + 1)) {
+            const int n = nextSolid(tokens, i + 1);
+            if (n < 0)
+                break;
+            int from = i, to = n;
+            const Side left = endingAt(i, from), right = left == Side::Other ? Side::Other : startingAt(n, to);
+            if (right == Side::Other || left == right)
+                continue;
+            // "(2 h) 20 €/h": an amount times its price is money.
+            if (right == Side::Money && isOperator(nextSolid(tokens, to + 1), "/"))
+                continue;
+            out.moneyUnit = typed(from, to);
+        }
+    }
+
+    // A word a line above tried to use as a name, used bare (see
+    // Context::refusedNames).
+    int unitParenthesis = 0; // the depth inside "g/(m² h)", a unit in parentheses
+    bool converting = false;
+    for (int i = 0; i < tokens.size() && !context.refusedNames.isEmpty() && out.refusedName.isEmpty(); ++i) {
+        const Token &t = tokens.at(i);
+        if (t.space)
+            continue;
+        converting = converting || t.kind == Kind::Convert;
+        const int p = previousSolid(tokens, i - 1);
+        // "20 €/h", "m²/s": written together behind a unit.
+        auto unitSlash = [&](int at) {
+            const int before = at >= 1 ? at - 1 : -1;
+            return at >= 0 && tokens.at(at).text == QLatin1String("/") && before >= 0
+                   && (tokens.at(before).kind == Kind::Unit
+                       || (tokens.at(before).kind == Kind::Postfix
+                           && tokens.at(before).english.startsWith(QLatin1Char('^'))));
+        };
+        if (t.kind == Kind::Open)
+            unitParenthesis += unitParenthesis > 0 || (p == i - 1 && unitSlash(p)) ? 1 : 0;
+        else if (t.kind == Kind::Close)
+            unitParenthesis -= unitParenthesis > 0 ? 1 : 0;
+        const bool constant = t.kind == Kind::Value && !reference.match(t.text).hasMatch();
+        if (converting || unitParenthesis > 0 || !(t.kind == Kind::Unit || constant))
+            continue;
+        QString word = lower(t.text);
+        if (word.endsWith(QLatin1Char('.')))
+            word.chop(1);
+        if (!context.refusedNames.contains(word))
+            continue;
+        const int n = nextSolid(tokens, i + 1);
+        if (n >= 0 && (tokens.at(n).kind == Kind::Number || tokens.at(n).kind == Kind::Unknown))
+            continue;
+        if (p >= 0) {
+            const Token &before = tokens.at(p);
+            const bool per = before.kind == Kind::Operator
+                             && (lower(before.text) == QLatin1String("pro") || lower(before.text) == QLatin1String("per"));
+            const bool operand = before.kind == Kind::Operator || before.kind == Kind::Open
+                                 || before.kind == Kind::Prefix || before.kind == Kind::Function;
+            if (per || !operand || (p == i - 1 && unitSlash(p)))
+                continue;
+        }
+        out.refusedName = t.text;
+        out.refusedEnglish = t.english;
+        out.refusedConstant = constant;
     }
 
     // 6. The English text. A function followed directly by a number takes

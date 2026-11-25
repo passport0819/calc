@@ -328,7 +328,6 @@ private slots:
             {"21 °C - 3 K", "18 °C"},
             {"20 °C + 2 * 5 K", "303.15 K"},
             {"20 °C + 5 K * 2", "303.15 K"},
-            {"30 °C - 20 °C + 5 K in °C", "−258.15 °C"},
             {"(20 °C + 5 K) - 30 °C in K", "−5 K"},
             {"20 °C - 30 °C + 5 K in K", "−5 K"},
             {"5 °C - 21 °C + 2 K in K", "−14 K"},
@@ -2419,12 +2418,13 @@ private slots:
         pad.setText("5 N\nN = 2\n5 N\n2 Bar in hPa");
         QCOMPARE(results(), QStringList({"5 N", "2", "10", "2,000 hPa"}));
         // Words calc read in 0.6.4 already stay refused, and keep their
-        // meaning below.
+        // meaning below behind a number; bare they get a hint instead of a
+        // number (refusedNamesUsedBelow).
         pad.setText("kg = 5\nkg * 2\nbar = 3\n2 bar\nbit = 4\nStunden = 2\nLiter = 2\nm = 1\nh = 8");
         const QStringList refused = results();
         for (const int i : {0, 2, 4, 5, 6, 7, 8})
             QVERIFY2(refused.at(i) == "error", qPrintable(QString::number(i) + ": " + refused.at(i)));
-        QCOMPARE(refused.at(1), QString("2 kg"));
+        QCOMPARE(refused.at(1), QString("error"));
         QCOMPARE(refused.at(3), QString("2 bar"));
     }
 
@@ -2861,6 +2861,487 @@ private slots:
         QCOMPARE(again.text(), pad.text());
         QCOMPARE(again.lines().at(0).toMap().value("result").toString(), QString("1,001"));
         QCOMPARE(again.lines().at(2).toMap().value("result").toString(), QString("6"));
+    }
+
+    // Owner decision: a unit word right behind an amount of money ("45 €
+    // Bar", paid in cash) multiplied the two to "45 bar·€"; as in 0.6.4 the
+    // line is refused, and the message says what to write. The same for a
+    // unit in front of money ("Monat 50 €") and in parentheses. With an
+    // operator, as a price per unit and in a conversion everything stays.
+    void moneyBesideAUnitIsRefused_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("named"); // the place the message names
+        const struct {
+            const char *input, *named;
+        } rows[] = {
+            {"45 € Bar", "45 € Bar"},
+            {"45 € bar", "45 € bar"},
+            {"45€bar", "45€bar"},
+            {"45 € Bar", "45 € Bar"},
+            {"5 € cup", "5 € cup"},
+            {"5 € cups", "5 € cups"},
+            {"5 Euro Tage", "5 Euro Tage"},
+            {"5 ct Bar", "5 ct Bar"},
+            {"20 € h", "20 € h"},
+            {"20€h", "20€h"},
+            {"20 € kg", "20 € kg"},
+            {"20 € Monat", "20 € Monat"},
+            {"20 € Std.", "20 € Std."},
+            {"20 € h * 3", "20 € h"},
+            {"20 € h/kg", "20 € h"},
+            {"2 h * 3 € kg", "3 € kg"},
+            {"5 Mio € h", "5 Mio € h"},
+            {"1/2 € h", "2 € h"},
+            {"√16 € h", "16 € h"},
+            {"5 € sq ft", "5 € sq ft"},
+            {"5 € kg/kg", "5 € kg"},
+            {"5 € 50 ct Bar", "5 € 50 ct Bar"},
+            {"€ 20 h", "€ 20 h"},
+            {"€20 Bar", "€20 Bar"},
+            {"EUR 20 h", "EUR 20 h"},
+            {"Karte: 45 € Bar", "45 € Bar"},
+            {"(20 €) h", "(20 €) h"},
+            {"(5 € + 3 €) kg", "(5 € + 3 €) kg"},
+            {"45 € (bar)", "45 € (bar)"},
+            {"5 € (2 kg)", "5 € (2 kg)"},
+            {"(20 €)(3 h)", "(20 €)(3 h)"},
+            {"(20 €) 3 h", "(20 €) 3 h"},
+            // A unit in front of money.
+            {"3 h €", "3 h €"},
+            {"3 m² €", "3 m² €"},
+            {"3 m^2 €", "3 m^2 €"},
+            {"Monat 50 €", "Monat 50 €"},
+            {"Tag 50 €", "Tag 50 €"},
+            {"kg 5 €", "kg 5 €"},
+            {"Stunden 20 €", "Stunden 20 €"},
+            {"h (20 €)", "h (20 €)"},
+            {"(3 h) (20 €)", "(3 h) (20 €)"},
+            {"(3 h) 20 €", "(3 h) 20 €"},
+        };
+        for (const auto &r : rows)
+            QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.named);
+    }
+
+    void moneyBesideAUnitIsRefused() {
+        QFETCH(QString, input);
+        QFETCH(QString, named);
+        const QVariantMap map = line(input);
+        QCOMPARE(map.value("state").toString(), QString("error"));
+        QCOMPARE(map.value("result").toString(), QString());
+        QCOMPARE(map.value("message").toString(),
+                 QString("“%1”: write × or / between money and unit, or leave the unit out").arg(named));
+    }
+
+    // A name that holds money counts as an amount of money.
+    void moneyNamesBesideAUnit() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Miete = 850 €\nMiete Bar\nMiete h\nMiete (3 h)\n3 h Miete\nMiete / Monat\nMiete * 2 h\n2 Miete\n"
+                    "Lohn = 20 €/h\nLohn h\n3 h Lohn\nZahl = 3\nZahl h\nMiete Zahl\nMiete = 4\nMiete h");
+        const QString refused = "“Miete %1”: write × or / between money and unit, or leave the unit out";
+        auto map = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        QCOMPARE(map(1).value("message").toString(), refused.arg("Bar"));
+        QCOMPARE(map(2).value("message").toString(), refused.arg("h"));
+        QCOMPARE(map(3).value("message").toString(), refused.arg("(3 h)"));
+        // A name behind an amount multiplies, as before.
+        QCOMPARE(map(4).value("result").toString(), QString("2,550 h·€"));
+        QCOMPARE(map(5).value("result").toString(), QString("850 €/month"));
+        QCOMPARE(map(6).value("result").toString(), QString("1,700 h·€"));
+        QCOMPARE(map(7).value("result").toString(), QString("1,700 €"));
+        QCOMPARE(map(9).value("result").toString(), QString("20 €"));
+        QCOMPARE(map(10).value("result").toString(), QString("60 €"));
+        QCOMPARE(map(12).value("result").toString(), QString("3 h"));
+        QCOMPARE(map(13).value("result").toString(), QString("2,550 €"));
+        QCOMPARE(map(15).value("result").toString(), QString("4 h"));
+        // The line follows when the name becomes money above it.
+        pad.setText(pad.text().replace("Miete = 4", "Miete = 4 €"));
+        QCOMPARE(map(15).value("message").toString(), refused.arg("h"));
+    }
+
+    void moneyWithAnOperatorStays_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("result");
+        const struct {
+            const char *input, *result;
+        } rows[] = {
+            {"20 €/kg", "20 €/kg"},
+            {"20 € / kg", "20 €/kg"},
+            {"5 € pro Tag", "5 €/d"},
+            {"20 € per h", "20 €/h"},
+            {"5 € × 3 kg", "15 kg·€"},
+            {"5 € * 2 h", "10 h·€"},
+            {"5 € x 2 h", "10 h·€"},
+            {"5 € mal 2 h", "10 h·€"},
+            {"2 h * 5 €", "10 h·€"},
+            {"12 €/h", "12 €/h"},
+            {"12 €/h 3 h", "36 €"},
+            {"12 €/h * 3 h", "36 €"},
+            {"12 €/h h", "12 €"},
+            {"(2 h) 20 €/h", "40 €"},
+            {"(12 €/h) (3 h)", "36 €"},
+            {"1 h 30 min (20 €/h)", "30 €"},
+            {"1 kg 500 g", "1.5 kg"},
+            {"5 € 50 ct", "5.50 €"},
+            {"5 €", "5 €"},
+            {"€ 20", "20 €"},
+            {"EUR 20 + 5 €", "25 €"},
+            {"€ 20/kg", "20 €/kg"},
+            {"(20 €) / h", "20 €/h"},
+            {"(20 €) * h", "20 h·€"},
+            // The money cancels: a plain number before the unit.
+            {"(10 € / 5 €) h", "2 h"},
+            {"(8 h / 4 h) 20 €", "40 €"},
+            {"10^2 €", "100 €"},
+            {"5 Mio €", "5,000,000 €"},
+            {"100 € in ct", "10,000 ct"},
+            {"20 % von 50 €", "10 €"},
+            {"2 (5 €)", "10 €"},
+            {"(5 €) 2", "10 €"},
+        };
+        for (const auto &r : rows)
+            QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.result);
+    }
+
+    void moneyWithAnOperatorStays() {
+        QFETCH(QString, input);
+        QFETCH(QString, result);
+        const QVariantMap map = line(input);
+        QCOMPARE(map.value("result").toString(), result);
+        QCOMPARE(map.value("state").toString(), QString("ok"));
+    }
+
+    // A word that is not understood is named first, as before, so a line of
+    // words is still one the AI fallback may be asked about.
+    void unknownWordsComeBeforeMoneyAndUnit() {
+        QCOMPARE(line("Karte 45 € Bar").value("message").toString(), QString("not understood: “Karte”"));
+        QCOMPARE(line("5 € kg Brot").value("message").toString(), QString("not understood: “Brot”"));
+    }
+
+    // Owner decision: a raised digit after a space behind another power
+    // ("2² ³", "2^3 ²") has no reading calc could be sure of; refused
+    // whatever the gap, as "2²³" always was.
+    void powersWithAGap_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("result"); // empty: refused
+        for (const char *base : {"2²", "2^3", "2 ^ 3", "2^(3)", "2^-3", "2**3", "2 hoch 3", "2^3!", "2^√9", "2^sqrt(9)",
+                                 "2^3^2", "(1+2)²", "m * 5 m²", "5 m^2", "9,81 m/s^2", "log 10^3", "sqrt 2²", "10 %²"}) {
+            int number = 0;
+            for (const char *gap : {" ", "  ", " ", " ", " ", " ", "　", "​", " ⁠"}) {
+                ++number;
+                for (const char *power : {"²", "³"}) {
+                    const QString input = QString::fromUtf8(base) + QString::fromUtf8(gap) + QString::fromUtf8(power);
+                    QTest::newRow(qPrintable(QString("%1 gap %2 %3").arg(QString::fromUtf8(base)).arg(number).arg(QString::fromUtf8(power))))
+                        << input << QString();
+                }
+            }
+        }
+        const struct {
+            const char *input, *result;
+        } rows[] = {
+            {"2²³", ""},
+            {"2^3 ²+1", ""},
+            {"2² ²²", ""},
+            {"5² + 3²", "34"},
+            {"5 ² + 3 ²", "34"},
+            {"2 ²", "4"},
+            {"2 ² ", "4"},
+            {"2² ", "4"},
+            {"2 ²", "4"},
+            {"2 ³ + 1", "9"},
+            {"2^3²", "512"},
+            {"2^3^2", "512"},
+            {"2 ^ 3 ^ 2", "512"},
+            {"(2^3) ²", "64"},
+            {"(2²) ³", "64"},
+            {"2² squared", "16"},
+            {"2^3 squared", "64"},
+            {"2^3 im Quadrat", "64"},
+            {"2²^3", "64"},
+            {"2² hoch 3", "64"},
+            {"2^3 + 4 ²", "24"},
+            {"2^3 * 4 ²", "128"},
+            {"5 m ²", "5 m²"},
+            {"2^3 m ²", "8 m²"},
+            {"2² m ²", "4 m²"},
+            {"5 ! ²", "14,400"},
+            {"sqrt 16 ²", "16"},
+        };
+        for (const auto &r : rows)
+            QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.result);
+    }
+
+    void powersWithAGap() {
+        QFETCH(QString, input);
+        QFETCH(QString, result);
+        const QVariantMap map = line(input);
+        QCOMPARE(map.value("result").toString(), result);
+        QCOMPARE(map.value("state").toString(), QString(result.isEmpty() ? "error" : "ok"));
+        if (result.isEmpty())
+            QVERIFY2(map.value("message").toString().startsWith("not understood: “"), qPrintable(map.value("message").toString()));
+    }
+
+    void powersWithAGapOfNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("n = 3\n2^n ²\n2^n²\nn ²\nn² ³");
+        auto map = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        QCOMPARE(map(1).value("message").toString(), QString("not understood: “2^n ²”"));
+        // The name's place in the line has a gap of its own: not told apart
+        // ((2^n)² = 64 was shown, where "2^3²" is 512).
+        QCOMPARE(map(2).value("message").toString(), QString("not understood: “2^n²”"));
+        QCOMPARE(map(3).value("result").toString(), QString("9"));
+        QCOMPARE(map(4).value("message").toString(), QString("not understood: “² ³”"));
+    }
+
+    // Owner decision: after a refused name line ("Stunden = 8") a later line
+    // that uses the word bare, with no number before it, shows a hint
+    // instead of a number: "Stunden × 20 €" was 20 h·€ where 160 € was
+    // meant. Only words tried as a name above are affected.
+    void refusedNamesUsedBelow_data() {
+        QTest::addColumn<QString>("name");  // the line above
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("shown"); // a result, or "?word:reading" for the hint
+        const struct {
+            const char *name, *input, *shown;
+        } rows[] = {
+            {"Stunden = 8", "Stunden × 20 €", "?Stunden:the unit hour"},
+            {"Stunden = 8", "20 € × Stunden", "?Stunden:the unit hour"},
+            {"Stunden = 8", "20 €*Stunden", "?Stunden:the unit hour"},
+            {"Stunden = 8", "stunden * 20", "?stunden:the unit hour"},
+            {"Stunden = 8", "Lohn: Stunden * 20 €", "?Stunden:the unit hour"},
+            {"Stunden = 8", "Lohn = Stunden * 20 €", "?Stunden:the unit hour"},
+            {"Stunden = 8", "100 / Stunden", "?Stunden:the unit hour"},
+            {"Stunden = 8", "160 € / Stunden", "?Stunden:the unit hour"},
+            {"Stunden = 8", "160 € durch Stunden", "?Stunden:the unit hour"},
+            {"Stunden = 8", "2 h + Stunden", "?Stunden:the unit hour"},
+            {"Stunden = 8", "(Stunden + 2 h) * 3", "?Stunden:the unit hour"},
+            {"Stunden = 8", "-Stunden * 3", "?Stunden:the unit hour"},
+            {"Stunden = 8", "Stunden² * 3", "?Stunden:the unit hour"},
+            {"Stunden = 8 h", "Stunden * 2", "?Stunden:the unit hour"},
+            {"Stunden = ", "Stunden * 2", "?Stunden:the unit hour"},
+            // Before a word that is not understood too: the AI is not asked.
+            {"Stunden = 8", "Stunden * 20 Taler", "?Stunden:the unit hour"},
+            {"Std = 8", "Std. * 20", "?Std.:the unit hour"},
+            {"h = 8", "h * 20 €", "?h:the unit hour"},
+            {"kWh = 3500", "kWh * 0,32 €", "?kWh:the unit kilowatt·hour"},
+            {"m = 3", "m * 4", "?m:the unit meter"},
+            {"e = 5", "e * 2", "?e:the constant e"},
+            {"pi = 3", "2 * pi", "?pi:the constant pi"},
+            {"Euro = 5", "Euro * 3", "?Euro:the unit euro"},
+            // With a number, as a unit: as always.
+            {"Stunden = 8", "3 Stunden", "3 h"},
+            {"Stunden = 8", "3 Stunden × 20 €", "60 h·€"},
+            {"Stunden = 8", "20 € * 3 Stunden", "60 h·€"},
+            {"Stunden = 8", "(2 + 1) Stunden", "3 h"},
+            {"Stunden = 8", "2² Stunden", "4 h"},
+            {"Stunden = 8", "90 min in Stunden", "1.5 h"},
+            {"Stunden = 8", "20 € pro Stunden", "20 €/h"},
+            {"Stunden = 8", "20 €/Stunden", "20 €/h"},
+            {"h = 8", "20 €/h * 3 h", "60 €"},
+            {"h = 8", "100 km/h in m/s", "27.77777777777778 m/s"},
+            {"h = 8", "5 kW h", "5 kWh"},
+            {"m = 3", "5 m^2", "5 m²"},
+            {"m = 3", "100 g/(m²)", "100 g/m²"},
+            {"m = 3", "9,81 m/s² * 2 kg", "19.62 kg·m/s²"},
+            {"pi = 3", "2 pi", "6.283185307179586"},
+            {"Euro = 5", "EUR 20 + 3 Euro", "23 €"},
+            {"Euro = 5", "Euro 20", "20 €"},
+            // Another word, and words that were no refused name.
+            {"Stunden = 8", "Minuten * 20", "20 min"},
+            {"Stunden: 8", "Stunden * 20", "20 h"},
+            {"8 Stunden", "Stunden * 20", "20 h"},
+            {"x = 3", "2 x 4", "8"},
+            {"in = 3", "5 cm in in", "1.968503937007874 in"},
+            {"sin = 3", "sin 30", "0.5"},
+            {"mal = 3", "2 mal 4", "8"},
+        };
+        for (const auto &r : rows)
+            QTest::newRow(qPrintable(QString::fromUtf8(r.name) + " | " + QString::fromUtf8(r.input)))
+                << QString::fromUtf8(r.name) << QString::fromUtf8(r.input) << QString::fromUtf8(r.shown);
+    }
+
+    void refusedNamesUsedBelow() {
+        QFETCH(QString, name);
+        QFETCH(QString, input);
+        QFETCH(QString, shown);
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText(name + "\n" + input);
+        const QVariantMap map = pad.lines().at(1).toMap();
+        if (shown.startsWith('?')) {
+            const QString word = shown.mid(1).section(':', 0, 0), reading = shown.section(':', 1);
+            QCOMPARE(map.value("message").toString(),
+                     QString("“%1” was not accepted as a name above; it is read as %2").arg(word, reading));
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QCOMPARE(map.value("result").toString(), QString());
+            return;
+        }
+        QCOMPARE(map.value("result").toString(), shown);
+        QCOMPARE(map.value("state").toString(), QString("ok"));
+    }
+
+    // The hint follows the lines above: only below the refused name, gone
+    // when that line goes, and a line it refuses is no value for a name.
+    void refusedNamesFollowTheLinesAbove() {
+        Notepad pad(m_dir.filePath("none.json"));
+        auto map = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        const QString hint = "“Stunden” was not accepted as a name above; it is read as the unit hour";
+        pad.setText("Stunden × 20 €\nStunden = 8\nStunden × 20 €\nLohn = Stunden × 20 €\nLohn × 2\nStunden");
+        QCOMPARE(map(0).value("result").toString(), QString("20 h·€"));
+        QCOMPARE(map(1).value("message").toString(),
+                 QString("“Stunden” is a word calc reads itself; choose another name"));
+        QCOMPARE(map(2).value("message").toString(), hint);
+        QCOMPARE(map(3).value("message").toString(), hint);
+        QCOMPARE(map(4).value("message").toString(), QString("“Lohn” has no result"));
+        QCOMPARE(map(5).value("state").toString(), QString("note"));
+        // An edit below the refused line, which is not calculated again.
+        pad.setText("Stunden × 20 €\nStunden = 8\nStunden × 20 €\nStunden × 30 €");
+        QCOMPARE(map(3).value("message").toString(), hint);
+        pad.setText("Stunden × 20 €\nArbeitszeit = 8\nStunden × 20 €\nStunden × 30 €");
+        QCOMPARE(map(2).value("result").toString(), QString("20 h·€"));
+        QCOMPARE(map(3).value("result").toString(), QString("30 h·€"));
+        pad.setText("Stunden × 20 €\nStunden = 8\nStunden × 20 €\nStunden × 30 €");
+        QCOMPARE(map(2).value("message").toString(), hint);
+        QCOMPARE(map(3).value("message").toString(), hint);
+        // Among words that are not understood those are named, as before.
+        pad.setText("Stunden = 8\n5 kg je Stunden\nStunden am Montag 5");
+        QCOMPARE(map(1).value("message").toString(), QString("not understood: “je”"));
+        QCOMPARE(map(2).value("message").toString(), QString("not understood: “am”"));
+        // A name of several words with the word in it is that name.
+        pad.setText("Stunden = 8\nStunden Mai = 5\nStunden Mai × 2");
+        QCOMPARE(map(2).value("result").toString(), QString("10"));
+    }
+
+    // Owner decision: a long note whose only digits stand inside words is
+    // a note, as a short one is; a digit standing alone makes it a
+    // calculation that is too long.
+    void longNotesWithDigitsInsideWords() {
+        Notepad pad(m_dir.filePath("none.json"));
+        QStringList filler;
+        for (int i = 0; i < 45; ++i)
+            filler << "Einkaufsliste fuer das Wochenende mit vielen Dingen";
+        const QString prose = filler.join(' ');
+        QVERIFY(prose.size() > 2000);
+        auto state = [&pad](const QString &text) {
+            pad.setText(text);
+            return pad.lines().constFirst().toMap().value("state").toString();
+        };
+        for (const char *word : {"H2O", "CO2", "A4", "covid19", "H2O, CO2 und A4-Papier", "Q3", "a_1", "größe2", "µ5"}) {
+            const QString w = QString::fromUtf8(word);
+            for (const QString &text : {prose + " " + w, w + " " + prose, prose + " (" + w + ")", "Liste = " + prose + " " + w}) {
+                QVERIFY2(state(text) == QLatin1String("note"), qPrintable(text.right(40)));
+                QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(), QString());
+            }
+        }
+        for (const char *number : {"5", "5kg", "3D", "COVID-19", "H2O 5", "1,5", ".5", "2²", "(4)", "A4/2"}) {
+            const QString n = QString::fromUtf8(number);
+            QVERIFY2(state(prose + " " + n) == QLatin1String("error"), number);
+            QCOMPARE(pad.lines().constFirst().toMap().value("message").toString(),
+                     QString("Too long: more than 2,000 characters"));
+        }
+        // Fast however the digits stand.
+        QString row;
+        while (row.size() < 19990)
+            row += "A4 ";
+        QElapsedTimer timer;
+        timer.start();
+        QCOMPARE(state(row), QString("note"));
+        QVERIFY2(timer.elapsed() < 300, qPrintable(QString::number(timer.elapsed())));
+        // As short: the same reading.
+        QCOMPARE(state("Viel H2O und CO2 auf A4"), QString("note"));
+    }
+
+    // Owner decision: a difference of two temperatures with kelvins is a
+    // number of kelvins, no temperature: it has no place on a scale
+    // ("30 °C − 20 °C + 5 K in °C" was −258.15 °C).
+    void temperatureDifferencesStayOffScales_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("shown"); // a result, or "!" for refused
+        const struct {
+            const char *input, *shown;
+        } rows[] = {
+            {"30 °C - 20 °C + 5 K in °C", "!"},
+            {"30 °C − 20 °C + 5 K in °C", "!"},
+            {"30 °C - 20 °C + 5 K in °F", "!"},
+            {"30 °C - 20 °C - 5 K in °C", "!"},
+            {"5 K + 30 °C - 20 °C in °C", "!"},
+            {"30 °C + 5 K - 20 °C in °C", "!"},
+            {"(30 °C - 20 °C) + 5 K in °C", "!"},
+            {"(30 °C + 5 K) - 20 °C in °C", "!"},
+            {"(30 °C - 20 °C + 5 K) * 2 in °C", "!"},
+            {"2 * (30 °C - 20 °C + 5 K) in °C", "!"},
+            {"(30 °C - 20 °C) / 2 + 5 K in °C", "!"},
+            {"(30 °C - 20 °C + 5 K) / 2 in °C", "!"},
+            {"-(20 °C) + 30 °C + 5 K in °C", "!"},
+            {"0 °C - 30 °C + 5 K in °C", "!"},
+            {"300 K - 20 °C in °C", "!"},
+            {"300 K - 20 °C + 5 K in °C", "!"},
+            {"300 K - 20 °C in °F", "!"},
+            {"abs(20 °C - 30 °C + 5 K) in °C", "!"},
+            // No difference, or not onto a scale: as before.
+            {"30 °C - 20 °C + 5 K", "15 K"},
+            {"30 °C - 20 °C + 5 K in K", "15 K"},
+            {"20 °C - 30 °C + 5 K in K", "−5 K"},
+            {"30 °C - 20 °C", "10 °C"},
+            {"30 °C - 20 °C in °C", "10 °C"},
+            {"30 °C in °F", "86 °F"},
+            {"5 K in °C", "−268.15 °C"},
+            {"300 K in °C", "26.85 °C"},
+            {"300 K - 20 K in °C", "6.85 °C"},
+            {"20 °C + 5 K", "25 °C"},
+            {"20 °C + 5 K in °C", "25 °C"},
+            {"-20 °C + 5 K in °C", "−15 °C"},
+            {"30 °C + 5 K in °F", "95 °F"},
+            {"30 °C - 5 K in °C", "25 °C"},
+            {"5 K + 30 °C in °C", "35 °C"},
+            {"20 °C + 5 K - 5 K in °C", "20 °C"},
+            {"30 °C - 20 °C + 10 °C in °F", "68 °F"},
+            // Its sum is a temperature again: 303.15 − 293.15 + 283.15 + 5 K.
+            {"30 °C - 20 °C + 10 °C + 5 K in °C", "25 °C"},
+            {"25 °C + (30 °C - 20 °C + 5 K) in °C", "40 °C"},
+        };
+        for (const auto &r : rows)
+            QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.shown);
+    }
+
+    void temperatureDifferencesStayOffScales() {
+        QFETCH(QString, input);
+        QFETCH(QString, shown);
+        const QVariantMap map = line(input);
+        if (shown != QLatin1String("!")) {
+            QCOMPARE(map.value("result").toString(), shown);
+            QCOMPARE(map.value("state").toString(), QString("ok"));
+            return;
+        }
+        QCOMPARE(map.value("state").toString(), QString("error"));
+        QCOMPARE(map.value("result").toString(), QString());
+        QCOMPARE(map.value("message").toString(),
+                 QString("A temperature difference cannot be converted to %1").arg(input.right(2)));
+    }
+
+    // The same through names, whatever line the difference was worked out in.
+    void temperatureDifferencesThroughNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Innen = 21 °C\nAussen = 5 °C\nInnen - Aussen + 2 K in °C\nE = Innen - Aussen + 2 K\nE\nE in K\nE in °C\n"
+                    "E * 2 in °F\nE + 1 K in °C\nAussen + E in °C\nWarm = Innen + 2 K\nWarm in °C\nWarm - Aussen\nWarm - Aussen in °C\n"
+                    "D = Innen - Aussen\nD in °C\nG = Innen - Aussen + 2 K in K\nG in °C\nH = Warm in °C\nH in °F\nE = 5 K\nE in °C");
+        auto shown = [&pad](int i) {
+            const QVariantMap map = pad.lines().at(i).toMap();
+            return map.value("state").toString() == QLatin1String("ok") ? map.value("result").toString()
+                                                                        : map.value("message").toString();
+        };
+        const QString toC = "A temperature difference cannot be converted to °C";
+        QCOMPARE(shown(2), toC);
+        QCOMPARE(shown(4), QString("18 K"));
+        QCOMPARE(shown(5), QString("18 K"));
+        QCOMPARE(shown(6), toC);
+        QCOMPARE(shown(7), QString("A temperature difference cannot be converted to °F"));
+        QCOMPARE(shown(8), toC);
+        QCOMPARE(shown(9), QString("23 °C"));
+        QCOMPARE(shown(11), QString("23 °C"));
+        QCOMPARE(shown(12), QString("18 K"));
+        QCOMPARE(shown(13), toC);
+        QCOMPARE(shown(15), QString("16 °C"));
+        QCOMPARE(shown(17), toC);
+        QCOMPARE(shown(19), QString("73.4 °F"));
+        QCOMPARE(shown(21), QString("−268.15 °C"));
     }
 };
 
