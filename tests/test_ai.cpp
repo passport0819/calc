@@ -75,6 +75,128 @@ private slots:
         QCOMPARE(m.numbers, numbers);
     }
 
+    // Numbers written as words are masked like digits; their numerals come
+    // back in calc's line.
+    void numberWordsBecomePlaceholders_data() {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("masked");
+        QTest::addColumn<QStringList>("numbers");
+        const auto row = [](const char *line, const char *masked, const QStringList &numbers) {
+            QTest::newRow(line) << QString::fromUtf8(line) << QString::fromUtf8(masked) << numbers;
+        };
+        row("zwei mal dreißig", "N1 mal N2", {"2", "30"});
+        row("zwo mal dreissig", "N1 mal N2", {"2", "30"});
+        row("zweihundertdreiundzwanzig Euro plus 5", "N1 Euro plus N2", {"223", "5"});
+        row("Dreißig Prozent von fünfhundert", "N1 Prozent von N2", {"30", "500"});
+        row("fuenf Karten zu zwoelf Euro", "N1 Karten zu N2 Euro", {"5", "12"});
+        row("eintausendfünfhundert durch drei", "N1 durch N2", {"1500", "3"});
+        row("hundertundeins plus hunderteins", "N1 plus N2", {"101", "101"});
+        row("neunzehnhundertneunzig plus elf", "N1 plus N2", {"1990", "11"});
+        row("achtundachtzigtausendacht Euro auf 8 Leute", "N1 Euro auf N2 Leute", {"88008", "8"});
+        row("tausend Euro auf 3 Leute", "N1 Euro auf N2 Leute", {"1000", "3"});
+        row("dreimal 5 Euro", "N1mal N2 Euro", {"3", "5"});
+        row("zweieinhalb Stunden zu 40 Euro", "N1 Stunden zu N2 Euro", {"2.5", "40"});
+        row("zwei hundert Euro durch 4", "N1 Euro durch N2", {"200", "4"});
+        row("hundert tausend Euro durch acht", "N1 Euro durch N2", {"100000", "8"});
+        row("eins plus eins", "N1 plus N2", {"1", "1"});
+        row("null Prozent von 80", "N1 Prozent von N2", {"0", "80"});
+        row("fünf mal sieben", "N1 mal N2", {"5", "7"});
+        row("sieben Äpfel zu 2 Euro", "N1 Äpfel zu N2 Euro", {"7", "2"});
+        row("Summe aus drei, vier und acht.", "Summe aus N1, N2 und N3.", {"3", "4", "8"});
+        row("zwei Millionen durch 5", "N1 Millionen durch N2", {"2", "5"});
+        row("Pegel -drei plus 5", "Pegel -N1 plus N2", {"3", "5"});
+        row("fu\xcc\x88nf mal 3", "N1 mal N2", {"5", "3"}); // decomposed ü
+        row("twenty-three percent of 80", "N1 percent of N2", {"23", "80"});
+        row("Twenty three percent of eighty", "N1 percent of N2", {"23", "80"});
+        row("two hundred and five dollars plus 3", "N1 dollars plus N2", {"205", "3"});
+        row("split a hundred and fifty dollars by 3", "split a N1 dollars by N2", {"150", "3"});
+        row("three thousand two hundred divided by eleven", "N1 divided by N2", {"3200", "11"});
+        row("two hundred thousand over 12 months", "N1 over N2 months", {"200000", "12"});
+        row("one dollar plus 20 cents", "N1 dollar plus N2 cents", {"1", "20"});
+        row("sum of two hundred and three hundred", "sum of N1 and N2", {"200", "300"});
+    }
+
+    void numberWordsBecomePlaceholders() {
+        QFETCH(QString, line);
+        QFETCH(QString, masked);
+        QFETCH(QStringList, numbers);
+        const Ai::Masked m = Ai::mask(line);
+        QCOMPARE(m.text, masked);
+        QCOMPARE(m.numbers, numbers);
+        QVERIFY(Ai::clean(m));
+        // calc reads each one put back as that number.
+        for (const QString &n : numbers)
+            QCOMPARE(FreeText::translate(n).english.trimmed(), n);
+    }
+
+    // A word that is no number for sure stays wording, as before.
+    void ordinaryWordsAreNoNumbers_data() {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("masked");
+        const auto row = [](const char *line, const char *masked) {
+            QTest::newRow(line) << QString::fromUtf8(line) << QString::fromUtf8(masked);
+        };
+        // The article, and "eins", "one", "null" away from a calculation.
+        row("ein Eis für 3 Euro", "ein Eis für N1 Euro");
+        row("eine Kugel und einen Keks zu 2 Euro", "eine Kugel und einen Keks zu N1 Euro");
+        row("eins von 5 Geräten ist kaputt", "eins von N1 Geräten ist kaputt");
+        row("one of the 5 items", "one of the N1 items");
+        row("null Bock auf 3 Termine", "null Bock auf N1 Termine");
+        // Nouns, verbs and other words of the same spelling.
+        row("eine Vier in Mathe bei 5 Noten", "eine Vier in Mathe bei N1 Noten");
+        row("die Elf zahlt 30 Euro", "die Elf zahlt N1 Euro");
+        row("the elf costs 12 dollars", "the elf costs N1 dollars");
+        row("gib acht auf 5 Euro", "gib acht auf N1 Euro");
+        row("vor 3 Hunden in acht nehmen", "vor N1 Hunden in acht nehmen");
+        row("200 g Mehl sieben", "N1 g Mehl sieben");
+        row("200 g Mehl sieben und rühren", "N1 g Mehl sieben und rühren");
+        // Parts of longer words.
+        row("zweite Rate 50 Euro", "zweite Rate N1 Euro");
+        row("Achtung 5 Euro", "Achtung N1 Euro");
+        row("manchmal 5 Euro, einmal 3 Euro", "manchmal N1 Euro, einmal N2 Euro");
+        row("tausende Euro für 3 Leute", "tausende Euro für N1 Leute");
+        row("Zehner und Zwanziger, 3 Stück", "Zehner und Zwanziger, N1 Stück");
+        row("drei-Zimmer-Wohnung für 900 Euro", "drei-Zimmer-Wohnung für N1 Euro");
+        row("three-year loan of 900", "three-year loan of N1");
+        row("Hundertschaft mit 80 Leuten", "Hundertschaft mit N1 Leuten");
+        // More than one reading.
+        row("halb drei, 2 Stunden", "halb drei, N1 Stunden");
+        row("half past three, 2 hours", "half past three, N1 hours");
+        row("fünf vor zwölf, 3 Leute", "fünf vor zwölf, N1 Leute");
+        row("ein paar hundert Euro durch 4", "ein paar hundert Euro durch N1");
+        row("a few hundred dollars by 4", "a few hundred dollars by N1");
+        row("a couple of hundred dollars by 4", "a couple of hundred dollars by N1");
+        row("5 tausend Euro durch 4", "N1 tausend Euro durch N2");
+        row("5 hundert Euro durch 4", "N1 hundert Euro durch N2");
+        row("100 zwei Euro Münzen", "N1 zwei Euro Münzen");
+        row("zwei 500 Euro Scheine", "zwei N1 Euro Scheine");
+        row("zwei fünf mal 3", "zwei fünf mal N1");
+        row("hundert zwei Euro Münzen mal 3", "hundert zwei Euro Münzen mal N1");
+        row("zwei Komma fünf mal 3", "zwei Komma fünf mal N1");
+        row("one point five times 3", "one point five times N1");
+        row("zwei,fünf mal 3", "zwei,fünf mal N1");
+        row("zwei-drei Leute zu 5 Euro", "zwei-drei Leute zu N1 Euro");
+        row("fünf und zwanzig Euro plus 3", "fünf und zwanzig Euro plus N1");
+        row("sum of two hundred and five, divided by 3", "sum of two hundred and five, divided by N1");
+        row("two two dollar bills, 3 times", "two two dollar bills, N1 times");
+        row("dreizwei mal 3", "dreizwei mal N1");
+        row("zehnzwanzig mal 3", "zehnzwanzig mal N1");
+    }
+
+    void ordinaryWordsAreNoNumbers() {
+        QFETCH(QString, line);
+        QFETCH(QString, masked);
+        QCOMPARE(Ai::mask(line).text, masked);
+    }
+
+    // A notepad name that is a number word stays the name it is sent as.
+    void aNameIsNoNumberWord() {
+        QCOMPARE(Ai::mask("Vier Wände plus drei Stühle mal 5", {"Vier Wände"}).text,
+                 QString("Vier Wände plus N1 Stühle mal N2"));
+        QCOMPARE(Ai::mask("zwölf mal 5", {"Zwölf"}).text, QString("zwölf mal N1"));
+        QCOMPARE(Ai::mask("zwölf mal 5").text, QString("N1 mal N2"));
+    }
+
     // Over the whole test list: no digit of a sentence goes out, except the
     // placeholder numbers themselves.
     void noTypedDigitLeavesInTheTestList() {
@@ -369,6 +491,34 @@ private slots:
             QVERIFY2(Ai::unmask(bad, {"3", "12000", "5"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
             QVERIFY2(error.contains("time unit"), qPrintable(bad + ": " + error));
         }
+        // A unit that cancels takes nothing back and makes nothing "no money".
+        for (const QString &bad : {QString("N2 EUR * N1% / 1 year * s / s"), QString("N2 EUR * N1% / year * 1 s / 1 s"),
+                                   QString("N2 EUR * N1% / year * (s / s)"), QString("N2 EUR * N1% / year * (1 s / (1 s))"),
+                                   QString("s * N2 EUR * N1% / s / year"), QString("N2 EUR * N1% / 1 Jahr * Tage / Tag"),
+                                   QString("N2 EUR * N1% / year * year / year"), QString("N2 EUR * N1% / year * month per month"),
+                                   QString("N2 EUR * N1% / year * d / h"), QString("N2 EUR * N1% / year * s^(1 - 1)"),
+                                   QString("N2 EUR * N1% / year * s * s^-1"), QString("N2 EUR * N1% / 1 year * h / (N1 h)"),
+                                   QString("N2 * N1% / 1 year * km / km"), QString("N2 * N1% / year * kg / g"),
+                                   QString("N2 * N1% / year * km / (1 km)"), QString("N2 * N1% / year * (kWh / kWh)"),
+                                   QString("N2 * N1% / year * m^(1 - 1)"), QString("N2 * N1% / year * sqrt(m^2) / m"),
+                                   QString("N2 * N1% / year * kWh / J"), QString("km / km * N2 * N1% / year"),
+                                   QString("N2 * N1% / year * m^2 / m / m"), QString("N2 * N1% / year * km / km / s")}) {
+            QString error;
+            QVERIFY2(Ai::unmask(bad, {"3", "12000"}, &error).isEmpty(), qPrintable(bad + " was accepted"));
+            QVERIFY2(error.contains("time unit"), qPrintable(bad + ": " + error));
+        }
+        // A unit that stays does.
+        for (const QString &good : {QString("N1 km / year * N2 km / km"), QString("N1 km/h * N2 h / year"),
+                                    QString("N1 kW * N2 h / year"), QString("(N1 km + N2 km) / year"),
+                                    QString("(N1 km - N2 km) / year"), QString("N1 m * N2 cm / year"),
+                                    QString("N1 m * N2 cm * 5 / year"), QString("Kapital * N1% / year * N2 month"),
+                                    QString("N1 m^2 * N2 / year"), QString("N1 L / N2 min / year"),
+                                    QString("N1 EUR * N2 d / year * 2 h / h")}) {
+            QString error;
+            QVERIFY2(!Ai::unmask(good, {"5", "3"}, &error).isEmpty(), qPrintable(good + ": " + error));
+        }
+        QCOMPARE(Ai::unmask("N1 EUR * N2% / year * (N3 month + N4 d)", {"1000", "3", "6", "5"}),
+                 QString("1000 EUR * 3% / year * (6 month + 5 d)"));
         // A time multiplied before the year takes it back too (RAI-6).
         QCOMPARE(Ai::unmask("N2 EUR * N1% * N3 month / year", {"3", "1000", "6"}),
                  QString("1000 EUR * 3% * 6 month / year"));
@@ -504,6 +654,84 @@ private slots:
         }
         // Without the name, "Miete" is wording and the minus a sign.
         QVERIFY(!Ai::signsKept("Miete -N1", "Miete + N1", {}));
+    }
+
+    // A discount, "Jacke 80 € −20%": a minus right before a percentage that
+    // ends the line or its part, after money or a number, subtracts. The
+    // answer takes the percentage off; nothing else passes.
+    void aDiscountSubtracts() {
+        BundledRates rates;
+        const QStringList lines{"Jacke N1 € −N2%", "Jacke N1 € -N2 %", "Jacke N1€ –N2%", "Jacke N1 Euro -N2%", "Jacke N1 -N2%",
+                                "Jacke N1 EUR −N2%, was zahle ich", "Jacke N1 € −N2%?", "Jacke N1 $ -N2 Prozent",
+                                "Jacket N1 USD -N2 percent."};
+        const QStringList right{"N1 EUR * (1 - N2%)", "N1 EUR - N2%", "N1 EUR - N1 EUR * N2%", "N1 * (100 - N2) / 100",
+                                "(1 - N2%) * N1 EUR", "N1 EUR * (1 − (N2%))", "N1 EUR - (N1 EUR * N2%)", "N1 EUR - N2 / 100 * N1 EUR",
+                                "N1 EUR * (1 + -N2%)", "N1 EUR + (-N2%)"};
+        const QStringList wrong{"N1 EUR * (1 + N2%)", "N1 EUR * N2%", "N1 EUR + N2%", "N1 EUR / (1 + N2%)", "N1 EUR / (1 - N2%)",
+                                "N1 EUR * -N2%", "-N1 EUR * N2%", "N1 EUR - -N2%", "N1 EUR - N1 EUR * (1 - N2%)",
+                                "N1 EUR - N1 EUR / (1 + N2%)", "N1 EUR * (1 - N2% * -1)", "N1 EUR * (1 - N2%) + N2",
+                                "N1 EUR * (1 - abs(-N2%))", "N1 EUR - N1 EUR * N2 ^ -1"};
+        for (const QString &line : lines) {
+            QString error;
+            for (const QString &answer : right)
+                QVERIFY2(Ai::signsKept(line, answer, {}, &error), qPrintable(line + " -> " + answer + ": " + error));
+            for (const QString &answer : wrong) {
+                QVERIFY2(!Ai::signsKept(line, answer, {}, &error), qPrintable(line + " -> " + answer));
+                QVERIFY2(error.contains("minus"), qPrintable(error));
+            }
+        }
+        // Only exactly this pattern; elsewhere the minus is a sign as before.
+        const QList<QPair<QString, QString>> sign{
+            {"Jacke N1 € −N2% Rabatt", "N1 EUR * (1 - N2%)"},        // more words after it
+            {"Kurs N1 € -N2% +N3%", "N1 EUR * (1 - N2%) * (1 + N3%)"},
+            {"Wert N1 kg -N2%", "N1 kg * (1 - N2%)"},                // no money
+            {"Rendite N1% -N2%", "N1% - N2%"},                       // no amount
+            {"Rendite -N1%", "0.5 - N1%"},
+            {"Zinsen von -N1%", "1 - N1%"},
+            {"Jacke N1 € -N2 €", "N1 EUR - N2 EUR"},                 // no percentage
+            {"Jacke N1 € (-N2%)", "N1 EUR * (1 - N2%)"},
+            {"N1 Leute -N2%", "N1 * (1 - N2%)"},
+            {"Miete -N1%", "Miete * (1 - N1%)"},
+        };
+        for (const auto &c : sign)
+            QVERIFY2(!Ai::signsKept(c.first, c.second, {"Miete"}), qPrintable(c.first + " -> " + c.second));
+        QVERIFY(Ai::signsKept("Rendite N1% -N2%", "N1% + (-N2%)", {}));
+        // The sign of the amount itself stays checked.
+        QVERIFY(Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR * (1 - N2%)", {}));
+        QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "N1 EUR * (1 - N2%)", {}));
+        QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR * (1 + N2%)", {}));
+        QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR * N2%", {}));
+        // Not read as a percentage: 80 € - 20 €, 80 € * (1 - 20), 79.80 €.
+        for (const char *answer : {"N1 EUR - N2 EUR", "N1 EUR * (1 - N2)", "N1 EUR - N2 / 100", "(N1 EUR - N2) / 100"})
+            QVERIFY2(!Ai::signsKept("Jacke N1 € −N2%", answer, {}), answer);
+        // With a space on both sides nothing changes: not checked.
+        QVERIFY(Ai::signsKept("Jacke N1 € - N2 %", "N1 EUR - N1 EUR * N2%", {}));
+    }
+
+    // The root of an even power is abs(): it takes the minus back too.
+    void signsKeptRefusesTheRootOfASquare() {
+        const QString line = "Kontostand -N1 Euro plus N2 Euro Eingang bitte";
+        for (const char *back : {"sqrt((-N1)^2) + N2", "sqrt((-N1)²) + N2", "SQRT( ( -N1 EUR ) ^ 2 ) + N2", "N2 + √((-N1)²)",
+                                 "Wurzel((-N1)^2) + N2", "sqrt(((-N1)^2)) + N2", "sqrt((-N1)^4) + N2", "sqrt((-N1) ** 2) + N2",
+                                 "sqrt((-N1) hoch 2) + N2", "sqrt((-N1) squared) + N2", "sqrt((-N1)^(2)) + N2",
+                                 "sqrt((-N1) * (-N1)) + N2", "sqrt(-N1 * -N1) + N2", "sqrt(2 * (-N1)^2) + N2",
+                                 "((-N1)^2)^0.5 + N2", "((-N1)^2)^(1/2) + N2", "((-N1)²) ^ (0.5) + N2",
+                                 "sqrt((-N1)^N2)", "sqrt((N2 + (-N1))^2)", "square root of ((-N1)^2) + N2",
+                                 "Wurzel aus ((-N1)^2) + N2", "sqrt (-N1)^2 + N2"}) {
+            QString error;
+            QVERIFY2(!Ai::signsKept(line, QString::fromUtf8(back), {}, &error), back);
+            QVERIFY2(error.contains("taken back"), qPrintable(error));
+        }
+        // A square alone, a root of a sum of squares (a distance) and a root
+        // of two different numbers are right.
+        for (const char *kept : {"(-N1)^2 + N2", "sqrt((-N1)^2 + N2^2)", "sqrt(N2^2 + (-N1)²)", "sqrt(-N1 * (0.5 - N2))", "cbrt(-N1) + N2",
+                                 "sqrt(((-N1)^2 + N2^2) / 2)", "sqrt(N2^2) + (-N1)", "sqrt(N2) * (-N1)^2", "cbrt((-N1)^3) + N2",
+                                 "sqrt((-N1)^2 - 4 * N2)", "-N1 + N2^0.5"}) {
+            QString error;
+            QVERIFY2(Ai::signsKept(line, QString::fromUtf8(kept), {}, &error), qPrintable(QString::fromUtf8(kept) + ": " + error));
+        }
+        // Without a typed minus a root of a square is nothing to check.
+        QVERIFY(Ai::signsKept("Wurzel aus dem Quadrat von N1", "sqrt(N1^2)", {}));
     }
 
     // The names of the answer: only those sent, and every one sent (AIF-2).
@@ -674,6 +902,13 @@ private slots:
                 QVERIFY(Notepad::aiAnswerLine(expression, masked, {}, {}, &why).isEmpty());
                 QCOMPARE(why, QString("placeholder N1 not used"));
                 QVERIFY(!Notepad::aiAnswerLine("N3 GBP * N1 / N2", masked, {}, {}, &why).isEmpty());
+                continue;
+            }
+            if (row.first.startsWith(QLatin1String("two price hikes in a row"))) {
+                // The same for a number word that only counts what the line
+                // lists; the digit "2" is refused alike.
+                QVERIFY(Notepad::aiAnswerLine(expression, masked, {}, {}, &why).isEmpty());
+                QCOMPARE(why, QString("placeholder N1 not used"));
                 continue;
             }
             QVERIFY2(!Notepad::aiAnswerLine(expression, masked, {}, {}, &why).isEmpty(),
@@ -1956,6 +2191,179 @@ private slots:
             QTRY_COMPARE(s.line(2)["state"].toString(), QString("ok"));
             QVERIFY2(s.line(2)["result"].toString() == QString("170 €"), right);
         }
+    }
+
+    // A number typed as a word does not go out and is checked like digits.
+    void numberWordsStayHome() {
+        {
+            Setup s(m_dir.path(), 200, says("N1 * N2 + N3"));
+            s.pad.setText("zwei mal dreißig Karten plus 5 bitte\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            QCOMPARE(s.sent(), QString("N1 mal N2 Karten plus N3 bitte"));
+            QCOMPARE(s.line(0)["result"].toString(), QString("65"));
+            QCOMPARE(s.line(0)["aiLine"].toString(), QString("2 * 30 + 5"));
+        }
+        for (const char *wrong : {"N1 * 30 + N3", "2 * N2 + N3", "N2 + N3"}) {
+            QFile::remove(m_dir.filePath("ai-cache.json"));
+            Setup s(m_dir.path(), 200, says(wrong));
+            s.pad.setText("zwei mal dreißig Karten plus 5 bitte\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(0)["result"].toString().isEmpty(), wrong);
+        }
+        // With a name that is a number word.
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        Setup s(m_dir.path(), 200, says("Zwölf * N1 + N2"));
+        s.pad.setText("Zwölf = 7\nZwölf mal drei plus 5 bitte\n");
+        s.pad.setCursorLine(2);
+        QTRY_COMPARE(s.line(1)["state"].toString(), QString("ok"));
+        QCOMPARE(s.sent(), QString("Zwölf mal N1 plus N2 bitte\n(names: Zwölf)"));
+        QCOMPARE(s.line(1)["result"].toString(), QString("26"));
+    }
+
+    // "Jacke 80 € −20%" is 64 €, and no other reading is shown.
+    void aDiscountIsAMinus() {
+        for (const char *right : {"N1 EUR * (1 - N2%)", "N1 EUR - N2%", "N1 EUR - N1 EUR * N2%"}) {
+            QFile::remove(m_dir.filePath("ai-cache.json"));
+            Setup s(m_dir.path(), 200, says(right));
+            s.pad.setText("Jacke 80 € −20%\n");
+            s.pad.setCursorLine(1);
+            QTRY_VERIFY2(s.line(0)["state"].toString() == QString("ok"), qPrintable(s.line(0)["message"].toString() + right));
+            QCOMPARE(s.sent(), QString("Jacke N1 € −N2%"));
+            QCOMPARE(s.line(0)["result"].toString(), QString("64 €"));
+        }
+        for (const char *wrong : {"N1 EUR * (1 + N2%)", "N1 EUR * N2%", "N1 EUR / (1 - N2%)", "N1 EUR * -N2%"}) {
+            QFile::remove(m_dir.filePath("ai-cache.json"));
+            Setup s(m_dir.path(), 200, says(wrong));
+            s.pad.setText("Jacke 80 € −20%\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
+            QVERIFY2(s.line(0)["result"].toString().isEmpty(), wrong);
+        }
+    }
+
+    // A rejected answer is remembered; askAgain() sends the sentence once
+    // more, and only then.
+    void askAgainSendsOnlyOnDemand() {
+        const QByteArray wrong = says("N1 * 2"), right = says("N2 * N1%");
+        Setup s(m_dir.path(), 200, wrong);
+        s.server.setReplies({{200, wrong, 0, {}}, {200, wrong, 0, {}}, {200, right, 0, {}}});
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n5 + 3\n");
+        s.pad.setCursorLine(1);
+        QCOMPARE(s.line(0)["aiAgain"].toBool(), false); // still asking
+        QVERIFY(!s.pad.askAgain(0));
+        QTRY_COMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        QVERIFY(s.line(0)["aiAgain"].toBool());
+        QVERIFY(!s.line(1)["aiAgain"].toBool());
+        QVERIFY(!s.pad.askAgain(1));
+        QVERIFY(!s.pad.askAgain(-1));
+        QVERIFY(!s.pad.askAgain(7));
+        // Moving through the line and recalculating sends nothing.
+        s.pad.setCursorLine(0);
+        QVERIFY(s.line(0)["aiAgain"].toBool());
+        s.pad.setCursorLine(1);
+        s.pad.ratesChanged();
+        QTest::qWait(200);
+        QCOMPARE(s.server.requests, 1);
+        // On demand, with the cursor in the line (where the button is).
+        s.pad.setCursorLine(0);
+        QVERIFY(s.pad.askAgain(0));
+        QCOMPARE(s.line(0)["state"].toString(), QString("asking"));
+        QVERIFY(!s.pad.askAgain(0)); // one request per click
+        QTRY_COMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        QCOMPARE(s.server.requests, 2);
+        QCOMPARE(s.sent(), QString("N1 Prozent Mehrwertsteuer auf N2"));
+        QVERIFY(s.line(0)["aiAgain"].toBool());
+        QTest::qWait(200);
+        QCOMPARE(s.server.requests, 2);
+        QVERIFY(s.pad.askAgain(0));
+        QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+        QCOMPARE(s.line(0)["result"].toString(), QString("45.6"));
+        QCOMPARE(s.server.requests, 3);
+        QVERIFY(!s.line(0)["aiAgain"].toBool());
+        QVERIFY(!s.pad.askAgain(0));
+    }
+
+    // Also a "no calculation" and a failed request can be asked again; a
+    // line that may not go out cannot.
+    void askAgainAfterEveryRememberedOutcome() {
+        const QByteArray declined = completion(R"({"understood": false, "expression": ""})");
+        {
+            Setup s(m_dir.path(), 200, declined);
+            s.server.setReplies({{200, declined, 0, {}}, {500, "{}", 0, {}}, {200, says("N2 * N1%"), 0, {}}});
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["aiNote"].toString(), QString("AI: no calculation"));
+            QVERIFY(s.pad.askAgain(0));
+            QTRY_VERIFY2(s.line(0)["aiNote"].toString().startsWith("AI error"), qPrintable(s.line(0)["aiNote"].toString()));
+            QVERIFY(s.pad.askAgain(0));
+            QTRY_COMPARE(s.line(0)["result"].toString(), QString("45.6"));
+            QCOMPARE(s.server.requests, 3);
+        }
+        Setup s(m_dir.path(), 200, says("N1 * 2"));
+        s.pad.setText("Rechnung A4711 über 50 Euro\n");
+        s.pad.setCursorLine(1);
+        QCOMPARE(s.line(0)["aiNote"].toString(), QString("not sent to the AI"));
+        QVERIFY(!s.line(0)["aiAgain"].toBool());
+        QVERIFY(!s.pad.askAgain(0));
+        QTest::qWait(200);
+        QCOMPARE(s.server.requests, 0);
+    }
+
+    // Asking again waits its turn; a line edited or the AI switched off
+    // meanwhile takes the click back, and the rejection stays remembered.
+    void askAgainIsTakenBackByEditing() {
+        Setup s(m_dir.path(), 200, says("N1 * 2"));
+        s.server.setReplies({{200, says("N1 * 2"), 0, {}}, {200, says("N2 * N1%"), 400, {}}});
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        s.pad.setCursorLine(1);
+        QTRY_COMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        // Another line's request is under way.
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 240\nTrinkgeld 10 Prozent auf 47\n");
+        s.pad.setCursorLine(2);
+        QTRY_COMPARE(s.server.requests, 2);
+        s.pad.setCursorLine(0);
+        QVERIFY(s.pad.askAgain(0));
+        QCOMPARE(s.line(0)["state"].toString(), QString("asking"));
+        const QString rest = "\nTrinkgeld 10 Prozent auf 47\n";
+        s.pad.edit("19 Prozent Mehrwertsteuer auf 240 x" + rest, 35);
+        s.pad.edit("19 Prozent Mehrwertsteuer auf 240" + rest, 33);
+        QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        QTRY_COMPARE(s.line(1)["result"].toString(), QString("4.7"));
+        QTest::qWait(300);
+        QCOMPARE(s.server.requests, 2);
+        // Switched off while it is under way.
+        s.server.setReplies({{200, says("N2 * N1%"), 400, {}}});
+        QVERIFY(s.pad.askAgain(0));
+        QTRY_COMPARE(s.server.requests, 3);
+        s.pad.setAiEnabled(false);
+        QVERIFY(!s.line(0)["aiAgain"].toBool());
+        QVERIFY(!s.pad.askAgain(0));
+        s.pad.setAiEnabled(true);
+        s.pad.setCursorLine(2);
+        QCOMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+        QTest::qWait(600);
+        QCOMPARE(s.server.requests, 3);
+    }
+
+    // A new answer replaces the rejected one for good.
+    void askAgainKeepsTheNewAnswer() {
+        {
+            Setup s(m_dir.path(), 200, says("N1 * 2"));
+            s.server.setReplies({{200, says("N1 * 2"), 0, {}}, {200, says("N2 * N1%"), 0, {}}});
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["aiNote"].toString(), QString("AI reading failed"));
+            QVERIFY(s.pad.askAgain(0));
+            QTRY_COMPARE(s.line(0)["result"].toString(), QString("45.6"));
+        }
+        Setup again(m_dir.path(), 200, says("N1"));
+        again.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        again.pad.setCursorLine(1);
+        QCOMPARE(again.line(0)["result"].toString(), QString("45.6"));
+        QTest::qWait(200);
+        QCOMPARE(again.server.requests, 0);
     }
 
     void switchedOffNothingGoesOut() {

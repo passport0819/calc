@@ -28,11 +28,18 @@ namespace Ai {
 
 struct Masked {
     QString text;         // "N1 Prozent Mehrwertsteuer auf N2 Euro"
-    QStringList numbers;  // {"19", "240"}, as typed
+    QStringList numbers;  // {"19", "240"}, as typed; "30" for "dreißig"
 };
 
-// Replaces the numbers FreeText reads in line by N1, N2, ...
-Masked mask(const QString &line);
+// Replaces the numbers FreeText reads in line by N1, N2, ..., and those
+// written as words ("zwei mal dreißig", "twenty-three percent"), German or
+// English; numbers then holds the numeral ("30"), which is what calc reads.
+// Only clear number words: not the article ("ein"), not a word that may be
+// another ("die Elf", "Mehl sieben", "one of the 5"), that stands in a
+// longer one ("drei-Zimmer-Wohnung", "zweite") or beside another number
+// ("5 hundert", "zwei Komma fünf", "halb drei"); those stay wording. names:
+// the notepad names sent with the line, which stay as they are.
+Masked mask(const QString &line, const QStringList &names = {});
 
 // True when the masked line and the names hold no digit of the user any
 // more: none glued to a word ("A4711", "Q3"), none in another script
@@ -63,11 +70,15 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
 // model's expression, every time, as the number typed: "-N1" after the
 // start, "(" or an operator, maybe in parentheses ("N2 - (-N1)", "N2 *
 // -N1"). A minus that subtracts it ("N2 - N1"), "+-", "-(-N1)", abs()
-// around it or a negative factor ("* -1") in the answer fails. names are
+// around it, the square root of an even power of it ("sqrt((-N1)^2)") or a
+// negative factor ("* -1") in the answer fails. names are
 // the earlier lines' names the line uses (an operand before a minus like
 // a number), and so is an amount with its unit or currency; a minus
 // between two operands with space on both sides or on neither subtracts
-// ("N1 € - N2 %", "N1€-N2%").
+// ("N1 € - N2 %", "N1€-N2%"). A discount, a minus right before a percentage
+// that ends the line or stands before a separator, after money or a number
+// ("Jacke N1 € −N2%"), subtracts too; then the answer must take the
+// percentage off ("N1 * (1 - N2%)", "N1 - N2%"), and nothing else passes.
 bool signsKept(const QString &maskedLine, const QString &expression, const QStringList &names, QString *error = nullptr);
 // True when the model's expression uses every name sent with the line
 // (sent) and no other name of the notepad (known), read as the notepad

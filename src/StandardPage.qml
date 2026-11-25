@@ -352,11 +352,11 @@ Item {
             Flow {
                 id: actions
                 objectName: "infoActions"
-                visible: !infoBar.question && (infoBar.stacked || infoBar.line.ai === true)
+                visible: !infoBar.question && (infoBar.stacked || infoBar.line.ai === true || infoBar.line.aiAgain === true)
                 anchors.right: parent.right
                 anchors.rightMargin: 4
                 y: infoBar.stacked ? infoBar.lineHeight : Math.round((infoBar.lineHeight - useAiLine.height) / 2)
-                width: infoBar.stacked ? parent.width - 12 : useAiLine.width
+                width: infoBar.stacked ? parent.width - 12 : infoBar.line.aiAgain === true ? askAgain.width : useAiLine.width
                 spacing: 4
                 layoutDirection: Qt.RightToLeft
 
@@ -379,6 +379,24 @@ Item {
                         if (r.start !== undefined)
                             page.replaceText(r.start, r.end, r.text, r.cursor)
                     }
+                }
+
+                // A line whose answer was rejected (or that got none): one
+                // click sends the sentence once more. Never without it.
+                CalcKey {
+                    id: askAgain
+                    objectName: "askAgain"
+                    visible: infoBar.line.aiAgain === true
+                    command: "askAgain"
+                    kind: "flat"
+                    text: qsTr("ask again")
+                    textScale: 0.85
+                    width: implicitContentWidth + 16
+                    height: Math.round(theme.fontSize * 1.8)
+                    Accessible.name: qsTr("Ask the AI again about the line")
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Send the sentence to the AI once more, its numbers masked")
+                    onClicked: notepad.askAgain(notepad.cursorLine)
                 }
 
                 // A remembered answer that decided this line, and a way to take it back.

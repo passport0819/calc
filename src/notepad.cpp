@@ -547,7 +547,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
         names << env.env.at(at).name;
         sentSlots << m_slotBase + env.env.at(at).slot;
     }
-    const Ai::Masked masked = Ai::mask(expr.trimmed());
+    const Ai::Masked masked = Ai::mask(expr.trimmed(), names);
     // A digit calc cannot replace by a placeholder ("A4711", "Q3", a name
     // like "Konto2") would leave the computer: such a line is not sent.
     if (!Ai::clean(masked, names)) {
@@ -557,14 +557,16 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     }
     const QString key = names.isEmpty() ? masked.text : masked.text + QStringLiteral("\n") + names.join(QLatin1Char(','));
     const QString plainMessage = map.value("message").toString();
+    const auto asking = [&] {
+        map["state"] = QStringLiteral("asking");
+        map["aiKey"] = key;
+        map["message"] = QStringLiteral("asking the AI…");
+        map["aiNote"] = QStringLiteral("asking the AI");
+    };
 
-    if (m_aiCache.contains(key)) {
-        const AiCached cached = m_aiCache.value(key);
-        if (!cached.understood) {
-            map["message"] = plainMessage + QStringLiteral(" (AI found no calculation)");
-            map["aiNote"] = QStringLiteral("AI: no calculation");
-            return map;
-        }
+    const bool answered = m_aiCache.contains(key);
+    const AiCached cached = m_aiCache.value(key);
+    if (answered && cached.understood) {
         QStringList known;
         for (const Env &e : env.env)
             known << e.name;
@@ -595,8 +597,25 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
                 return mended;
             }
         }
-        map["message"] = plainMessage + QStringLiteral(" (the AI's reading did not work)");
-        map["aiNote"] = QStringLiteral("AI reading failed");
+    }
+    // A click on "ask again" sent the sentence once more (askAgain()).
+    if (key == m_aiAgain) {
+        asking();
+        return map;
+    }
+    // What became of the question is remembered; only that click asks again.
+    if (answered || m_aiFailed.contains(key)) {
+        map["aiAgain"] = true;
+        map["aiKey"] = key;
+        map["aiMasked"] = masked.text;
+        map["aiNames"] = names;
+    }
+    // A request that failed after "ask again" is newer than the answer.
+    if (answered && !m_aiFailed.contains(key)) {
+        map["message"] = plainMessage
+                         + (cached.understood ? QStringLiteral(" (the AI's reading did not work)")
+                                              : QStringLiteral(" (AI found no calculation)"));
+        map["aiNote"] = cached.understood ? QStringLiteral("AI reading failed") : QStringLiteral("AI: no calculation");
         return map;
     }
     if (m_aiFailed.contains(key)) {
@@ -632,10 +651,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
         m_aiQueue << AiJob{key, masked.text, names};
         QMetaObject::invokeMethod(this, &Notepad::aiSendNext, Qt::QueuedConnection);
     }
-    map["state"] = QStringLiteral("asking");
-    map["aiKey"] = key;
-    map["message"] = QStringLiteral("asking the AI…");
-    map["aiNote"] = QStringLiteral("asking the AI");
+    asking();
     return map;
 }
 
@@ -853,6 +869,7 @@ void Notepad::recalculate(int from) {
         m_cursorLine = qMax(0, int(m_lines.size()) - 1);
         emit cursorLineChanged();
     }
+    dropAskAgain();
     emit linesChanged();
     emit currentChanged();
 }
@@ -1068,6 +1085,7 @@ void Notepad::setAiEnabled(bool enabled) {
         if (m_ai)
             m_ai->cancel();
         m_aiAsking.clear();
+        m_aiAgain.clear();
     }
     saveSettings();
     emit aiChanged();
@@ -1135,6 +1153,36 @@ QString Notepad::aiAnswerLine(const QString &expression, const Ai::Masked &maske
     return line;
 }
 
+bool Notepad::askAgain(int line) {
+    if (!m_ai || !m_aiEnabled || line < 0 || line >= m_lines.size())
+        return false;
+    const QVariantMap map = m_lines.at(line).toMap();
+    const QString key = map.value("aiKey").toString();
+    // One at a time: a click waits for the answer to the one before.
+    if (!map.value("aiAgain").toBool() || key.isEmpty() || !m_aiAgain.isEmpty() || m_aiAsking == key)
+        return false;
+    aiHasKey(); // the client has the key from here on
+    m_aiAgain = key;
+    m_aiQueue.prepend(AiJob{key, map.value("aiMasked").toString(), map.value("aiNames").toStringList()});
+    recalculate(0);
+    aiSendNext();
+    return true;
+}
+
+void Notepad::dropAskAgain() {
+    // Sent already, its answer comes; else the click holds as long as a
+    // line of that wording is there.
+    if (m_aiAgain.isEmpty() || m_aiAsking == m_aiAgain)
+        return;
+    for (const QVariant &line : std::as_const(m_lines)) {
+        const QVariantMap map = line.toMap();
+        if (map.value("state").toString() == QLatin1String("asking") && map.value("aiKey").toString() == m_aiAgain)
+            return;
+    }
+    m_aiQueue.removeIf([this](const AiJob &job) { return job.key == m_aiAgain; });
+    m_aiAgain.clear();
+}
+
 QVariantMap Notepad::aiReplacement(int line) {
     if (line < 0 || line >= m_lines.size() || line >= m_lineTexts.size())
         return {};
@@ -1165,10 +1213,10 @@ void Notepad::setKeyStore(std::function<QString()> load, std::function<bool(cons
 
 bool Notepad::aiJobStillWanted(const QString &key) const {
     // A line with that wording still waits for the AI and is not the one
-    // being typed.
+    // being typed (unless a click asked again).
     for (int i = 0; i < m_lines.size(); ++i) {
         const QVariantMap map = m_lines.at(i).toMap();
-        if (i != m_cursorLine && map.value("state").toString() == QLatin1String("asking")
+        if ((i != m_cursorLine || key == m_aiAgain) && map.value("state").toString() == QLatin1String("asking")
             && map.value("aiKey").toString() == key)
             return true;
     }
@@ -1194,6 +1242,10 @@ void Notepad::aiAnswered(const QString &, const AiClient::Answer &answer) {
     m_aiAsking.clear();
     if (key.isEmpty())
         return;
+    if (key == m_aiAgain)
+        m_aiAgain.clear();
+    if (answer.status == AiClient::Ok || answer.status == AiClient::NotUnderstood)
+        m_aiFailed.remove(key);
     if (answer.status == AiClient::Ok) {
         m_aiCache.insert(key, AiCached{true, answer.expression, ++m_aiCacheOrder});
         saveAiCache();

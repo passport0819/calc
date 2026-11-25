@@ -2076,11 +2076,59 @@ private slots:
         QTRY_VERIFY(!overlayBusy());
     }
 
+    // A rejected answer: the info bar has a button "ask again" beside the
+    // reason. Nothing is sent without a click, and one click sends once.
+    void askAgainButton() {
+        const QByteArray wrong = completion(R"({"understood": true, "expression": "N1 * 2"})");
+        const QByteArray right = completion(R"({"understood": true, "expression": "N2 * N1%"})");
+        FakeServer server(200, wrong);
+        server.setReplies({{200, wrong, 0, {}}, {200, wrong, 300, {}}, {200, right, 0, {}}});
+        AiClient client(server.url());
+        auto detach = qScopeGuard([&] {
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        });
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        resize(400, 640);
+        // A wording no other test asks about: answers are remembered.
+        freshNotepad();
+        type("19 Prozent Aufschlag zu 241 gesucht");
+        QVERIFY(!find("askAgain")); // not asked yet
+        press(Qt::Key_Return);
+        QTRY_COMPARE(m_notepad->lines().value(0).toMap().value("aiNote").toString(), QString("AI reading failed"));
+        QVERIFY(!find("askAgain")); // the cursor is in another line
+        press(Qt::Key_Up);
+        QTRY_VERIFY(find("askAgain"));
+        QVERIFY(find("readAs")->property("text").toString().contains("the AI's reading did not work"));
+        QVERIFY(!find("useAiLine"));
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QCOMPARE(find("askAgain")->property("text").toString(), QString("ask again"));
+        QVERIFY(!scene(find("askAgain")).intersects(scene(find("readAs"))));
+        QVERIFY(scene(find("infoBar")).contains(scene(find("askAgain"))));
+        checkGeometry("a rejected answer with ask again");
+        QTest::qWait(200);
+        QCOMPARE(server.requests, 1);
+        // While the answer is on its way there is no button.
+        click(find("askAgain"));
+        QTRY_VERIFY(!find("askAgain"));
+        QCOMPARE(resultOf(0), QString("…"));
+        QTRY_VERIFY(find("askAgain")); // rejected again
+        QCOMPARE(server.requests, 2);
+        QCOMPARE(notepadText(), QString("19 Prozent Aufschlag zu 241 gesucht\n"));
+        click(find("askAgain"));
+        QTRY_COMPARE(resultOf(0), QString("45.79"));
+        QCOMPARE(server.requests, 3);
+        QTRY_VERIFY(!find("askAgain"));
+        QVERIFY(find("useAiLine"));
+        QVERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
+    }
+
     // 0.6.2: what the AI made of a line widens the result column to a
     // third at most; the text keeps the rest. A shortened note shows in
     // full on hover. A plain number may still take up to 45 %.
     void aiNoteKeepsTheColumnNarrow() {
-        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1% + N2 * N1% + N2 * N1% + N2 * N1%"})"));
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N1 * N3 * N2% + N3 * N2% + N3 * N2% + N3 * N2%"})"));
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
         m_notepad->setAi(&client);
