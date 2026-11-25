@@ -305,6 +305,11 @@ struct Token {
     bool newWord = false;
     // A number with an amount in words joined to it ("2 Mrd").
     bool multiplied = false;
+    // A number whose thousands were grouped with spaces ("10 000").
+    bool grouped = false;
+    // The colon of a clock time ("1:30 h"), read as the hours or minutes
+    // before it, where "/" may go on after the time ("4:30 min/km").
+    bool clockRate = false;
 };
 
 // Every format character (zero-width space, byte order mark, the marks
@@ -318,7 +323,7 @@ bool isInvisible(QChar c) {
 // "SEK.": in capitals that is the Swedish krona at a sentence's end, never
 // seconds.
 bool takesFullStop(const QString &word) {
-    static const QSet<QString> words = {"std", "min", "sek", "mio", "mrd", "tsd"};
+    static const QSet<QString> words = {"std", "min", "sek", "mio", "mrd", "tsd", "mwst", "ust"};
     if (word.toLower() == QLatin1String("sek"))
         return word == QLatin1String("sek") || word == QLatin1String("Sek");
     return words.contains(word.toLower());
@@ -592,6 +597,41 @@ std::function<bool(const QString &, int)> &plainRoot() {
     return check;
 }
 
+// A run of numbers with only spaces between them, from token first to the
+// last number (*last). True when it is one number with its thousands
+// grouped, as "10 000" and "1 234 567,50": one to three digits (no leading
+// zero), then groups of exactly three, each after one space of the same kind
+// (normal, no-break or narrow no-break). Three digits behind the comma or
+// point ("10 000,500") could be one more group, so they are not read.
+bool spaceGrouped(const QList<Token> &tokens, int first, int *last) {
+    static const QRegularExpression start(QStringLiteral("^[1-9][0-9]{0,2}$"));
+    static const QRegularExpression group(QStringLiteral("^[0-9]{3}$"));
+    static const QRegularExpression lastGroup(QStringLiteral("^[0-9]{3}(?:[.,](?:[0-9]{1,2}|[0-9]{4,}))?$"));
+    bool clean = start.match(tokens.at(first).text).hasMatch();
+    QString separator;
+    *last = first;
+    while (true) {
+        const int n = nextSolid(tokens, *last + 1);
+        if (n < 0 || tokens.at(n).kind != Kind::Number)
+            break;
+        const QString between = n == *last + 2 ? tokens.at(*last + 1).text : QString();
+        const bool space = between == QLatin1String(" ") || between == QChar(0x00A0) || between == QChar(0x202F);
+        clean = clean && space && !tokens.at(*last + 1).invisible && (separator.isEmpty() || separator == between)
+                && (*last == first || group.match(tokens.at(*last).text).hasMatch());
+        separator = between;
+        *last = n;
+    }
+    return clean && *last > first && lastGroup.match(tokens.at(*last).text).hasMatch();
+}
+
+// The name of a tax or a discount, as a label after a percentage: 1 for a
+// tax, which is added ("100 € + 19 % MwSt"), 2 for the cash discount.
+int percentLabel(const QString &word) {
+    static const QSet<QString> taxes = {"mwst", "mwst.", "ust", "ust.", "mehrwertsteuer", "umsatzsteuer", "vat"};
+    const QString w = lower(word);
+    return taxes.contains(w) ? 1 : w == QLatin1String("skonto") ? 2 : 0;
+}
+
 // Two or three tokens that are one currency name ("US-Dollar",
 // "Pfund Sterling", "Schweizer Franken") become one token.
 void joinCurrencyNames(QList<Token> &tokens) {
@@ -863,6 +903,18 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             && (t.english == QLatin1String("eurocent") || currencyCodeSet().contains(t.english)))
             t.kind = Kind::Unit;
 
+    // Cents next to dollars: calc's cent is the euro's, and which one is
+    // meant here calc does not know.
+    {
+        static const QSet<QString> cents = {"cent", "cents", "ct"};
+        bool dollar = false, cent = false;
+        for (const Token &t : std::as_const(tokens)) {
+            dollar = dollar || (!t.space && t.english == QLatin1String("USD"));
+            cent = cent || (!t.space && t.english == QLatin1String("eurocent") && cents.contains(lower(t.text)));
+        }
+        out.centsWithDollars = dollar && cent;
+    }
+
     // "Bar 50 €", "- qm 20", "(Min. 5 €)", "Bar (50 €)": a word calc reads
     // as a unit only since after 0.6.4, before a number or a parenthesis
     // and not itself the unit of an amount, is a label there more likely
@@ -988,6 +1040,43 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         i = p + 1;
     }
 
+    // "10 000", "1 234 567,50 €": thousands grouped with spaces are one
+    // number. Not beside a name, a parenthesis or an amount it could be
+    // multiplied with or belong to ("a 10 000", "(2) 10 000", "5 € 10 000"):
+    // there it stays two numbers next to each other, not understood.
+    for (int i = 0; i < tokens.size(); ++i) {
+        if (tokens.at(i).space || tokens.at(i).kind != Kind::Number)
+            continue;
+        int last = i;
+        const bool clean = spaceGrouped(tokens, i, &last);
+        const int p = previousSolid(tokens, i - 1);
+        const int n = nextSolid(tokens, last + 1);
+        auto begins = [&tokens](int at) {
+            return at < 0 || tokens.at(at).kind == Kind::Operator || tokens.at(at).kind == Kind::Open
+                   || tokens.at(at).kind == Kind::Unknown;
+        };
+        // "€ 10 000": a unit or currency before its number.
+        const bool unitBefore = p >= 0 && (tokens.at(p).kind == Kind::Unit || tokens.at(p).kind == Kind::Currency)
+                                && begins(previousSolid(tokens, p - 1));
+        const bool before = begins(p) || unitBefore || tokens.at(p).kind == Kind::Function
+                            || tokens.at(p).kind == Kind::Prefix;
+        const bool after = n < 0
+                           || QList<Kind>{Kind::Operator, Kind::Close, Kind::Unit, Kind::Currency, Kind::Postfix,
+                                          Kind::Candidate, Kind::Multiplier, Kind::Unknown}
+                                  .contains(tokens.at(n).kind);
+        if (!clean || !before || !after) {
+            i = last;
+            continue;
+        }
+        Token &number = tokens[i];
+        for (int j = i + 1; j <= last; ++j) {
+            number.text += tokens.at(j).text;
+            number.english += tokens.at(j).english;
+        }
+        number.grouped = true;
+        tokens.erase(tokens.begin() + i + 1, tokens.begin() + last + 1);
+    }
+
     // "1,5 Mio", "3 Tausend": the amount in words belongs to the number
     // right before it, as one value, so "2 Mrd / 80 Mio" is 25. Anywhere
     // else ("Mio Euro", the exponent in "10 ^ 2 Mio" or "2^-1 Tsd") it is
@@ -1023,6 +1112,38 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             tokens[p].text += tokens.at(j).text;
         tokens.erase(tokens.begin() + p + 1, tokens.begin() + i + 1);
         i = p;
+    }
+
+    // "100 € + 19 % MwSt", "100 € - 2 % Skonto": the tax's or discount's name
+    // is only a label after a percentage added to or taken off what stands
+    // before it, where a sum goes on or ends. A tax is never taken off: "119 €
+    // - 19 %" is not the net price. Anywhere else, and without a percentage,
+    // the word is not understood.
+    for (int i = 0; i < tokens.size(); ++i) {
+        const int label = tokens.at(i).space || tokens.at(i).kind != Kind::Unknown ? 0 : percentLabel(tokens.at(i).text);
+        if (!label)
+            continue;
+        const int percent = previousSolid(tokens, i - 1);
+        const int number = percent >= 0 ? previousSolid(tokens, percent - 1) : -1;
+        const int sign = number >= 0 ? previousSolid(tokens, number - 1) : -1;
+        const int base = sign >= 0 ? previousSolid(tokens, sign - 1) : -1;
+        const int next = nextSolid(tokens, i + 1);
+        auto isSign = [&tokens](int at, const char *english) {
+            return tokens.at(at).kind == Kind::Operator && tokens.at(at).english == QLatin1String(english);
+        };
+        if (base < 0 || tokens.at(percent).kind != Kind::Postfix || tokens.at(percent).english != QLatin1String("%")
+            || tokens.at(number).kind != Kind::Number
+            || !(isSign(sign, "+") || (label == 2 && isSign(sign, "-")))
+            || !QList<Kind>{Kind::Number, Kind::Value, Kind::Unit, Kind::Currency, Kind::Close, Kind::Postfix}
+                    .contains(tokens.at(base).kind)
+            || !(next < 0 || tokens.at(next).kind == Kind::Close || tokens.at(next).kind == Kind::Candidate
+                 || isSign(next, "+") || isSign(next, "-")))
+            continue;
+        for (int j = percent + 1; j <= i; ++j)
+            if (!tokens.at(j).invisible)
+                tokens[percent].text += tokens.at(j).text;
+        tokens.erase(tokens.begin() + percent + 1, tokens.begin() + i + 1);
+        i = percent;
     }
 
     // 3. "x" multiplies only between two values.
@@ -1199,7 +1320,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
     // "1 h 30 min * 2" doubles all of it. Amounts of two kinds ("2 kg 3 m"),
     // the same or a larger unit again ("4 m 5 m" may be a room of 4 by 5,
     // "30 min 1 h"), a temperature ("100 °C 5 K") and a bare number after
-    // an amount ("5 Euro 50", "1 m 80") have no reading calc could be sure
+    // an amount ("5 Euro 500", "1 m 80") have no reading calc could be sure
     // of: not understood. Each amount is a plain number and its unit; only
     // the first number may be a power or a fraction, and the amounts stand
     // where a value begins (see below).
@@ -1233,6 +1354,87 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
     auto temperature = [&tokens](int at) {
         return QStringList{"°C", "°F", "K"}.contains(tokens.at(at).english);
     };
+    // Where an amount of two numbers may begin: at the start, after an
+    // opening parenthesis or an operator that does not bind its first number
+    // tighter than the rest of the amount, as "2^5 € 50" and "10/1:30 h" do.
+    auto amountMayBegin = [&](int at) {
+        const int before = previousSolid(tokens, at - 1);
+        if (before < 0 || tokens.at(before).kind == Kind::Open || tokens.at(before).kind == Kind::Unknown)
+            return true;
+        if (isOperator(before, "+") || isOperator(before, "-"))
+            return !isOperator(previousSolid(tokens, before - 1), "^");
+        return isOperator(before, "*") || (isOperator(before, "/") && before != at - 1);
+    };
+    // "1:30 h", "1:30 min": a colon between a whole number and two digits
+    // below 60, right before hours or minutes, is a clock time: one hour and
+    // thirty minutes, as "1 h 30 min" typed in its place, and refused where
+    // that would be. Anything else with a colon right before hours or minutes
+    // ("1:75 h", "1:5 h", "1:30:15 h") is neither a time nor surely a
+    // division; with spaces around the colon ("90 : 30 h") it divides.
+    for (int i = 0; i < tokens.size(); ++i) {
+        if (tokens.at(i).text != QLatin1String(":") || tokens.at(i).kind != Kind::Operator)
+            continue;
+        const int p = previousSolid(tokens, i - 1);
+        const int n = nextSolid(tokens, i + 1);
+        const int u = n >= 0 ? nextSolid(tokens, n + 1) : -1;
+        if (p < 0 || u < 0 || tokens.at(p).kind != Kind::Number || tokens.at(n).kind != Kind::Number
+            || tokens.at(u).kind != Kind::Unit
+            || !(tokens.at(u).english == QLatin1String("h") || tokens.at(u).english == QLatin1String("min")))
+            continue;
+        if (p != i - 1 && n != i + 1)
+            continue;
+        static const QRegularExpression whole(QStringLiteral("^[0-9]+$"));
+        static const QRegularExpression sixtieths(QStringLiteral("^[0-5][0-9]$"));
+        const int before = previousSolid(tokens, p - 1);
+        const int after = nextSolid(tokens, u + 1);
+        const bool stands = amountMayBegin(p) || tokens.at(before).kind == Kind::Unit; // "1 d 1:30 h"
+        const bool ends = after < 0
+                          || (tokens.at(after).kind == Kind::Operator && !isOperator(after, "^") && !isOperator(after, "mod"))
+                          || QList<Kind>{Kind::Close, Kind::Convert, Kind::Number, Kind::Unknown}.contains(tokens.at(after).kind);
+        if (p != i - 1 || n != i + 1 || !whole.match(tokens.at(p).text).hasMatch()
+            || !sixtieths.match(tokens.at(n).text).hasMatch() || !stands || !ends) {
+            refuse(typed(p, u));
+            continue;
+        }
+        tokens[i].kind = Kind::Unit;
+        tokens[i].english = tokens.at(u).english;
+        tokens[u].english = tokens.at(u).english == QLatin1String("h") ? QStringLiteral("min") : QStringLiteral("s");
+        // "4:30 min/km": the rate belongs to the whole time. Not after a
+        // division ("90 km / 4:30 min/km"), where it could be either.
+        const bool sign = isOperator(before, "+") || isOperator(before, "-");
+        tokens[i].clockRate = before < 0 || tokens.at(before).kind == Kind::Open || isOperator(before, "*")
+                              || (sign && !isOperator(previousSolid(tokens, before - 1), "/"));
+    }
+    // "5 Euro 50", "5 € 50 + 2 €": a whole number of euros and exactly two
+    // digits after the euro are euros and cents. Only where nothing that
+    // could belong to the two digits follows them; an operator typed right at
+    // them ("5 € 50/2", "5 € 50x70 cm") could. Only the euro: what "5 $ 50"
+    // means for other currencies nobody decided, so they stay refused.
+    for (int a = 0; a < tokens.size(); ++a) {
+        if (tokens.at(a).space || tokens.at(a).kind != Kind::Number)
+            continue;
+        static const QRegularExpression whole(QStringLiteral("^[0-9]+$"));
+        static const QRegularExpression cents(QStringLiteral("^[0-9]{2}$"));
+        const int b = nextSolid(tokens, a + 1);
+        const int c = b >= 0 ? nextSolid(tokens, b + 1) : -1;
+        if (c < 0 || tokens.at(b).kind != Kind::Unit || tokens.at(b).english != QLatin1String("EUR")
+            || tokens.at(c).kind != Kind::Number || !cents.match(tokens.at(c).text).hasMatch()
+            || !(whole.match(tokens.at(a).text).hasMatch()
+                 || (tokens.at(a).grouped && whole.match(tokens.at(a).english).hasMatch()))
+            || !amountMayBegin(a))
+            continue;
+        const int n = nextSolid(tokens, c + 1);
+        const bool spacedOperator = n > c + 1
+                                    && (isOperator(n, "+") || isOperator(n, "-") || isOperator(n, "*") || isOperator(n, "/"));
+        if (!(n < 0 || spacedOperator || tokens.at(n).kind == Kind::Close || tokens.at(n).kind == Kind::Convert
+              || tokens.at(n).kind == Kind::Unknown))
+            continue;
+        tokens[a].english += QLatin1Char('.') + tokens.at(c).text;
+        for (int j = b + 1; j <= c; ++j)
+            if (!tokens.at(j).invisible)
+                tokens[b].text += tokens.at(j).text;
+        tokens.erase(tokens.begin() + b + 1, tokens.begin() + c + 1);
+    }
     for (int a = 0; a < tokens.size(); ++a) {
         if (tokens.at(a).space)
             continue;
@@ -1271,8 +1473,11 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 refused = true;
                 break;
             }
-            // "500 g/m", "80 cm²": the second amount goes on into another unit.
-            const bool goesOn = d + 1 < tokens.size() && !tokens.at(d + 1).space
+            // "500 g/m", "80 cm²": the second amount goes on into another
+            // unit. "4:30 min/km" may: there the time is one amount.
+            const bool rate = unit == b && tokens.at(b).clockRate && d + 1 < tokens.size()
+                              && tokens.at(d + 1).text == QLatin1String("/");
+            const bool goesOn = d + 1 < tokens.size() && !tokens.at(d + 1).space && !rate
                                 && ((tokens.at(d + 1).kind == Kind::Operator
                                      && (tokens.at(d + 1).english == QLatin1String("/")
                                          || tokens.at(d + 1).english == QLatin1String("^")))

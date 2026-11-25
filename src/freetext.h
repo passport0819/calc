@@ -42,6 +42,9 @@ public:
         QString unknownWord;
         // A currency was typed that calc has no exchange rate for.
         bool currency = false;
+        // The line has dollars and cents ("20 $ + 50 cents"): calc's cent is
+        // the euro's, so the line is refused.
+        bool centsWithDollars = false;
         // A number, a reference or a constant appears, so the line is meant
         // as a calculation rather than as a note.
         bool hasValue = false;
@@ -100,6 +103,7 @@ public:
     // Where the numbers are in a line, as FreeText reads them: each is
     // {start, length} of a number as typed ("12,50", "1e5"). The AI
     // fallback replaces exactly these with placeholders before anything
-    // leaves the computer.
+    // leaves the computer. A number grouped with spaces ("10 000") counts as
+    // its groups here.
     static QList<QPair<int, int>> numberSpans(const QString &input);
 };
