@@ -733,7 +733,7 @@ private slots:
 
     // Review round 1, RFT-6: "SEK." in capitals at a sentence's end is never
     // seconds; "Sek." stays seconds. "Cent", "cents" and "ct" are euro
-    // cents beside any currency. SEN-10: "CUP" stays the peso. SDE-6: currency signs and codes before a number stay money.
+    // cents beside any currency but the dollar, where they are refused. SEN-10: "CUP" stays the peso. SDE-6: currency signs and codes before a number stay money.
     void readingsBesideCurrencies() {
         QTemporaryDir dir;
         writeFile(dir.filePath("rates.json"),
@@ -755,11 +755,14 @@ private slots:
                      qPrintable(at(i).value("state").toString() + " " + at(i).value("result").toString()));
         }
         QCOMPARE(at(2).value("result").toString(), QString("0.5 min"));
-        // Review round 2, QFT-9, KNP-8, KNP-9: euro cents everywhere, as in
-        // 0.6.4 and the SPEC (1 € = 1.25 $ here).
-        QCOMPARE(at(3).value("result").toString(), QString("1.79 €"));
-        QCOMPARE(at(4).value("result").toString(), QString("1.30 €"));
-        QCOMPARE(at(5).value("result").toString(), QString("1.30 €"));
+        // Owner's decision: beside dollars calc does not know which cents;
+        // everywhere else they are euro cents (QFT-9, KNP-8, KNP-9).
+        auto refusedCents = [&](int i) {
+            return at(i).value("state").toString() == "error" && at(i).value("result").toString().isEmpty()
+                   && at(i).value("message").toString().startsWith("Cents next to dollars");
+        };
+        for (const int i : {3, 4, 5})
+            QVERIFY2(refusedCents(i), qPrintable(at(i).value("result").toString() + at(i).value("message").toString()));
         QCOMPARE(at(6).value("result").toString(), QString("0.50 €"));
         QCOMPARE(at(7).value("result").toString(), QString("1.50 €"));
         QCOMPARE(at(8).value("result").toString(), QString("5.50 €"));
@@ -768,11 +771,16 @@ private slots:
         QCOMPARE(at(11).value("result").toString(), QString("20 $"));
         QCOMPARE(at(12).value("result").toString(), QString("20 €"));
         QCOMPARE(at(13).value("result").toString(), QString("100 SEK"));
-        pad.setText("50 ct in USD\n2 € + 50 ct in $\n10 ct/kWh * 100 kWh in USD\nPreis = 5 $\nPreis + 50 ct");
-        QCOMPARE(at(0).value("result").toString(), QString("0.63 $"));
-        QCOMPARE(at(1).value("result").toString(), QString("3.13 $"));
-        QCOMPARE(at(2).value("result").toString(), QString("12.50 $"));
+        pad.setText("50 ct in USD\n2 € + 50 ct in $\n10 ct/kWh * 100 kWh in USD\nPreis = 5 $\nPreis + 50 ct\n"
+                    "2 $ in ct\n1 US-Dollar + 5 ct\n5 $ 50 cents\n20 $ + 1 €\n5 $ 50\n5 $ 50 + 1 $\n2 CUP + 50 ct");
+        for (const int i : {0, 1, 2, 5, 6, 7})
+            QVERIFY2(refusedCents(i), qPrintable(at(i).value("result").toString() + at(i).value("message").toString()));
         QCOMPARE(at(4).value("result").toString(), QString("4.50 €"));
+        QCOMPARE(at(8).value("result").toString(), QString("17 €"));
+        // "5 $ 50" stays refused: only the euro has that form.
+        QCOMPARE(at(9).value("state").toString(), QString("error"));
+        QCOMPARE(at(10).value("state").toString(), QString("error"));
+        QCOMPARE(at(11).value("result").toString(), QString("0.58 €"));
     }
 
     // The error names the currency without a rate, not "in".

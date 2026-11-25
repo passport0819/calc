@@ -720,6 +720,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
             remembered << QVariantMap{{"key", key}, {"label", rememberedLabel(key, m_always.value(key))}};
     map["remembered"] = remembered;
 
+    if (t.centsWithDollars && t.hasValue) {
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("Cents next to dollars: calc does not know which cents. "
+                                        "Write them as dollars or euros (0.50 $, 0.50 €)");
+        return map;
+    }
     if (!t.questions.isEmpty()) {
         map["state"] = QStringLiteral("question");
         map["questions"] = questionList(t.questions);
@@ -774,9 +780,11 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     // space in German typography, a zero-width one from a web page), the
     // minus signs and the ",5" FreeText reads, and the "−(15 %)" the ± key
     // writes. A permille is the percentage it comes to ("15 ‰" = 1.5 %).
+    // The number may be grouped with spaces, as FreeText reads it ("1 000 %").
     static const QRegularExpression percentage(
-        QStringLiteral("^(?:[+\\-−–]?[\\s\\p{Cf}]*(?:[0-9][0-9.,]*|[.,][0-9]+)[\\s\\p{Cf}]*(?:%|‰|prozent|percent|pct|promille|permille)"
-                       "|[\\-−–]\\s*\\(\\s*(?:[0-9][0-9.,]*|[.,][0-9]+)[\\s\\p{Cf}]*(?:%|‰|prozent|percent|pct|promille|permille)\\s*\\))$"),
+        QStringLiteral("^(?:[+\\-−–]?[\\s\\p{Cf}]*(?:[0-9][0-9.,]*|[.,][0-9]+|%1)[\\s\\p{Cf}]*(?:%|‰|prozent|percent|pct|promille|permille)"
+                       "|[\\-−–]\\s*\\(\\s*(?:[0-9][0-9.,]*|[.,][0-9]+|%1)[\\s\\p{Cf}]*(?:%|‰|prozent|percent|pct|promille|permille)\\s*\\))$")
+            .arg(QStringLiteral("[1-9][0-9]{0,2}(?:[ \\x{00A0}\\x{202F}][0-9]{3})+(?:[.,][0-9]+)?")),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     if (!parts.name.isEmpty() && !t.partial && !r.hasUnit && percentage.match(expr.trimmed()).hasMatch()) {
         const QString percent = percentText(r.number);

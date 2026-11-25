@@ -26,6 +26,29 @@ class FreeTextTests : public QObject {
         return pad.lines().constFirst().toMap();
     }
 
+    // Each row is calculated and must come out as the line beside it does,
+    // which is written out in full ("1:30 h" as "1 h 30 min").
+    void sameAsWrittenOut(const QString &input, const QString &writtenOut) {
+        const QVariantMap full = line(writtenOut);
+        const QVariantMap map = line(input);
+        QVERIFY2(full.value("state").toString() == "ok", qPrintable(writtenOut + ": " + full.value("message").toString()));
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: state %2, message %3, english %4")
+                                .arg(input, map.value("state").toString(), map.value("message").toString(),
+                                     FreeText::translate(input).english)));
+        QCOMPARE(map.value("result").toString(), full.value("result").toString());
+    }
+
+    void refused(const QString &input) {
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "error",
+                 qPrintable(QString("%1: state %2, result %3, english %4")
+                                .arg(input, map.value("state").toString(), map.value("result").toString(),
+                                     FreeText::translate(input).english)));
+        QVERIFY(map.value("result").toString().isEmpty());
+        QVERIFY(!map.value("message").toString().isEmpty());
+    }
+
 private slots:
     void initTestCase() {
         QVERIFY(m_dir.isValid());
@@ -977,10 +1000,9 @@ private slots:
             {"1 h 5 kg", "1 h 5 kg"},
             {"2 kg 500 g/m", "2 kg 500 g"},
             // NPDE-3 / NPU-3: a bare number after an amount.
-            {"5 Euro 50", "Euro 50"},
-            {"5 € 50", "€ 50"},
-            {"1 € 99", "€ 99"},
-            {"2€50", "€50"},
+            {"5 Euro 500", "Euro 500"},
+            {"5 € 5", "€ 5"},
+            {"2€5", "€5"},
             {"1 m 80", "m 80"},
             {"1 Meter 80", "Meter 80"},
             {"2 kg 500", "kg 500"},
@@ -1138,6 +1160,345 @@ private slots:
             QCOMPARE(map.value("message").toString(), QString("not understood: “%1”").arg(named));
         else
             QVERIFY(!map.value("message").toString().isEmpty());
+    }
+
+    // Owner's decision: a clock time right before hours or minutes is that
+    // time, never a division.
+    void clockTimes_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("writtenOut");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"1:30 h", "1 h 30 min"},
+            {"1:30h", "1 h 30 min"},
+            {"01:05 h", "1 h 5 min"},
+            {"0:45 h", "0 h 45 min"},
+            {"1:00 h", "1 h 0 min"},
+            {"23:59 h", "23 h 59 min"},
+            {"100:20 h", "100 h 20 min"},
+            {"1:30 Std", "1 h 30 min"},
+            {"1:30 Std.", "1 h 30 min"},
+            {"1:30 Stunden", "1 h 30 min"},
+            {"2:15 Stunde", "2 h 15 min"},
+            {"1:30 hours", "1 h 30 min"},
+            {"1:30 hour", "1 h 30 min"},
+            {"1:30 min", "1 min 30 s"},
+            {"1:30 Min", "1 min 30 s"},
+            {"1:30 Min.", "1 min 30 s"},
+            {"1:30 Minuten", "1 min 30 s"},
+            {"1:30 minutes", "1 min 30 s"},
+            {"1:30 Minute", "1 min 30 s"},
+            // Wherever "1 h 30 min" works.
+            {"1:30 h * 3", "1 h 30 min * 3"},
+            {"3 * 1:30 h", "3 * (1 h 30 min)"},
+            {"8:30 h + 1:45 h", "8 h 30 min + 1 h 45 min"},
+            {"17:30 h - 8:45 h - 0:30 h", "17 h 30 min - 8 h 45 min - 30 min"},
+            {"1:30 h × 20 €/h", "30 €"},
+            {"20 €/h * 1:30 h", "30 €"},
+            {"Arbeitszeit: 1:30 h × 20 €/h", "30 €"},
+            {"(1:30 h + 15 min) * 2", "(1 h 30 min + 15 min) * 2"},
+            {"1:30 h in min", "90 min"},
+            {"1:30 h in h", "1,5 h"},
+            {"1:30 min in s", "90 s"},
+            {"-1:30 h", "-(1 h 30 min)"},
+            {"90 km / 1:30 h", "90 km / (1 h 30 min)"},
+            {"90 km : 1:30 h", "90 km / (1 h 30 min)"},
+            {"1:30 h / 2", "1 h 30 min / 2"},
+            {"1:30 h/2", "1 h 30 min / 2"},
+            {"1:30 h pro Tag", "1 h 30 min pro Tag"},
+            {"1 d 1:30 h", "1 d 1 h 30 min"},
+            {"4:30 min/km", "4 min 30 s pro km"},
+            {"4:30 min/km * 10 km", "2700 s"},
+            {"a = 1:30 h", "1 h 30 min"},
+            // No unit of time, or a colon with spaces around it: a division.
+            {"1:50", "1/50"},
+            {"1:30", "1/30"},
+            {"90 : 30 h", "90 / 30 h"},
+            {"1:30 km", "1/30 km"},
+            {"1:30 kg", "1/30 kg"},
+            {"1:50 000", "1/50000"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void clockTimes() {
+        QFETCH(QString, input);
+        QFETCH(QString, writtenOut);
+        sameAsWrittenOut(input, writtenOut);
+    }
+
+    void clockTimesRefused_data() {
+        QTest::addColumn<QString>("input");
+        for (const char *input :
+             {"1:75 h", "1:60 h", "1:60 min", "1:5 h", "1:5 min", "1:300 h", "1,5:30 h", "1:30,5 h", "1.5:30 h",
+              "1:30:15 h", "1:30:00 h", "2:1:30 h", "1: 30 h", "1 :30 h", "1:30 h:min", "1:30 h²", "1:30 h^2",
+              "1:30 h ^ 2", "1:30 h min", "1:30 h kg", "1:30 h 5", "1:30 h 1:30 h", "2 1:30 h", "2 kg 1:30 h",
+              "2^1:30 h", "2^-1:30 h", "10/1:30 h", "√1:30 h", "sin 1:30 h", "(2) 1:30 h", "1:30 h (2)", "1:30 h %",
+              "90 km / 4:30 min/km", "1:30 h pi", "8:30 - 10:15 h", "Arbeitszeit 1:30 h", "1:30 Uhr"})
+            QTest::newRow(input) << QString::fromUtf8(input);
+    }
+
+    void clockTimesRefused() {
+        QFETCH(QString, input);
+        refused(input);
+    }
+
+    // Owner's decision: "5 Euro 50" is 5.50 €.
+    void eurosAndCents_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("writtenOut");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"5 Euro 50", "5,50 €"},
+            {"5 € 50", "5,50 €"},
+            {"5€50", "5,50 €"},
+            {"5 EUR 50", "5,50 €"},
+            {"1 € 99", "1,99 €"},
+            {"0 € 99", "0,99 €"},
+            {"5 Euro 05", "5,05 €"},
+            {"5 € 00", "5 €"},
+            {"5 € 50 + 2 €", "5,50 € + 2 €"},
+            {"2 € + 5 € 50", "2 € + 5,50 €"},
+            {"5 € 50 + 3 € 20", "8,70 €"},
+            {"10 € - 5 € 50", "4,50 €"},
+            {"10 € - 5 € 50 - 1 € 25", "3,25 €"},
+            {"3 * 5 € 50", "16,50 €"},
+            {"3 x 5 € 50", "16,50 €"},
+            {"5 € 50 * 3", "16,50 €"},
+            {"5 € 50 / 2", "2,75 €"},
+            {"5 € 50 pro kg", "5,50 €/kg"},
+            {"(5 € 50 + 1 €) * 2", "13 €"},
+            {"5 € 50 + 10 %", "5,50 € + 10 %"},
+            {"-5 € 50", "-5,50 €"},
+            {"11 € / 5 € 50", "11 € / 5,50 €"},
+            {"5 € 50 in ct", "550 ct"},
+            {"1 000 € 50", "1000,50 €"},
+            {"Brot: 5 € 50", "5,50 €"},
+            {"a = 5 € 50", "5,50 €"},
+            // With the cents named, as before.
+            {"5 € 50 ct", "5,50 €"},
+            {"5 Euro 50 Cent", "5,50 €"},
+            {"5 € 5 ct", "5,05 €"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void eurosAndCents() {
+        QFETCH(QString, input);
+        QFETCH(QString, writtenOut);
+        sameAsWrittenOut(input, writtenOut);
+    }
+
+    void eurosAndCentsRefused_data() {
+        QTest::addColumn<QString>("input");
+        for (const char *input :
+             {"5 € 5", "5 € 500", "5 € 5,0", "5 € 50,5", "5 € 50 20", "5 € 50 000", "5 € 50 %", "5 € 50 kg", "5 € 50 €",
+              "5 € 50 Stück", "5 € 50 20 ct", "5,50 € 50", "5,5 € 50", "2 Mio € 50", "1e3 € 50", "5 € 50 Mio", "5 € 1e1",
+              "2 5 € 50", "1/2 € 50", "10/5 € 50", "2^5 € 50", "2^-5 € 50", "√5 € 50", "round 5 € 50", "(2) 5 € 50",
+              "5 € 50 (2)", "5 € 50²", "5 € 50^2", "5 € 50!", "5 € 50/2", "5 € 50:2", "5 € 50-70 cm",
+              "5 € 50x70 cm", "5 € 50*70 cm", "5 € 50 pi", "2 kg 5 € 50", "5 ct 50", "5 Cent 50",
+              "5 m 50", "5 kg 50", "5 € 19 % MwSt", "100 € 19 %",
+              // Only the euro: other currencies stay refused.
+              "5 $ 50", "5 CHF 50", "5 Franken 50", "5 £ 50", "500 ¥ 50"})
+            QTest::newRow(input) << QString::fromUtf8(input);
+    }
+
+    void eurosAndCentsRefused() {
+        QFETCH(QString, input);
+        refused(input);
+    }
+
+    // Owner's decision: the tax's or discount's name after an added or
+    // taken-off percentage is a label.
+    void percentLabels_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("writtenOut");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"100 € + 19 % MwSt", "119 €"},
+            {"100 € + 19% MwSt", "119 €"},
+            {"100 € + 19 % MwSt.", "119 €"},
+            {"100 € + 19 Prozent MwSt", "119 €"},
+            {"100 € + 19 % mwst", "119 €"},
+            {"100 € + 19 % USt", "119 €"},
+            {"100 € + 19 % USt.", "119 €"},
+            {"100 € + 19 % VAT", "119 €"},
+            {"100 € + 19 % Mehrwertsteuer", "119 €"},
+            {"100 € + 19 % Umsatzsteuer", "119 €"},
+            {"100 € + 19 % Skonto", "119 €"},
+            {"100 € - 2 % Skonto", "98 €"},
+            {"100 € minus 2 % Skonto", "98 €"},
+            {"100 € + 7,5 % MwSt", "107,50 €"},
+            {"100 + 19 % MwSt", "119"},
+            {"(60 € + 40 €) + 19 % MwSt", "119 €"},
+            {"60 € + 40 € + 19 % MwSt", "60 € + 40 € + 19 %"},
+            {"(100 € + 19 % MwSt) * 2", "238 €"},
+            {"100 € + 19 % MwSt - 2 % Skonto", "100 € + 19 % - 2 %"},
+            {"100 € + 19 % MwSt + 5 €", "100 € + 19 % + 5 €"},
+            {"100 € + 19 % MwSt in ct", "11900 ct"},
+            {"100 € + 19 % MwSt =", "119 €"},
+            {"a = 100 € + 19 % MwSt", "119 €"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void percentLabels() {
+        QFETCH(QString, input);
+        QFETCH(QString, writtenOut);
+        sameAsWrittenOut(input, writtenOut);
+    }
+
+    void percentLabelsRefused_data() {
+        QTest::addColumn<QString>("input");
+        for (const char *input :
+             {"100 € + 19 MwSt", "100 € + 19 € MwSt", "100 € + MwSt 19 %", "100 € MwSt", "19 % MwSt",
+              "+ 19 % MwSt", "100 € * 19 % MwSt", "19 % MwSt von 100 €", "100 € + (19 % MwSt)", "100 € + 19 ‰ MwSt",
+              "100 € + 19 % MwSt MwSt", "100 € + 19 % MwSt 5", "100 € + 19 % MwSt * 2", "100 € + 19 % MwSt / 2",
+              "100 € + 19 % MwSt ^ 2", "100 € + 19 % MwSt (2)", "100 € + 19 % MwSt €", "100 € + 19 % MwSt %",
+              "100 € + 19 % MwSt-frei", "100 € + 19 % MwSt²", "100 € * 2 + - 19 % MwSt", "100 € + 2 * 19 % MwSt",
+              "100 € + 19 % USTA", "MwSt 100 € + 19 %", "100 € MwSt + 19 %", "100 € + 2 €/kg 19 % MwSt",
+              "100 € + 19 % Rabatt", "100 € + MwSt",
+              // Taking a tax off with minus gives not the net price: 119 € - 19 % is 96.39 €.
+              "119 € - 19 % MwSt", "119 € minus 19 % USt", "119 € - 19 % VAT"})
+            QTest::newRow(input) << QString::fromUtf8(input);
+    }
+
+    void percentLabelsRefused() {
+        QFETCH(QString, input);
+        refused(input);
+    }
+
+    // A name of a line above stays the name.
+    void percentLabelsAndNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("MwSt = 19 %\n100 € + MwSt\n100 € + 7 % MwSt\n100 € + 7 % USt");
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        QCOMPARE(at(1).value("result").toString(), QString("119 €"));
+        QCOMPARE(at(2).value("state").toString(), QString("error"));
+        QCOMPARE(at(3).value("result").toString(), QString("107 €"));
+    }
+
+    // Owner's decision: thousands grouped with single spaces are one number.
+    void spaceGroups_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("writtenOut");
+        const QList<QPair<QString, const char *>> cases = {
+            {"10 000", "10000"},
+            {"1 000", "1000"},
+            {"100 200", "100200"},
+            {"1 234 567", "1234567"},
+            {"10 000 €", "10000 €"},
+            {"10 000€", "10000 €"},
+            {"10 000,50", "10000,50"},
+            {"10 000.5", "10000,5"},
+            {"1 234 567,89 €", "1234567,89 €"},
+            {"10 000 €", "10000 €"},
+            {"10 000 €", "10000 €"},
+            {"1 234 567", "1234567"},
+            {"1 000 + 1", "1001"},
+            {"1 + 10 000", "10001"},
+            {"-10 000", "-10000"},
+            {"10 000 - 1 000", "9000"},
+            {"10 000 / 4", "2500"},
+            {"2 * 10 000 €", "20000 €"},
+            {"3 x 10 000", "30000"},
+            {"(10 000 + 1) * 2", "20002"},
+            {"10 000²", "100000000"},
+            {"10 000 ^ 2", "100000000"},
+            {"19 % von 10 000 €", "1900 €"},
+            {"10 000 € + 19 %", "11900 €"},
+            {"10 000 m in km", "10 km"},
+            {"10 000 m to km", "10 km"},
+            {"10 000 %", "10000 %"},
+            {"Wurzel aus 10 000", "100"},
+            {"log 10 000", "4"},
+            {"€ 10 000", "10000 €"},
+            {"EUR 10 000 + 1 €", "10001 €"},
+            {"10 000 € 50 ct", "10000,50 €"},
+            {"10 000 km 500 m", "10000 km 500 m"},
+            {"10 000 Mio", "10000 Mio"},
+            {"a = 10 000", "10000"},
+            {"Miete: 1 200 €", "1200 €"},
+            {"12 345 g in kg", "12345 g in kg"},
+            // As before.
+            {"2 kg 500 g", "2,5 kg"},
+            {"1 m 800 mm", "1,8 m"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(qPrintable(c.first)) << c.first << QString::fromUtf8(c.second);
+    }
+
+    void spaceGroups() {
+        QFETCH(QString, input);
+        QFETCH(QString, writtenOut);
+        sameAsWrittenOut(input, writtenOut);
+    }
+
+    void spaceGroupsRefused_data() {
+        QTest::addColumn<QString>("input");
+        for (const QString &input : QStringList{
+                 "12 34", "1 23", "1 2345", "1 2", "5 3", "1234 567", "0 123", "012 345", "00 000", "1 000 00",
+                 "1 000 1", "1 00 000", "1  000", "1 000  000", "1\t000", "1 000", "1  000", "1 000 000",
+                 "1,5 000", "1.0 000", "10 000,500", "10 000.500", "1 000e3", "1e3 000",
+                 "1 000 1/2", "3 1/2", "3 1/2 000", "030 123 456", "2026 100", "1 000 000 00", "10 000 .5",
+                 "5 € 500", "5 € 10 000", "5 € 50 000", "5 kg 10 000", "2 kg 1 500 g", "5 % 10 000", "2 Mio 500 000",
+                 "2² 500 000", "5! 500 000", "(2) 10 000", "10 000 (2)", "10 000 pi", "pi 10 000", "(2) € 10 000",
+                 "10 000 sin 30", "10 000 √4", "1 000 000 5 €", "10 000 Schritte"})
+            QTest::newRow(qPrintable(input)) << input;
+    }
+
+    void spaceGroupsRefused() {
+        QFETCH(QString, input);
+        refused(input);
+    }
+
+    // Beside a name a grouped number stays refused; a percentage written
+    // with a grouped number stays a percentage as a name.
+    void spaceGroupsAndNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("a = 5\na 10 000\n10 000 a\na * 10 000\nAufschlag = 1 000 %\n5 € + Aufschlag\nR = 10 %\n"
+                    "R 10 000\n10 000 - R");
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        QCOMPARE(at(1).value("state").toString(), QString("error"));
+        QCOMPARE(at(2).value("state").toString(), QString("error"));
+        QCOMPARE(at(3).value("result").toString(), QString("50,000"));
+        QCOMPARE(at(5).value("result").toString(), QString("55 €"));
+        QCOMPARE(at(7).value("state").toString(), QString("error"));
+        QCOMPARE(at(8).value("result").toString(), QString("9,000"));
+    }
+
+    // A number grouped with spaces raises no "1.234" question; without the
+    // spaces the question stays.
+    void spaceGroupsAskNothing() {
+        QCOMPARE(line("10 000,50 €").value("state").toString(), QString("ok"));
+        QCOMPARE(line("1.234").value("state").toString(), QString("question"));
+        // Three digits after the comma could be one more group: the question
+        // is asked as before, and any answer leaves the line refused.
+        for (const char *answer : {"decimal", "thousands"})
+            QVERIFY(!FreeText::translate("1 234,567", {{"comma3", answer}}).unknownWord.isEmpty());
+    }
+
+    // Owner's decision: cents next to dollars are refused, calc does not
+    // know which cents; without a dollar a cent is the euro's.
+    void centsNextToDollars() {
+        for (const char *input : {"20 $ + 50 cents", "20 $ + 50 ct", "20 dollars + 50 cents", "1 dollar + 50 Cent",
+                                  "20 USD - 50 ct", "50 cents + 1 $", "50 ct in USD", "2 $ in ct", "$20 + 50 cents",
+                                  "20 US-Dollar + 50 Cent", "5 $ 50 cents", "5 € 50 ct in $", "10 ct/kWh * 1 kWh in usd",
+                                  "1.000 $ + 50 ct", "Kaffee 2 $ 50 cents"}) {
+            const QVariantMap map = line(QString::fromUtf8(input));
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QVERIFY(map.value("result").toString().isEmpty());
+            QVERIFY2(map.value("message").toString().startsWith("Cents next to dollars"),
+                     qPrintable(QString::fromUtf8(input) + ": " + map.value("message").toString()));
+        }
+        QCOMPARE(line("20 € + 50 cents").value("result").toString(), QString("20.50 €"));
+        QCOMPARE(line("50 cents + 2 €").value("result").toString(), QString("2.50 €"));
+        QCOMPARE(line("99 ct * 3").value("result").toString(), QString("297 ct"));
+        // Words without a number have no amounts to refuse.
+        QCOMPARE(line("dollars and cents").value("message").toString(), QString("No exchange rate for “dollars”"));
+        // Other currencies are as before: no rate here, nothing about cents.
+        QCOMPARE(line("20 CHF + 50 ct").value("message").toString(), QString("No exchange rate for “CHF”"));
+        QCOMPARE(line("20 $ + 1 €").value("message").toString(), QString("No exchange rate for “$”"));
     }
 
     // NPDE-7, NPEN-4: names of earlier lines.
