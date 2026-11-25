@@ -50,14 +50,16 @@ const Dictionary &symbols() {
     static const Dictionary d = [] {
         Dictionary d;
         const Kind U = Kind::Unit;
-        for (const QString &s : {"m", "km", "cm", "mm", "nm", "dm", "mi", "ft", "yd", "nmi", "g", "kg", "mg",
+        for (const char *symbol : {"m", "km", "cm", "mm", "nm", "dm", "mi", "ft", "yd", "nmi", "g", "kg", "mg",
                                  "t", "lb", "oz", "s", "ms", "ns", "min", "h", "d", "L", "mL", "cL", "dL",
                                  "hL", "gal", "ha", "W", "kW", "MW", "GW", "mW", "J", "kJ",
                                  "MJ", "cal", "kcal", "Hz", "kHz", "MHz", "GHz", "V", "mV", "kV", "A", "mA", "Pa",
                                  "hPa", "kPa", "MPa", "bar", "mbar", "psi", "atm", "B", "kB", "MB", "GB", "TB",
                                  "KiB", "MiB", "GiB", "TiB", "bit", "kbit", "Mbit", "Gbit", "Tbit", "K", "rad",
-                                 "mph", "PS", "°C", "°F"})
+                                 "mph", "PS", "°C", "°F"}) {
+            const QString s = QString::fromUtf8(symbol);
             d.insert(s, {s, U});
+        }
         // libqalculate knows watt-hours only as watt × hour.
         add(d, {"Wh"}, "(W*h)", U);
         add(d, {"kWh"}, "(kW*h)", U);
@@ -221,9 +223,9 @@ const Dictionary &words() {
         const Kind F = Kind::Function;
         add(d, {"sqrt"}, "sqrt", F);
         add(d, {"cbrt", "kubikwurzel"}, "cbrt", F);
-        for (const QString &f : {"sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln",
+        for (const char *f : {"sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "ln",
                                  "abs", "exp", "round", "floor", "ceil"})
-            add(d, {f}, f, F);
+            add(d, {QString::fromLatin1(f)}, QString::fromLatin1(f), F);
         add(d, {"arcsin"}, "asin", F);
         add(d, {"arccos"}, "acos", F);
         add(d, {"arctan"}, "atan", F);
@@ -263,8 +265,8 @@ const Dictionary &words() {
         add(d, {"wurzel", "quadratwurzel"}, "√", Kind::Prefix);
         // Conversion words: which of them is the conversion is decided
         // from where they stand.
-        for (const QString &w : {"nach", "zu", "als", "to", "into", "as", "in"})
-            add(d, {w}, "to", Kind::Candidate);
+        for (const char *w : {"nach", "zu", "als", "to", "into", "as", "in"})
+            add(d, {QString::fromLatin1(w)}, "to", Kind::Candidate);
         // Currencies, as libqalculate's codes. Only unambiguous names; a
         // code in lower case only where it is no word ("all", "top", "mad",
         // "try", "cup" stay unknown), in upper case every code works.
@@ -282,9 +284,9 @@ const Dictionary &words() {
         add(d, {"forint", "huf"}, "HUF", C);
         add(d, {"rupie", "rupien", "rupee", "rupees", "inr"}, "INR", C);
         // Not "sek": that is the German abbreviation of seconds.
-        for (const QString &code : {"nok", "dkk", "czk", "aud", "cad", "nzd", "sgd", "hkd", "krw", "zar",
+        for (const char *code : {"nok", "dkk", "czk", "aud", "cad", "nzd", "sgd", "hkd", "krw", "zar",
                                     "mxn", "brl", "ils", "thb", "idr", "ron", "isk", "myr", "aed", "afn", "uah"})
-            add(d, {code}, code.toUpper(), C);
+            add(d, {QString::fromLatin1(code)}, QString::fromLatin1(code).toUpper(), C);
         return d;
     }();
     return d;
@@ -585,6 +587,11 @@ QSet<QString> &currencyCodeSet() {
     return codes;
 }
 
+QSet<QString> &dollarCodeSet() {
+    static QSet<QString> codes;
+    return codes;
+}
+
 std::function<double(const QString &, const QString &)> &unitRatio() {
     static std::function<double(const QString &, const QString &)> ratio;
     return ratio;
@@ -713,6 +720,11 @@ int &readingGeneration() {
 
 void FreeText::setCurrencyCodes(const QSet<QString> &codes) {
     currencyCodeSet() = codes;
+    ++readingGeneration();
+}
+
+void FreeText::setDollarCodes(const QSet<QString> &codes) {
+    dollarCodeSet() = codes;
     ++readingGeneration();
 }
 
@@ -922,13 +934,16 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             t.kind = Kind::Unit;
 
     // Cents next to dollars: calc's cent is the euro's, and which one is
-    // meant here calc does not know. The dollars may be typed or stand
-    // behind a name of a line above ("Preis = 5 $", "Preis + 50 ct").
+    // meant here calc does not know. The dollars may be of any currency
+    // named a dollar ("5 CAD"), typed or behind a name of a line above
+    // ("Preis = 5 $", "Preis + 50 ct").
     {
         static const QSet<QString> cents = {"cent", "cents", "ct"};
         bool dollar = false, cent = false;
         for (const Token &t : std::as_const(tokens)) {
+            const bool money = t.kind == Kind::Unit || t.kind == Kind::Currency;
             dollar = dollar || (!t.space && t.english == QLatin1String("USD"))
+                     || (!t.space && money && dollarCodeSet().contains(t.english))
                      || (!t.space && t.kind == Kind::Value && context.dollarReferences.contains(t.text));
             cent = cent || (!t.space && t.english == QLatin1String("eurocent") && cents.contains(lower(t.text)));
         }
@@ -1748,24 +1763,51 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                || (t.kind == Kind::Value && context.moneyReferences.contains(t.text));
     };
     auto isPlainUnit = [&](int at) { return tokens.at(at).kind == Kind::Unit && !isMoney(at); };
-    enum class Side { Other, Money, Unit };
+    // Number: a plain number between money and a unit ("(1/2)", "√4"),
+    // which changes nothing about them.
+    enum class Side { Other, Money, Unit, Number };
     // A parenthesis from open to close: money or units in it, not both, and
-    // none of them divided by ("(10 € / 5 €) h" is 2 h). The compound
-    // amounts above are parentheses too.
+    // none of them divided by ("(10 € / 5 €) h" is 2 h). Money divided by
+    // alone is still money ("(10 / 2 €) h" is 5 h/€), and only numbers in
+    // it are a plain number. The compound amounts above are parentheses too.
     auto group = [&](int open, int close) {
-        bool money = false, unit = false, divided = false;
+        bool money = false, unit = false, divided = false, moneyBelow = false, plain = true;
         for (int j = open + 1; j < close; ++j) {
-            if (tokens.at(j).space)
+            const Token &t = tokens.at(j);
+            if (t.space)
                 continue;
             if (isOperator(j, "/"))
                 divided = true;
             const bool m = isMoney(j), u = isPlainUnit(j);
-            if ((m || u) && divided)
-                return Side::Other;
+            if ((m || u) && divided) {
+                if (u || money || unit)
+                    return Side::Other;
+                moneyBelow = true;
+                continue;
+            }
             money = money || m;
             unit = unit || u;
+            plain = plain
+                    && (t.kind == Kind::Number || t.kind == Kind::Operator || t.kind == Kind::Open
+                        || t.kind == Kind::Close || t.kind == Kind::Prefix || t.kind == Kind::Function
+                        || t.kind == Kind::Postfix || t.kind == Kind::Multiplier);
         }
+        if (moneyBelow)
+            return Side::Money;
+        if (!money && !unit)
+            return plain ? Side::Number : Side::Other;
         return money == unit ? Side::Other : money ? Side::Money : Side::Unit;
+    };
+    // The close of the parenthesis that opens at token open (the last
+    // token when it is not closed).
+    auto closing = [&](int open) {
+        int depth = 0;
+        for (int j = open; j < tokens.size(); ++j) {
+            depth += tokens.at(j).kind == Kind::Open ? 1 : tokens.at(j).kind == Kind::Close ? -1 : 0;
+            if (depth == 0)
+                return j;
+        }
+        return int(tokens.size()) - 1;
     };
     // What ends at token end, and where it starts.
     auto endingAt = [&](int end, int &start) {
@@ -1809,16 +1851,24 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
     auto startingAt = [&](int start, int &end) {
         end = start;
         if (tokens.at(start).kind == Kind::Open) {
-            int depth = 0;
-            for (int j = start; j < tokens.size(); ++j) {
-                depth += tokens.at(j).kind == Kind::Open ? 1 : tokens.at(j).kind == Kind::Close ? -1 : 0;
-                if (depth == 0) {
-                    end = j;
-                    return group(start, j);
+            end = closing(start);
+            return group(start, tokens.at(end).kind == Kind::Close ? end : int(tokens.size()));
+        }
+        // "√4", "sqrt(4)": a root or a function of a plain number.
+        if (tokens.at(start).kind == Kind::Prefix || tokens.at(start).kind == Kind::Function) {
+            const int a = nextSolid(tokens, start + 1);
+            if (a >= 0 && tokens.at(a).kind == Kind::Number) {
+                end = a;
+                return Side::Number;
+            }
+            if (a >= 0 && tokens.at(a).kind == Kind::Open) {
+                const int close = closing(a);
+                if (tokens.at(close).kind == Kind::Close && group(a, close) == Side::Number) {
+                    end = close;
+                    return Side::Number;
                 }
             }
-            end = int(tokens.size()) - 1;
-            return group(start, int(tokens.size()));
+            return Side::Other;
         }
         if (tokens.at(start).kind == Kind::Number) {
             const int u = nextSolid(tokens, start + 1);
@@ -1837,12 +1887,29 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             if (n < 0)
                 break;
             int from = i, to = n;
-            const Side left = endingAt(i, from), right = left == Side::Other ? Side::Other : startingAt(n, to);
-            if (right == Side::Other || left == right)
+            const Side left = endingAt(i, from);
+            if (left != Side::Money && left != Side::Unit)
                 continue;
-            // "(2 h) 20 €/h": an amount times its price is money.
-            if (right == Side::Money && isOperator(nextSolid(tokens, to + 1), "/"))
+            // A plain number between them changes nothing: "20 € (1/2) h",
+            // "20 € √4 h" is still money beside a unit.
+            Side right = startingAt(n, to);
+            while (right == Side::Number) {
+                const int next = nextSolid(tokens, to + 1);
+                if (next < 0)
+                    break;
+                right = startingAt(next, to);
+            }
+            if ((right != Side::Money && right != Side::Unit) || left == right)
                 continue;
+            // "(2 h) 20 €/h": an amount times its price is money. Money
+            // divided by a plain number is no price ("Monat 50 € / 2").
+            if (right == Side::Money) {
+                const int slash = nextSolid(tokens, to + 1);
+                const int per = isOperator(slash, "/") ? nextSolid(tokens, slash + 1) : -1;
+                int perEnd = per;
+                if (per >= 0 && startingAt(per, perEnd) == Side::Unit)
+                    continue;
+            }
             out.moneyUnit = typed(from, to);
         }
     }

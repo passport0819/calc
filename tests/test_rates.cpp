@@ -823,6 +823,40 @@ private slots:
         QCOMPARE(at(3).value("result").toString(), QString("4.50 €"));
     }
 
+    // Review F-006: every dollar is a dollar. Cents beside a Canadian,
+    // Australian, New Zealand, Hong Kong, Singapore or Taiwan dollar are
+    // refused as beside the US dollar ("5 CAD + 50 ct" was 3.60 €), typed
+    // or through a name; beside other currencies they stay euro cents.
+    void centsNextToEveryDollar() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("rates.json"),
+                  ecbJson("2026-11-11", QDateTime::currentDateTimeUtc(),
+                          QJsonObject{{"USD", 1.25}, {"CAD", 1.5}, {"AUD", 1.6}, {"NZD", 2}, {"HKD", 10},
+                                      {"SGD", 1.5}, {"CHF", 0.8}}));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), QJsonObject{{"twd", 40}}));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("x.json")),
+                        QUrl::fromLocalFile(dir.filePath("y.json")), QString());
+        Notepad pad(dir.filePath("settings.json"));
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        auto refusedCents = [&](int i) {
+            return at(i).value("state").toString() == "error" && at(i).value("result").toString().isEmpty()
+                   && at(i).value("message").toString().startsWith("Cents next to dollars");
+        };
+        pad.setText("5 CAD + 50 ct\n5 AUD + 50 cents\n5 NZD + 50 ct\n5 HKD + 50 ct\n5 SGD + 50 ct\n5 TWD + 50 ct\n"
+                    "50 ct in CAD\n5 cad + 50 Cent\n2 € + 50 ct in AUD\nPreis = 5 CAD\nPreis + 50 ct\n"
+                    "Lohn = 20 AUD/h\nLohn * 1 h + 50 ct\n5 CHF + 50 ct\n5 CAD + 1 €\n50 ct in €\nPreis * 2");
+        for (const int i : {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12})
+            QVERIFY2(refusedCents(i), qPrintable(QString::number(i) + ": " + at(i).value("result").toString()
+                                                 + at(i).value("message").toString()));
+        QCOMPARE(at(9).value("result").toString(), QString("5 CAD"));
+        // Beside other currencies, and without cents, nothing changes.
+        QCOMPARE(at(13).value("result").toString(), QString("6.75 €"));
+        QCOMPARE(at(14).value("result").toString(), QString("4.33 €"));
+        QCOMPARE(at(15).value("result").toString(), QString("0.50 €"));
+        QCOMPARE(at(16).value("result").toString(), QString("10 CAD"));
+    }
+
     // The error names the currency without a rate, not "in".
     void missingRateNamesTheCurrency() {
         QTemporaryDir dir;

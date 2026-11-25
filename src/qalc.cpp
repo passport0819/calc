@@ -64,15 +64,19 @@ using TypedQuotient = std::pair<UnitPowers, bool>;
 
 // How temperatures of a scale (°C, °F) take part in an amount. One of them
 // makes it a temperature, one taken from another a difference; beside
-// kelvins libqalculate gives the difference in kelvins.
+// kelvins libqalculate gives the difference in kelvins. A negative
+// temperature added after another one is one taken from it ("30 °C +
+// (−20 °C)"); one that stands first is a temperature ("−20 °C + 5 K").
 struct Temperatures {
     double scales = 0;       // temperatures of a scale, the subtracted ones negative
     bool subtracted = false; // one was subtracted
     bool kelvins = false;    // kelvins take part
     bool any() const { return scales != 0 || subtracted || kelvins; }
-    // "30 °C − 20 °C + 5 K", "300 K − 20 °C": a number of kelvins that is
-    // no temperature. "30 °C − 20 °C + 10 °C + 5 K" is one again.
-    bool difference() const { return subtracted && kelvins && scales < 0.999; }
+    // "30 °C − 20 °C", "300 K − 20 °C": no temperature. "30 °C − 20 °C +
+    // 10 °C + 5 K" is one again.
+    bool difference() const { return subtracted && scales < 0.999; }
+    // "20 °C + 20 °C", "2 × 20 °C": more than one temperature added.
+    bool several() const { return scales > 1.001; }
 };
 
 // What a notepad reference was typed as ("6.5 L / 100 km"), where its value
@@ -486,6 +490,21 @@ Unit *typedAmountUnit(const MathStructure &m) {
     return nullptr;
 }
 
+// Whether a structure of numbers alone ("−20", "−1 × 300") is below zero.
+bool negativeNumber(const MathStructure &m) {
+    if (m.isNumber())
+        return m.number().isNegative();
+    if (m.isNegate() && m.size() == 1)
+        return !negativeNumber(m[0]);
+    if (m.isMultiplication()) {
+        bool negative = false;
+        for (size_t i = 0; i < m.size(); ++i)
+            negative = negative != negativeNumber(m[i]);
+        return negative;
+    }
+    return false;
+}
+
 // The scale of a line that is literally one temperature of a scale plus or
 // minus amounts of kelvins: "20 °C + 5 K", "21 °C − 3 K", "20 °C + 5 K +
 // 5 K" (shown in °C). nullptr for every other line, which is shown as 0.6.4
@@ -536,7 +555,13 @@ Temperatures temperaturesIn(const MathStructure &m) {
     };
     if (m.isAddition()) {
         for (size_t i = 0; i < m.size(); ++i) {
-            const Temperatures term = temperaturesIn(m[i]);
+            Temperatures term = temperaturesIn(m[i]);
+            // "30 °C + (−20 °C)": the second one is taken from the first.
+            if (i > 0 && term.scales > 0) {
+                Unit *scale = typedAmountUnit(m[i]);
+                if (scale && isTemperatureScale(scale) && negativeNumber(m[i][0]))
+                    term.scales = -term.scales;
+            }
             t.scales += term.scales;
             t.subtracted = t.subtracted || term.subtracted || term.scales < 0;
             t.kelvins = t.kelvins || term.kelvins;
@@ -1095,6 +1120,13 @@ void applyRatesDirectory() {
     const QByteArray dir = QFile::encodeName(ratesDirectory());
     if (qgetenv("QALCULATE_USER_DIR") != dir)
         qputenv("QALCULATE_USER_DIR", dir);
+}
+
+// The codes of the currencies named a dollar (USD, CAD, AUD, TWD, ...), as
+// libqalculate names them; filled when rates are loaded.
+QSet<QString> &dollarCodes() {
+    static QSet<QString> codes{QStringLiteral("USD")};
+    return codes;
 }
 
 // The currency a currency unit stands for: its own code ("USD"), the code of
@@ -1658,6 +1690,10 @@ QSet<QString> Qalc::loadRates(const QString &dir, const QHash<QString, RateInfo>
         const QString name = fromStd(unit->referenceName());
         if (!code.match(name).hasMatch())
             continue; // euro cent, US cent: follow their currency
+        // Every currency named a dollar ("Canadian Dollar", "New Taiwan
+        // Dollar"): which cents are meant beside one calc does not know.
+        if (fromStd(unit->title(false)).contains(QLatin1String("dollar"), Qt::CaseInsensitive))
+            dollarCodes().insert(name);
         // libqalculate also makes a bare unit for every unknown code in the
         // market file (crypto tokens such as "NFT", named by their code);
         // only the currencies it defines with a name count.
@@ -1669,6 +1705,7 @@ QSet<QString> Qalc::loadRates(const QString &dir, const QHash<QString, RateInfo>
             active.insert(name);
     }
     FreeText::setCurrencyCodes(active);
+    FreeText::setDollarCodes(dollarCodes());
     return active;
 }
 
@@ -1979,11 +2016,31 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 collectUnits(value, resultUnits);
             }
         }
-        // A difference of temperatures in kelvins has no place on a scale:
-        // "30 °C − 20 °C + 5 K in °C" is no −258.15 °C.
+        // A difference of temperatures, or more than one temperature, has
+        // no place on a scale where libqalculate has it in kelvins: "30 °C
+        // − 20 °C + 5 K in °C" is no −258.15 °C, "20 °C + 20 °C + 5 K in °C"
+        // no 318.15 °C. Without kelvins a difference is in the scale it was
+        // typed in and stays there: "30 °C − 20 °C" is 10 °C, but no 50 °F
+        // and no 283.15 K.
+        static Unit *const kelvinUnit = CALCULATOR->getUnit("K");
+        const Temperatures temperatures = temperaturesIn(parsed);
+        Unit *typedScale = nullptr;
+        {
+            std::vector<Unit *> typedUnits;
+            unitsInOrder(parsed, typedUnits);
+            for (Unit *unit : typedUnits)
+                if (!typedScale && isTemperatureScale(unit))
+                    typedScale = unit;
+        }
+        const bool toKelvins = unitOnly.isUnit() && unitOnly.unit() == kelvinUnit;
         for (Unit *unit : targetUnits) {
-            if (isTemperatureScale(unit) && temperaturesIn(parsed).difference()) {
-                result.error = QStringLiteral("A temperature difference cannot be converted to %1")
+            const bool toScale = isTemperatureScale(unit);
+            const bool refused = temperatures.kelvins
+                                     ? toScale && (temperatures.difference() || temperatures.several())
+                                     : temperatures.difference() && (toScale || toKelvins) && unit != typedScale;
+            if (refused) {
+                result.error = (temperatures.difference() ? QStringLiteral("A temperature difference cannot be converted to %1")
+                                                          : QStringLiteral("A sum of temperatures cannot be converted to %1"))
                                    .arg(Private::displayNames(d->print(unitOnly, ShownPrecision, true, false, false)));
                 return d->timedOut ? tooComplex : result;
             }
@@ -2560,8 +2617,10 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     }
     for (Unit *unit : resultUnits) {
         bool isRated = false, isFixed = false;
-        result.dollars = result.dollars
-                         || (unit->isCurrency() && currencyOf(unit, d->rates, isRated, isFixed) == QLatin1String("USD"));
+        if (unit->isCurrency()) {
+            const QString currency = currencyOf(unit, d->rates, isRated, isFixed);
+            result.dollars = result.dollars || currency == QLatin1String("USD") || dollarCodes().contains(currency);
+        }
     }
 
     // Cents that come to a euro or more are shown in euro: 5 ct × 30 is
