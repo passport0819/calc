@@ -133,6 +133,12 @@ public:
     // found in place of what was typed; empty when the line has none. The
     // line's "this time" answers go over to the replaced line.
     Q_INVOKABLE QVariantMap aiReplacement(int line);
+    // Sends a line's sentence to the AI once more: only for a line that
+    // shows what became of an earlier question (aiAgain in its map: the
+    // answer was rejected, no calculation, the request failed), also with
+    // the cursor in it. One request; false when nothing was asked. The
+    // earlier outcome stays remembered until the new answer is there.
+    Q_INVOKABLE bool askAgain(int line);
     // Where the key comes from and goes to: the keyring in the app
     // (AiKey), nothing unless set, so tests never touch the real keyring.
     void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store);
@@ -221,6 +227,7 @@ private:
     bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);
     void aiSendNext();
+    void dropAskAgain();
     void loadAiCache();
     void saveAiCache();
     void recalculate(int from);
@@ -289,6 +296,7 @@ private:
     QHash<QString, QString> m_aiFailed;   // masked line -> why, this session only
     QList<AiJob> m_aiQueue;
     QString m_aiAsking;                   // key of the request under way
+    QString m_aiAgain;                    // key a click asked again, until it is answered
     std::function<QString()> m_keyLoad;
     std::function<bool(const QString &)> m_keyStore;
 };

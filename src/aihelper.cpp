@@ -10,6 +10,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QHash>
 #include <QSet>
 
 #include <algorithm>
@@ -66,6 +67,21 @@ bool unitAfterAmount(const QString &line, int j) {
         return false;
     const QString english = t.english.trimmed();
     return english.startsWith(QLatin1String("1 ")) && !english.mid(2).trimmed().isEmpty();
+}
+
+// The word or sign that unitAfterAmount() found to end at j is money.
+bool moneyAt(const QString &line, int j) {
+    if (QChar::category(line.at(j).unicode()) == QChar::Symbol_Currency)
+        return true;
+    int start = j;
+    while (start > 0 && line.at(start - 1).isLetter())
+        --start;
+    const FreeText::Translation t = FreeText::translate(QStringLiteral("1 ") + line.mid(start, j - start + 1));
+    if (t.currency)
+        return true; // one without a rate
+    if (t.partial || !t.unknownWord.isEmpty() || !t.questions.isEmpty())
+        return false;
+    return Qalc::instance().evaluate(QStringLiteral("%1 to EUR").arg(t.english.trimmed())).ok;
 }
 
 // The terms of the expression's top-level sum: "N1 - N1 / (1 + N2%)" has
@@ -171,6 +187,64 @@ bool percentTwice(const QString &expression) {
         }
     }
     return false;
+}
+
+// The term with only its units of time (times) or only its other units as
+// calc's English; everything else is 1, every placeholder a number of its
+// own. Empty when calc cannot read it.
+QString unitsOf(QString term, bool times) {
+    int from = 0;
+    for (;;) {
+        const QRegularExpressionMatch m = placeholderPattern().match(term, from);
+        if (!m.hasMatch())
+            break;
+        const QString number = QString::number(2.1 + 1.6 * m.captured(1).toInt());
+        term.replace(m.capturedStart(), m.capturedLength(), number);
+        from = int(m.capturedStart() + number.size());
+    }
+    static const QSet<QString> functions{"sqrt", "cbrt", "round", "abs", "ln", "log10", "sin", "cos", "tan", "pi", "e",
+                                         "percent", "pct", "prozent", "per", "pro", "wurzel", "hoch", "squared"};
+    static const QRegularExpression word(QStringLiteral("\\p{Sc}|(?<!\\d)[\\p{L}_°µ][\\p{L}\\p{N}_²³]*|(?<=\\d)[\\p{L}_°µ][\\p{L}_²³]*"),
+                                         QRegularExpression::UseUnicodePropertiesOption);
+    QList<QPair<int, int>> drop;
+    QRegularExpressionMatchIterator it = word.globalMatch(term);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        QString w = m.captured();
+        while (w.endsWith(QChar(0x00B2)) || w.endsWith(QChar(0x00B3)))
+            w.chop(1); // the exponent stays
+        if (functions.contains(w.toLower()) || isTimeUnit(unitOf(w)) == times)
+            continue;
+        drop << qMakePair(int(m.capturedStart()), int(w.size()));
+    }
+    for (int i = int(drop.size()) - 1; i >= 0; --i) {
+        int b = drop.at(i).first - 1;
+        while (b >= 0 && term.at(b).isSpace())
+            --b;
+        const bool operand = b >= 0
+                             && (term.at(b).isLetterOrNumber() || term.at(b) == QLatin1Char(')') || term.at(b) == QLatin1Char('%')
+                                 || QChar::category(term.at(b).unicode()) == QChar::Symbol_Currency);
+        term.replace(drop.at(i).first, drop.at(i).second, operand ? QStringLiteral(" * 1 ") : QStringLiteral(" 1 "));
+    }
+    const FreeText::Translation t = FreeText::translate(term);
+    return t.unknownWord.isEmpty() && t.questions.isEmpty() && !t.partial ? t.english.trimmed() : QString();
+}
+
+// The units of the term other than time do not cancel ("km / km", "kWh / J").
+bool unitStays(const QString &term) {
+    const QString english = unitsOf(term, false);
+    if (english.isEmpty())
+        return false;
+    const Qalc::Result r = Qalc::instance().evaluate(english);
+    return r.ok && r.hasUnit;
+}
+
+// The units of time in the term cancel out: a year it is divided by is
+// taken back ("/ year * N2 month"), and what takes it back is not divided
+// by itself again ("/ year * s / s").
+bool timeCancels(const QString &term) {
+    const QString english = unitsOf(term, true);
+    return !english.isEmpty() && Qalc::instance().evaluate(QStringLiteral("(%1) * 1 year to year").arg(english)).ok;
 }
 
 // True when every word of a term is clearly not money and at least one is a
@@ -289,23 +363,659 @@ bool moneyPerYear(const QString &expression) {
         QRegularExpressionMatchIterator times = timesWord.globalMatch(rest);
         while (times.hasNext() && !takenBack)
             takenBack = isTimeUnit(unitOf(times.next().captured(1)));
-        if (!takenBack && !clearlyNoMoney(rest))
+        // A unit that cancels ("* s / s", "* km / km") says nothing.
+        if (takenBack && timeCancels(term))
+            continue;
+        if (!clearlyNoMoney(rest) || !unitStays(term))
             return true;
     }
     return false;
 }
 
+
+// A German number below 100 in one word, as plain letters ("fuenf"):
+// "ein", "zwoelf", "dreiundzwanzig"; -1 for any other word.
+int germanBelowHundred(const QString &w) {
+    static const QHash<QString, int> units{{"ein", 1},    {"eins", 1},  {"zwei", 2},   {"zwo", 2},  {"drei", 3}, {"vier", 4},
+                                           {"fuenf", 5},  {"sechs", 6}, {"sieben", 7}, {"acht", 8}, {"neun", 9}};
+    static const QHash<QString, int> teens{{"zehn", 10},     {"elf", 11},      {"zwoelf", 12},   {"dreizehn", 13},
+                                           {"vierzehn", 14}, {"fuenfzehn", 15}, {"sechzehn", 16}, {"siebzehn", 17},
+                                           {"achtzehn", 18}, {"neunzehn", 19}};
+    static const QHash<QString, int> tens{{"zwanzig", 20}, {"dreissig", 30}, {"vierzig", 40}, {"fuenfzig", 50},
+                                          {"sechzig", 60}, {"siebzig", 70},  {"achtzig", 80}, {"neunzig", 90}};
+    for (const auto *list : {&units, &teens, &tens})
+        if (const auto it = list->constFind(w); it != list->cend())
+            return it.value();
+    const int und = int(w.indexOf(QLatin1String("und")));
+    if (und <= 0)
+        return -1;
+    const QString unit = w.left(und);
+    const int ten = tens.value(w.mid(und + 3), 0);
+    return ten && units.contains(unit) && unit != QLatin1String("eins") ? units.value(unit) + ten : -1;
+}
+
+// Up to 999, and the hundreds of years and prices ("neunzehnhundertneunzig").
+int germanHundreds(const QString &w) {
+    const int at = int(w.indexOf(QLatin1String("hundert")));
+    if (at < 0)
+        return germanBelowHundred(w);
+    const QString before = w.left(at);
+    const int hundreds = before.isEmpty() ? 1 : germanBelowHundred(before);
+    if (hundreds < 1 || hundreds > 19 || hundreds == 10 || before == QLatin1String("eins"))
+        return -1;
+    QString rest = w.mid(at + 7);
+    if (rest.isEmpty())
+        return hundreds * 100;
+    if (rest.startsWith(QLatin1String("und")))
+        rest = rest.mid(3);
+    const int r = germanBelowHundred(rest);
+    return r < 1 ? -1 : hundreds * 100 + r;
+}
+
+// The number one German word writes, below a million; -1 when it is none.
+// "ein" alone is the article.
+int germanNumber(const QString &w) {
+    if (w == QLatin1String("null"))
+        return 0;
+    if (w == QLatin1String("ein"))
+        return -1;
+    const int at = int(w.indexOf(QLatin1String("tausend")));
+    if (at < 0)
+        return germanHundreds(w);
+    const QString before = w.left(at);
+    const int thousands = before.isEmpty() ? 1 : germanHundreds(before);
+    if (thousands < 1 || thousands > 999 || before == QLatin1String("eins"))
+        return -1;
+    QString rest = w.mid(at + 7);
+    if (rest.isEmpty())
+        return thousands * 1000;
+    if (rest.startsWith(QLatin1String("und")))
+        rest = rest.mid(3);
+    const int r = germanHundreds(rest);
+    return r < 1 || r > 999 ? -1 : thousands * 1000 + r;
+}
+
+// An English number word on its own ("seven", "hundred"); 0 for "zero",
+// -1 for any other word.
+int englishWord(const QString &w) {
+    static const QHash<QString, int> values{
+        {"zero", 0},      {"one", 1},       {"two", 2},        {"three", 3},     {"four", 4},     {"five", 5},
+        {"six", 6},       {"seven", 7},     {"eight", 8},      {"nine", 9},      {"ten", 10},     {"eleven", 11},
+        {"twelve", 12},   {"thirteen", 13}, {"fourteen", 14},  {"fifteen", 15},  {"sixteen", 16}, {"seventeen", 17},
+        {"eighteen", 18}, {"nineteen", 19}, {"twenty", 20},    {"thirty", 30},   {"forty", 40},   {"fourty", 40},
+        {"fifty", 50},    {"sixty", 60},    {"seventy", 70},   {"eighty", 80},   {"ninety", 90},  {"hundred", 100},
+        {"thousand", 1000}};
+    return values.value(w, -1);
+}
+
+// The number the words write together ("two hundred and five", "twenty
+// three"); -1 when they are not one number.
+int englishNumber(const QStringList &words) {
+    int i = 0;
+    const auto value = [&](int at) { return at < words.size() ? englishWord(words.at(at)) : -1; };
+    const auto skipAnd = [&] {
+        if (i + 1 < words.size() && words.at(i) == QLatin1String("and"))
+            ++i;
+    };
+    const auto belowHundred = [&]() -> int {
+        const int v = value(i);
+        if (v < 1 || v > 90)
+            return -1;
+        ++i;
+        const int unit = value(i);
+        if (v >= 20 && unit >= 1 && unit <= 9) {
+            ++i;
+            return v + unit;
+        }
+        return v;
+    };
+    const auto hundreds = [&]() -> int {
+        int v = value(i) == 100 ? 1 : belowHundred();
+        if (v < 0)
+            return -1;
+        if (value(i) != 100)
+            return v;
+        if (v > 19)
+            return -1;
+        ++i;
+        v *= 100;
+        const int mark = i;
+        skipAnd();
+        const int rest = belowHundred();
+        if (rest < 0)
+            i = mark;
+        return rest < 0 ? v : v + rest;
+    };
+    if (words.size() == 1 && value(0) == 0)
+        return 0;
+    int v = value(0) == 1000 ? 1 : hundreds();
+    if (v < 0)
+        return -1;
+    if (value(i) == 1000 && v <= 999) {
+        ++i;
+        v *= 1000;
+        const int mark = i;
+        skipAnd();
+        const int rest = hundreds();
+        if (rest > 999)
+            return -1;
+        if (rest < 0)
+            i = mark;
+        else
+            v += rest;
+    }
+    return i == words.size() ? v : -1;
+}
+
+struct NumberWord {
+    int start;
+    int length;
+    QString numeral; // "30" for "dreißig"
+};
+
+// The numbers a line writes as words, German or English. Narrow on purpose:
+// a word that may mean anything else ("ein", "die Elf", "Mehl sieben",
+// "halb drei"), is part of a longer word or stands beside another number
+// stays wording. digits: the numbers in digits; names: names of the notepad
+// in the line, which stay as they are.
+QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> &digits, const QStringList &names) {
+    // Every word of the line, with what it may be.
+    struct Word {
+        int start;
+        int end;
+        QString plain;         // lower case, "ß" and umlauts in letters
+        bool capital = false;  // in the middle of a sentence
+        int german = -1;       // its German number
+        int englishParts = 0;  // how many English number words it holds
+        QString suffixed;      // "2.5" for "zweieinhalb", "3" for "dreimal"
+        int suffix = 0;        // the letters of "mal" that stay
+    };
+    const auto isSpaceOr = [&line](int at, const QString &characters) {
+        return at < 0 || at >= line.size() || line.at(at).isSpace() || characters.contains(line.at(at));
+    };
+    QList<QPair<int, int>> taken; // the names, from-to
+    for (const QString &name : names) {
+        if (name.trimmed().isEmpty())
+            continue;
+        QRegularExpressionMatchIterator it = namePattern(name.trimmed()).globalMatch(line);
+        while (it.hasNext()) {
+            const QRegularExpressionMatch m = it.next();
+            taken << qMakePair(int(m.capturedStart()), int(m.capturedEnd()));
+        }
+    }
+    static const QRegularExpression wordPattern(QStringLiteral("[\\p{L}\\p{M}]+(?:-[\\p{L}\\p{M}]+)*"),
+                                                QRegularExpression::UseUnicodePropertiesOption);
+    QList<Word> all;
+    QRegularExpressionMatchIterator it = wordPattern.globalMatch(line);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        Word w;
+        w.start = int(m.capturedStart());
+        w.end = int(m.capturedEnd());
+        const QString typed = m.captured().normalized(QString::NormalizationForm_C);
+        w.plain = typed.toLower();
+        w.plain.replace(QChar(0x00DF), QLatin1String("ss")).replace(QChar(0x00E4), QLatin1String("ae"));
+        w.plain.replace(QChar(0x00F6), QLatin1String("oe")).replace(QChar(0x00FC), QLatin1String("ue"));
+        // Where a sentence starts: the line, after ".", ":" and the like,
+        // after a list's dash.
+        int before = w.start - 1;
+        while (before >= 0 && (line.at(before).isSpace() || QStringLiteral("(\"„“»«'").contains(line.at(before))))
+            --before;
+        const bool first = before < 0 || QStringLiteral(".!?:;").contains(line.at(before))
+                           || (before == 0 && (isMinus(line.at(0)) || QStringLiteral("*•").contains(line.at(0))));
+        w.capital = typed.at(0).isUpper();
+        const bool spelled = typed.mid(1) == typed.mid(1).toLower() && (!w.capital || first);
+        // Alone: no part of a longer word, a decimal number or a range.
+        static const QString open = QStringLiteral("([\"'„“»«+*×·=~≈<>€$£");
+        const bool signBefore = w.start > 0 && isMinus(line.at(w.start - 1)) && isSpaceOr(w.start - 2, QStringLiteral("("));
+        const bool leftFree = isSpaceOr(w.start - 1, open) || signBefore;
+        static const QString close = QStringLiteral(")]\"“”»«%€$£+*×·=;?!");
+        const bool rightFree = isSpaceOr(w.end, close)
+                               || (QStringLiteral(".,:…").contains(line.at(w.end)) && isSpaceOr(w.end + 1, QStringLiteral(")\"“”")));
+        const bool named = std::any_of(taken.cbegin(), taken.cend(),
+                                       [&w](const QPair<int, int> &t) { return w.start < t.second && t.first < w.end; });
+        if (spelled && leftFree && rightFree && !named) {
+            w.german = germanNumber(w.plain);
+            if (w.german < 0) {
+                // "dreimal" is "3mal", "zweieinhalb" 2.5; "einmal" is no
+                // count, "hundertmal" may mean often.
+                for (const QString &ending : {QStringLiteral("mal"), QStringLiteral("einhalb")}) {
+                    const int base = w.plain.endsWith(ending) ? germanNumber(w.plain.chopped(ending.size())) : -1;
+                    if (base < 2 || base > 99)
+                        continue;
+                    const bool half = ending == QLatin1String("einhalb");
+                    w.suffixed = QString::number(base) + (half ? QStringLiteral(".5") : QString());
+                    w.suffix = half ? 0 : 3;
+                }
+                const QStringList parts = w.plain.split(QLatin1Char('-'));
+                if (std::all_of(parts.cbegin(), parts.cend(), [](const QString &p) { return englishWord(p) >= 0; })
+                    && (parts.size() == 1 || (parts.size() == 2 && englishNumber(parts) > 20 && englishNumber(parts) < 100)))
+                    w.englishParts = int(parts.size());
+            }
+        }
+        all << w;
+    }
+    const auto isNumber = [&all](int i) {
+        return i >= 0 && i < all.size() && (all.at(i).german >= 0 || all.at(i).englishParts > 0 || !all.at(i).suffixed.isEmpty());
+    };
+    // Only space between word i and the next.
+    const auto joined = [&](int i) {
+        return i >= 0 && i + 1 < all.size()
+               && line.mid(all.at(i).end, all.at(i + 1).start - all.at(i).end).trimmed().isEmpty();
+    };
+    const auto wordAt = [&all](int i) { return i >= 0 && i < all.size() ? all.at(i).plain : QString(); };
+    // The word right before or after, with only space between.
+    const auto previous = [&](int i) { return joined(i - 1) ? wordAt(i - 1) : QString(); };
+    const auto next = [&](int i) { return joined(i) ? wordAt(i + 1) : QString(); };
+    const auto lineHas = [&all](const QSet<QString> &words) {
+        return std::any_of(all.cbegin(), all.cend(), [&words](const Word &w) { return words.contains(w.plain); });
+    };
+    const auto digitsEndAt = [&](int at) {
+        return std::any_of(digits.cbegin(), digits.cend(), [&](const QPair<int, int> &d) {
+            const int end = d.first + d.second;
+            return end <= at && line.mid(end, at - end).trimmed().isEmpty();
+        });
+    };
+    const auto digitsStartAt = [&](int at) {
+        return std::any_of(digits.cbegin(), digits.cend(), [&](const QPair<int, int> &d) {
+            return d.first >= at && line.mid(at, d.first - at).trimmed().isEmpty();
+        });
+    };
+    static const QSet<QString> halves{"halb", "viertel", "dreiviertel", "half", "quarter", "kurz"};
+    static const QSet<QString> clock{"vor", "nach", "past"};
+    static const QSet<QString> point{"komma", "punkt", "point"};
+    static const QSet<QString> vague{"paar",  "einige", "mehrere", "viele", "wenige", "etliche", "zig", "few",
+                                     "several", "some", "many",   "couple", "vom"};
+    static const QSet<QString> operatorBefore{"plus", "minus", "mal", "durch", "hoch", "times"};
+    static const QSet<QString> operatorAfter{"plus",  "minus",   "mal",        "durch", "geteilt", "hoch",
+                                             "times", "divided", "multiplied"};
+    static const QSet<QString> measure{"prozent", "percent", "euro", "euros", "dollar", "dollars", "cent", "cents", "grad", "degrees"};
+    // What may stand beside the words first to last, and their number.
+    const auto accepted = [&](int first, int last) -> QString {
+        const int from = all.at(first).start, to = all.at(last).end;
+        const QString before = previous(first), after = next(last);
+        if (digitsEndAt(from) || (all.at(last).suffix == 0 && digitsStartAt(to)))
+            return {}; // "5 hundert", "zwei 500 Euro Scheine", but "dreimal 5"
+        if (halves.contains(before) || point.contains(before) || point.contains(after))
+            return {}; // "halb drei", "zwei Komma fünf"
+        // Clock times and "fünf vor zwölf", "ten to five".
+        const bool to2 = !lineHas({QStringLiteral("from")});
+        const auto clockWord = [&](const QString &w) { return clock.contains(w) || (to2 && w == QLatin1String("to")); };
+        if (clockWord(after) && joined(last + 1) && (isNumber(last + 2) || digitsStartAt(all.at(last + 1).end)))
+            return {};
+        if (clockWord(before) && first >= 2 && joined(first - 2)
+            && (isNumber(first - 2) || halves.contains(wordAt(first - 2))))
+            return {};
+        if (clockWord(before) && digitsEndAt(all.at(first - 1).start))
+            return {};
+        QStringList words;
+        for (int i = first; i <= last; ++i)
+            words << all.at(i).plain.split(QLatin1Char('-'));
+        static const QSet<QString> round{"hundert", "tausend", "hundred", "thousand"};
+        if (round.contains(words.first())
+            && (vague.contains(before) || (before == QLatin1String("of") && previous(first - 1) == QLatin1String("couple"))))
+            return {}; // "ein paar hundert", "a couple of hundred"
+        if (first == last) {
+            const Word &w = all.at(first);
+            // "fünf und zwanzig" may be 25.
+            const auto unitAndTen = [&](int unit, int ten) {
+                return isNumber(unit) && isNumber(ten) && all.at(unit).german >= 1 && all.at(unit).german <= 9
+                       && all.at(ten).german >= 20 && all.at(ten).german <= 90 && all.at(ten).german % 10 == 0;
+            };
+            if (after == QLatin1String("und") && joined(last + 1) && unitAndTen(first, first + 2))
+                return {};
+            if (before == QLatin1String("und") && joined(first - 2) && unitAndTen(first - 2, first))
+                return {};
+            int left = from - 1, right = to;
+            while (left >= 0 && line.at(left).isSpace())
+                --left;
+            while (right < line.size() && line.at(right).isSpace())
+                ++right;
+            // Part of a calculation: a sign or a word of one beside it.
+            const bool calculated = operatorBefore.contains(before) || operatorAfter.contains(after) || measure.contains(after)
+                                    || (left > 0 && (isMinus(line.at(left)) || QStringLiteral("+*×·/÷=").contains(line.at(left))))
+                                    || (right < line.size() && QStringLiteral("+*×·/÷%€$£").contains(line.at(right)));
+            static const QSet<QString> onlyCalculated{"eins", "null", "one", "zero"};
+            if (onlyCalculated.contains(w.plain) && !calculated)
+                return {};
+            // "acht geben", "in acht nehmen".
+            static const QSet<QString> heed{"geben", "gib", "gibt", "gebt", "gebe", "gab", "gegeben", "nehmen",
+                                            "nimm", "nimmt", "genommen", "ausser", "lassen"};
+            if (w.plain == QLatin1String("acht") && lineHas(heed))
+                return {};
+            // The verb "sieben".
+            if (w.plain == QLatin1String("sieben") && !calculated) {
+                const bool listed = (before == QLatin1String("und") && isNumber(first - 2))
+                                    || (left >= 0 && line.at(left) == QLatin1Char(',') && isNumber(first - 1));
+                const bool counts = !after.isEmpty() && (all.at(first + 1).capital || !unitOf(after).isEmpty());
+                if (!listed && !counts)
+                    return {};
+            }
+            // The English elf.
+            static const QSet<QString> english{"the", "a", "an", "of", "for", "how", "much", "many", "what", "is", "are",
+                                               "and", "on", "with", "costs", "each", "to"};
+            if (w.plain == QLatin1String("elf") && lineHas(english))
+                return {};
+            if (!w.suffixed.isEmpty())
+                return w.suffixed;
+            if (w.german >= 0)
+                return QString::number(w.german);
+        } else if (all.at(first).german >= 0 || all.at(last).german >= 0) {
+            // Two German words are one number only as "zwei hundert" and
+            // "zwanzig tausend".
+            if (last != first + 1)
+                return {};
+            const int many = all.at(first).german;
+            if (many >= 2 && many <= 9 && words.last() == QLatin1String("hundert"))
+                return QString::number(many * 100);
+            if (many >= 2 && many <= 999 && words.last() == QLatin1String("tausend"))
+                return QString::number(many * 1000);
+            return {};
+        }
+        const int number = englishNumber(words);
+        return number < 0 ? QString() : QString::number(number);
+    };
+    QList<NumberWord> found;
+    const auto add = [&](int first, int last) {
+        const QString numeral = accepted(first, last);
+        if (!numeral.isEmpty()) {
+            const int start = all.at(first).start;
+            found << NumberWord{start, all.at(last).end - all.at(last).suffix - start, numeral};
+        }
+    };
+    for (int i = 0; i < all.size(); ++i) {
+        if (!isNumber(i))
+            continue;
+        // The numbers side by side, "and" only after "hundred" or "thousand".
+        int last = i;
+        QList<int> ands;
+        for (;;) {
+            if (joined(last) && isNumber(last + 1)) {
+                ++last;
+            } else if (joined(last) && wordAt(last + 1) == QLatin1String("and") && joined(last + 1) && isNumber(last + 2)
+                       && all.at(last + 2).englishParts > 0
+                       && (wordAt(last) == QLatin1String("hundred") || wordAt(last) == QLatin1String("thousand"))) {
+                ands << last + 1;
+                last += 2;
+            } else {
+                break;
+            }
+        }
+        QStringList words;
+        for (int k = i; k <= last; ++k)
+            words << all.at(k).plain.split(QLatin1Char('-'));
+        if (ands.isEmpty()) {
+            add(i, last);
+        } else if (englishNumber(words) >= 0) {
+            // "sum of two hundred and five" may be 205 or a sum.
+            static const QSet<QString> several{"sum", "add", "adding", "total", "average", "mean", "between", "product",
+                                               "difference", "both", "compare"};
+            if (!lineHas(several))
+                add(i, last);
+        } else {
+            int first = i;
+            for (const int at : std::as_const(ands)) {
+                add(first, at - 1);
+                first = at + 1;
+            }
+            add(first, last);
+        }
+        i = last;
+    }
+    return found;
+}
+
+// Where the parenthesis opened at open closes; the end when it does not.
+int closing(const QString &s, int open) {
+    int depth = 0, at = open;
+    for (; at < s.size(); ++at) {
+        if (s.at(at) == QLatin1Char('('))
+            ++depth;
+        else if (s.at(at) == QLatin1Char(')') && --depth == 0)
+            break;
+    }
+    return at;
+}
+
+// s without the parentheses around all of it.
+QString withoutOuter(QString s) {
+    s = s.trimmed();
+    while (s.startsWith(QLatin1Char('(')) && closing(s, 0) == s.size() - 1)
+        s = s.mid(1, s.size() - 2).trimmed();
+    return s;
+}
+
+// The placeholders of s that are in wanted.
+QStringList placeholdersOf(const QString &s, const QSet<QString> &wanted) {
+    QStringList found;
+    QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(s);
+    while (it.hasNext()) {
+        const QString n = it.next().captured(1);
+        if (wanted.contains(n))
+            found << n;
+    }
+    return found;
+}
+
+// True when a power's exponent may be even ("2", "(4)", "N2"), so that the
+// power takes a sign back.
+bool evenPower(const QString &exponent) {
+    static const QRegularExpression number(QStringLiteral("^[\\s(]*(\\d+(?:[.,]\\d+)?)"));
+    const QRegularExpressionMatch m = number.match(exponent);
+    if (!m.hasMatch())
+        return placeholderPattern().match(exponent).hasMatch();
+    bool whole = false;
+    const int n = m.captured(1).toInt(&whole);
+    return whole && n > 0 && n % 2 == 0;
+}
+
+// What stands under a root (a square root) is one product with an even
+// power of one of the negative numbers, or with the same one twice:
+// "(-N1)^2", "2 * (-N1)^4", "-N1 * -N1". Its root is their abs(). A sum
+// ("(-N1)^2 + N2^2", a distance) is none.
+bool evenProduct(const QString &under, const QSet<QString> &negative) {
+    const QString product = withoutOuter(under);
+    if (topLevelTerms(product).size() > 1)
+        return false;
+    QStringList factors;
+    int depth = 0, start = 0;
+    for (int i = 0; i < product.size(); ++i) {
+        const QChar c = product.at(i);
+        depth += c == QLatin1Char('(') ? 1 : c == QLatin1Char(')') ? -1 : 0;
+        if (depth == 0 && (c == QLatin1Char('*') || c == QLatin1Char('/'))) {
+            factors << product.mid(start, i - start);
+            start = i + 1;
+        }
+    }
+    factors << product.mid(start);
+    QSet<QString> seen;
+    for (const QString &factor : std::as_const(factors)) {
+        int power = -1;
+        depth = 0;
+        for (int i = 0; i < factor.size() && power < 0; ++i) {
+            const QChar c = factor.at(i);
+            depth += c == QLatin1Char('(') ? 1 : c == QLatin1Char(')') ? -1 : 0;
+            if (depth == 0 && c == QLatin1Char('^'))
+                power = i;
+        }
+        const QStringList inside = placeholdersOf(power < 0 ? factor : factor.left(power), negative);
+        if (inside.isEmpty())
+            continue;
+        if (power >= 0) {
+            if (evenPower(factor.mid(power + 1)))
+                return true;
+            continue;
+        }
+        if (factor.trimmed().startsWith(QLatin1Char('(')) && evenProduct(factor, negative))
+            return true;
+        if (topLevelTerms(withoutOuter(factor)).size() > 1)
+            continue;
+        for (const QString &n : inside) {
+            if (seen.contains(n))
+                return true;
+            seen.insert(n);
+        }
+    }
+    return false;
+}
+
+// True when the answer takes the square root of an even power of a number
+// with a typed minus, in any spelling calc reads ("sqrt((-N1)^2)",
+// "√((-N1)²)", "Wurzel aus ((-N1) hoch 2)", "((-N1)^2)^0.5"): abs() again.
+bool rootOfEvenPower(const QString &expression, const QSet<QString> &negative) {
+    QString e = expression;
+    static const QRegularExpression squared(
+        QStringLiteral("\\x{00B2}|\\bsquared\\b|\\b(?:im|zum)\\s+quadrat\\b"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression power(QStringLiteral("\\*\\*|\\bhoch\\b"), QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression times(QStringLiteral("[\\x{00D7}\\x{00B7}\\x{22C5}]|\\b(?:mal|times)\\b"),
+                                          QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    e.replace(squared, QStringLiteral("^2"));
+    e.replace(power, QStringLiteral("^"));
+    e.replace(times, QStringLiteral("*"));
+    static const QRegularExpression root(
+        QStringLiteral("(?:(?<![\\p{L}\\p{N}_])(?:sqrt|wurzel|quadratwurzel|(?<!cube )root)|\\x{221A})\\s*(?:(?:aus|von|of)\\s*)?\\("),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    QRegularExpressionMatchIterator roots = root.globalMatch(e);
+    while (roots.hasNext()) {
+        const int open = int(roots.next().capturedEnd()) - 1;
+        const int close = closing(e, open);
+        QString under = e.mid(open, close - open + 1);
+        // "sqrt (-N1)^2" may be the root of the power.
+        static const QRegularExpression powerAfter(QStringLiteral("^\\s*\\^\\s*\\(?\\s*(?:N\\d+|\\d+)"));
+        const QRegularExpressionMatch after = powerAfter.match(e.mid(close + 1));
+        if (after.hasMatch())
+            under += after.captured();
+        if (evenProduct(under, negative))
+            return true;
+    }
+    static const QRegularExpression half(
+        QStringLiteral("\\)\\s*\\^\\s*(?:0?\\.5(?!\\d)|\\(\\s*(?:0?\\.5|1\\s*/\\s*(?:2|4|6|8|10|12))\\s*\\))"));
+    QRegularExpressionMatchIterator halves = half.globalMatch(e);
+    while (halves.hasNext()) {
+        const int close = int(halves.next().capturedStart());
+        int depth = 0, open = close;
+        for (; open >= 0; --open) {
+            if (e.at(open) == QLatin1Char(')'))
+                ++depth;
+            else if (e.at(open) == QLatin1Char('(') && --depth == 0)
+                break;
+        }
+        if (open >= 0 && evenProduct(e.mid(open, close - open + 1), negative))
+            return true;
+    }
+    return false;
+}
+
+// A minus in the expression at k is an operator: an operand stands before it.
+bool binaryMinus(const QString &expression, int k) {
+    int b = k - 1;
+    while (b >= 0 && expression.at(b).isSpace())
+        --b;
+    if (b < 0)
+        return false;
+    const QChar c = expression.at(b);
+    return c.isLetterOrNumber() || c == QLatin1Char(')') || c == QLatin1Char('%') || c == QLatin1Char('_');
+}
+
+// The placeholder at from-to of the answer, a discount ("−20%"), is taken
+// off: it, or what it multiplies, is subtracted from something ("N1 * (1 -
+// N2%)", "N1 - N2%", "N1 - N1 * N2%", "(100 - N2) / 100", "N1 + N1 *
+// -N2%"), not divided by, raised to a power or added. negative: the numbers
+// typed with a minus of their own.
+bool takenOff(const QString &e, int from, int to, const QSet<QString> &negative) {
+    // Written as a percentage.
+    static const QRegularExpression percentSign(QStringLiteral("^\\s*(?:%|(?:percent|pct|prozent)\\b)"),
+                                                QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression hundredth(QStringLiteral("^\\s*/\\s*100(?![\\d.])"));
+    const QString n = QRegularExpression::escape(e.mid(from, to - from));
+    const QString before = e.left(from), after = e.mid(to);
+    bool percent = after.contains(percentSign);
+    if (!percent && after.contains(hundredth)) {
+        // "1 - N2 / 100", "N1 * N2 / 100", "N2 / 100 * N1".
+        static const QRegularExpression factorBefore(QStringLiteral("(?:\\*\\s*|(?<![\\p{L}\\d.])1\\s*[-\\x{2212}\\x{2013}]\\s*\\(?\\s*)$"),
+                                                     QRegularExpression::UseUnicodePropertiesOption);
+        static const QRegularExpression factorAfter(QStringLiteral("^\\s*/\\s*100\\s*\\*"));
+        percent = before.contains(factorBefore) || after.contains(factorAfter);
+    }
+    if (!percent) {
+        // "(100 - N2) / 100"
+        static const QRegularExpression hundredBefore(QStringLiteral("\\(\\s*100\\s*[-\\x{2212}\\x{2013}]\\s*$"));
+        static const QRegularExpression hundredAfter(QStringLiteral("^\\s*\\)\\s*/\\s*100(?![\\d.])"));
+        percent = before.contains(hundredBefore) && after.contains(hundredAfter);
+    }
+    if (!percent)
+        return false;
+    bool minus = false, subtracted = false;
+    int left = from - 1, right = to;
+    if (const QRegularExpressionMatch m = percentSign.match(after); m.hasMatch())
+        right += int(m.capturedLength());
+    for (;;) {
+        // left and right are the places beside the factor: the placeholder,
+        // later each parenthesis around it.
+        while (left >= 0 && e.at(left).isSpace())
+            --left;
+        while (right < e.size() && e.at(right).isSpace())
+            ++right;
+        static const QString power = QStringLiteral("^²³⁴");
+        if (right < e.size() && (power.contains(e.at(right)) || e.mid(right, 2) == QLatin1String("**")))
+            return false;
+        // A divisor, an exponent or what a function takes ("abs(").
+        if (left >= 0 && !isMinus(e.at(left)) && !QStringLiteral("(+*×·").contains(e.at(left)))
+            return false;
+        if (left > 0 && e.at(left) == QLatin1Char('*') && e.at(left - 1) == QLatin1Char('*'))
+            return false;
+        // To the start of its term, then to the parenthesis around it.
+        int depth = 0;
+        bool inTerm = true;
+        for (; left >= 0; --left) {
+            const QChar c = e.at(left);
+            if (c == QLatin1Char(')')) {
+                ++depth;
+            } else if (c == QLatin1Char('(')) {
+                if (depth == 0)
+                    break;
+                --depth;
+            } else if (depth == 0 && inTerm && (c == QLatin1Char('+') || isMinus(c))) {
+                const bool operation = binaryMinus(e, left);
+                // The sign of a number typed with one ("-N1 * (1 - N2%)")
+                // belongs to that number.
+                static const QRegularExpression number(QStringLiteral("^[\\s(]*N(\\d+)"));
+                const QRegularExpressionMatch own = number.match(e.mid(left + 1));
+                const bool typed = !operation && own.hasMatch() && negative.contains(own.captured(1));
+                if (isMinus(c) && !typed)
+                    minus = !minus;
+                if (operation) {
+                    inTerm = false;
+                    subtracted = subtracted || minus;
+                }
+            }
+        }
+        if (left < 0)
+            return minus && subtracted;
+        right = closing(e, left) + 1;
+        --left;
+        // A postfix percent is no operator.
+        while (right < e.size() && (e.at(right).isSpace() || e.at(right) == QLatin1Char('%')))
+            ++right;
+    }
+}
+
 } // namespace
 
-Masked mask(const QString &line) {
+Masked mask(const QString &line, const QStringList &names) {
     Masked m;
     m.text = line;
-    const QList<QPair<int, int>> spans = FreeText::numberSpans(line);
+    const QList<QPair<int, int>> digits = FreeText::numberSpans(line);
+    QList<NumberWord> all = numberWords(line, digits, names);
+    for (const auto &span : digits)
+        all << NumberWord{span.first, span.second, line.mid(span.first, span.second)};
+    std::sort(all.begin(), all.end(), [](const NumberWord &a, const NumberWord &b) { return a.start < b.start; });
     // From the back, so earlier positions stay valid; numbered from the front.
-    for (int i = int(spans.size()) - 1; i >= 0; --i)
-        m.text.replace(spans.at(i).first, spans.at(i).second, QStringLiteral("N%1").arg(i + 1));
-    for (const auto &span : spans)
-        m.numbers << line.mid(span.first, span.second);
+    for (int i = int(all.size()) - 1; i >= 0; --i)
+        m.text.replace(all.at(i).start, all.at(i).length, QStringLiteral("N%1").arg(i + 1));
+    for (const NumberWord &n : std::as_const(all))
+        m.numbers << n.numeral;
     return m;
 }
 
@@ -477,7 +1187,8 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
     // Placeholders that a minus stands before in the line, with no operand
     // before the minus: "Kontostand -N1 Euro", "−N1 Grad". mask() leaves
     // the sign in the wording, so the model can drop it unseen.
-    QSet<QString> negative;
+    // discounts: percentages typed with a minus that subtracts.
+    QSet<QString> negative, discounts;
     QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(maskedLine);
     while (it.hasNext()) {
         const QRegularExpressionMatch m = it.next();
@@ -518,11 +1229,23 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
             const bool spaceBefore = i > 0 && maskedLine.at(i - 1).isSpace();
             const bool spaceAfter = i + 1 < maskedLine.size() && maskedLine.at(i + 1).isSpace();
             operand = spaceBefore == spaceAfter;
+            // Only a discount is not: "Jacke N1 € −N2%", the minus right
+            // before a percentage that is the last part or followed by a
+            // separator, after money or a number. It subtracts.
+            static const QRegularExpression lastPercentage(
+                QStringLiteral("^\\s*(?:%|(?:prozent|percent)\\b)\\s*(?:$|[,;:.!?])"),
+                QRegularExpression::CaseInsensitiveOption);
+            if (spaceBefore && !spaceAfter && i + 1 == m.capturedStart()
+                && maskedLine.mid(m.capturedEnd()).contains(lastPercentage)
+                && (maskedLine.at(j).isDigit() || (unitAfterAmount(maskedLine, j) && moneyAt(maskedLine, j)))) {
+                discounts.insert(m.captured(1));
+                continue;
+            }
         }
         if (!operand)
             negative.insert(m.captured(1));
     }
-    if (negative.isEmpty())
+    if (negative.isEmpty() && discounts.isEmpty())
         return true;
     const auto fail = [error](const QString &n, const char *why) {
         if (error)
@@ -536,13 +1259,7 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
         return at;
     };
     // A minus at k is an operator when an operand stands before it.
-    const auto binary = [&](int k) {
-        const int b = before(k - 1);
-        if (b < 0)
-            return false;
-        const QChar c = expression.at(b);
-        return c.isLetterOrNumber() || c == QLatin1Char(')') || c == QLatin1Char('%') || c == QLatin1Char('_');
-    };
+    const auto binary = [&expression](int k) { return binaryMinus(expression, k); };
     // A negative number the model writes itself ("-1 *", "* -1", "(-1)")
     // can take any sign back.
     for (int k = 0; k < expression.size(); ++k) {
@@ -552,8 +1269,16 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
         while (n < expression.size() && (expression.at(n).isSpace() || expression.at(n) == QLatin1Char('(')))
             ++n;
         if (n < expression.size() && expression.at(n).isDigit())
-            return fail(*negative.cbegin(), "taken back");
+            return fail(negative.isEmpty() ? *discounts.cbegin() : *negative.cbegin(), "taken back");
     }
+    it = placeholderPattern().globalMatch(expression);
+    while (it.hasNext()) {
+        const QRegularExpressionMatch m = it.next();
+        if (discounts.contains(m.captured(1)) && !takenOff(expression, int(m.capturedStart()), int(m.capturedEnd()), negative))
+            return fail(m.captured(1), "lost");
+    }
+    if (rootOfEvenPower(expression, negative))
+        return fail(*negative.cbegin(), "taken back");
     // Where abs() stands: from its "(" to the matching ")".
     QList<QPair<int, int>> absolute;
     static const QRegularExpression absCall(QStringLiteral("\\babs\\s*\\("), QRegularExpression::CaseInsensitiveOption);
