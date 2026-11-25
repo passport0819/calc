@@ -51,8 +51,11 @@ tests/test_ui.cpp        Drives the real QML offscreen (UI agent).
 tools/probe/             calc-probe: the engines on the command line, for checks.
 bin/package              Builds the Arch package (pkgbuild/) from a `git archive`
                          of the committed state (since 0.8.0); bin/install runs
-                         it with `-si`. Uncommitted changes are not in the
-                         package; it warns when there are any.
+                         it with `-si`. The version comes from the committed
+                         pkgbuild/PKGBUILD, and an uncommitted change to that
+                         file stops it. Other uncommitted changes and new
+                         files are not in the package; it warns about them.
+                         makepkg runs with `--cleanbuild`.
 ```
 
 C++ owns all logic and all text that depends on state (error messages, the
@@ -140,9 +143,14 @@ as main-row keys. Both Return and Enter mean `=`.
 - One calc only (0.4.0): a second start finds `session.json.lock` held, writes
   `raise-request` into the state folder and exits with code 0. The first calc
   watches the folder, removes the file and comes to the front: `show()`,
-  `raise()`, `requestActivate()`, and under Hyprland
-  `hyprctl dispatch focuswindow pid:<own pid>` (Hyprland ignores activation
-  requests by default). Since 0.7.0 a lock left by a calc that no longer runs
+  `raise()`, `requestActivate()`, and under Hyprland a focus request for
+  its own window (Hyprland ignores activation requests by default). Since
+  0.8.0 that is one `hyprctl --batch` call with the focus in both of
+  Hyprland's languages, `dispatch hl.dsp.focus({ window = "pid:<own pid>"
+  })` for a hyprland.lua and `dispatch focuswindow pid:<own pid>` for a
+  hyprland.conf (Hyprland answers the one it does not take with an error);
+  0.7.0 sent only the second. Hyprland counts as running only when
+  `HYPRLAND_INSTANCE_SIGNATURE` is set and not empty. Since 0.7.0 a lock left by a calc that no longer runs
   never blocks the start, even when it was written under another hostname; a
   lock held by a running calc is never taken (also one on another machine
   sharing the home folder, as long as the share supports file locking; on
@@ -315,12 +323,25 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   line is shown as in 0.6.4, lines with names, products or conversions
   included: with Innen = 21 °C, Innen + 2 K = "296.15 K"; 20 °C + 2 × 5 K =
   "303.15 K"; 30 °C − 20 °C + 5 K = "15 K"; (20 °C + 5 K) × 2 = "596.3 K".
-  Since 0.8.0 a difference of temperatures in kelvins is never converted
-  onto a scale, typed or through a name: 30 °C − 20 °C + 5 K in °C is "A
-  temperature difference cannot be converted to °C", and so are 300 K −
-  20 °C in °F (to °F) and, with D = 30 °C − 20 °C + 5 K, "D in °C" (0.6.4
-  and 0.7.0 showed −258.15 °C there). A sum of two scales is refused
-  ("Cannot add °F and °C").
+  Since 0.8.0 a difference of temperatures is never converted into another
+  scale or into kelvins: "A temperature difference cannot be converted to
+  …". Without kelvins it stays in the scale it was typed in: 30 °C − 20 °C
+  = "10 °C" and 30 °C − 20 °C in °C = "10 °C", but 30 °C − 20 °C in °F and
+  30 °C - 20 °C in K are refused (not 50 °F, not 283.15 K). With kelvins
+  it is refused onto every scale: 30 °C − 20 °C + 5 K in °C, 300 K − 20 °C
+  in °F, and with D = 30 °C − 20 °C + 5 K (shown "15 K") "D in °C" (0.6.4
+  and 0.7.0 showed −258.15 °C there). A negative temperature added after
+  another one counts as subtracted: 30 °C + (−20 °C) = "10 °C", and in °F
+  it is refused like the difference; one that stands first is a
+  temperature (−20 °C + 5 K = "−15 °C"). More than one temperature added
+  together with kelvins is refused onto a scale with "A sum of
+  temperatures cannot be converted to …" (20 °C + 20 °C + 5 K in °C, 2 ×
+  20 °C + 5 K in °C); without kelvins such a sum converts (20 °C + 20 °C
+  = "40 °C", in °F "104 °F"). A name holds the single temperature its line
+  shows and converts like one: with Innen = 21 °C, "Innen in °F" =
+  "69.8 °F" and "Innen in K" = "294.15 K"; with D = 30 °C − 20 °C (shown
+  "10 °C"), "D in °F" = "50 °F"; with Ts = 20 °C + 5 K, "Ts in °F" =
+  "77 °F". A sum of two scales is refused ("Cannot add °F and °C").
 - A conversion is ok only when the result is an amount of exactly the
   target with its powers, or of a whole power of it ((5 kg)² in lb =
   "121.5090226191843 lb²"). "1 m in ft²" and "1 L in m²" are "Cannot
@@ -368,8 +389,9 @@ Errors (exact texts):
   Where none is found (a sum of more than 12 terms) only the kinds are
   named ("Cannot add an amount in € and a plain number").
 - "Cannot add °F and °C": a sum of two temperature scales.
-- "A temperature difference cannot be converted to °C" (since 0.8.0; see
-  "Temperatures" above).
+- "A temperature difference cannot be converted to °C" and "A sum of
+  temperatures cannot be converted to °C" (since 0.8.0, with the target's
+  name; see "Temperatures" above).
 - Since 0.8.0: "Cents next to dollars: calc does not know which cents.
   Write them as dollars or euros (0.50 $, 0.50 €)" (see "Currencies");
   "“45 € Bar”: write × or / between money and unit, or leave the unit out"
@@ -548,8 +570,12 @@ fit.
   nobody means that product. The line shows "“45 € Bar”: write × or /
   between money and unit, or leave the unit out" instead: "45 € Bar",
   "5 € cup", "20 € h", "Monat 50 €", and a name holding money (with Miete =
-  850 €, "Miete h"). A price per unit times an amount is calculated as
-  always: "12 €/h 3 h" = "36 €", "(2 h) 20 €/h" = "40 €".
+  850 €, "Miete h"). Also when the money is divided by a plain number
+  ("Monat 50 € / 2"), when a plain number stands between them ("20 €
+  (1/2) h", "20 € √4 h") and when the money stands below a fraction line
+  ("(10 / 2 €) h"). A price per unit times an amount is calculated as
+  always: "12 €/h 3 h" = "36 €", "(2 h) 20 €/h" = "40 €", and so is money
+  divided by money: "(10 € / 5 €) h" = "2 h".
 - Currencies (since 0.5.0, the converter's rate table, see "Exchange rates"):
   € $ £ ¥, ISO codes in upper case for every currency the table has ("AFN";
   an upper-case code calc has a rate for always means the currency: "SEK" is
@@ -559,13 +585,17 @@ fit.
   German/English names ("Euro", "Dollar", "US-Dollar", "Franken",
   "Schweizer Franken", "Pfund Sterling", "Yen", "Bitcoin", "Cent"/"ct" =
   euro cent …, list in `freetext.cpp`). "cent", "cents", "Cent" and "ct"
-  are euro cents in every line, as in 0.6.4, also beside or converted to
-  another currency ("50 ct in GBP" = "0.43 £" with the rates that ship
-  with libqalculate). Since 0.8.0 cents next to dollars are refused,
-  because which cents are meant calc cannot know: "50 $ + 50 cents", "50 ct
-  in $", and dollars behind a name (with Preis = 5 $, "Preis + 50 ct";
-  with Lohn = 20 $/h, "3 h × Lohn + 50 ct") show "Cents next to dollars:
-  calc does not know which cents. Write them as dollars or euros (0.50 $,
+  are euro cents, as in 0.6.4, also beside or converted to a currency
+  that is no dollar ("50 ct in GBP" = "0.43 £" with the rates that ship
+  with libqalculate). Since 0.8.0 cents next to any dollar are refused,
+  because which cents are meant calc cannot know: every currency
+  libqalculate names a dollar counts (USD, CAD, AUD, NZD, HKD, SGD, TWD
+  …), typed or behind a name. "50 $ + 50 cents", "50 ct in $", "50 ct in
+  USD", "50 CAD + 50 ct", "50 ct in CAD", "50 ct in AUD", "5 NZD + 20
+  cents", "50 ct in HKD", "50 ct in SGD", "50 ct in TWD", and dollars
+  behind a name (with Preis = 5 $ or Preis = 5 CAD, "Preis + 50 ct"; with
+  Lohn = 20 $/h, "3 h × Lohn + 50 ct") show "Cents next to dollars: calc
+  does not know which cents. Write them as dollars or euros (0.50 $,
   0.50 €)". "Pfund" asks between
   pound, German Pfund and pound sterling. A currency without a rate is an
   error ("No exchange rate for “Franken”"). Money is shown like the
@@ -864,13 +894,19 @@ calculates; calc calculates its line like a typed one.
   German or English, are numbers too and become placeholders the same way:
   "zwei mal dreißig" goes out as "N1 mal N2", "zweihundertdreiundzwanzig
   Euro plus 5" as "N1 Euro plus N2", "twenty-three percent of 80" as "N1
-  percent of N2" (compounds, "zweieinhalb", "dreimal" and "two hundred and
-  five" included); the placeholder stands for the numeral (30, 223, 23) and
-  is checked like a typed one. A word that may mean something else stays
-  wording: the article ("ein Eis für 3 Euro"), a noun or verb of the same
-  spelling ("die Elf zahlt 30 Euro", "200 g Mehl sieben", "gib acht"), part
-  of a longer word ("zweite Rate", "Achtung", "tausende"), a word beside
-  another number ("5 hundert", "zwei Komma fünf", "halb drei"), and the
+  percent of N2" (compounds and "zweieinhalb" included); the placeholder
+  stands for the numeral (30, 223, 23) and is checked like a typed one. A
+  count ends its number: "dreimal fünf Euro" goes as "N1mal N2 Euro" (3
+  and 5); "zweieinhalb tausend" is one number, N1 = 2500; a minus glued to
+  a number word at the start of the line goes with it ("-eins kg" as "-N1
+  kg"; after a list's dash and a space, "- eins von 5 Geräten", "eins"
+  stays wording). Number words that calc cannot read as one number, or as
+  two clear ones, keep the line home (see "Not sent at all" below). A
+  word that is no amount there stays wording: the article ("ein Eis für 3
+  Euro"), a noun or verb of the same spelling ("die Elf zahlt 30 Euro",
+  "200 g Mehl sieben", "gib acht auf 5 Euro"), part of a longer word
+  ("zweite Rate", "drei-Zimmer-Wohnung"), a clock time ("halb drei",
+  "fünf vor zwölf"), a vague amount ("ein paar hundert Euro"), and the
   names of the notepad. (0.6.0 to 0.7.0 sent number words as typed.)
   Other words go as typed, and so do the unit spellings with a digit
   m2, m3, km2, cm2, cm3, mm2, mm3, dm2, dm3 and CO2, in any case and
@@ -881,8 +917,12 @@ calculates; calc calculates its line like a typed one.
   a typed "N7"), with a number sign that is not a digit (vulgar fractions
   such as ½ ¾ ⅓, circled or parenthesised numbers, Roman numerals, digits
   outside the Basic Multilingual Plane such as 𝟏, superscript and subscript
-  digits), or with ² or ³ after a number, a placeholder or a space ("10³",
-  "²²³³"). Names: only the names calc itself reads in the line are sent,
+  digits), with ² or ³ after a number, a placeholder or a space ("10³",
+  "²²³³"), or (since 0.8.0) with number words calc cannot read as one
+  number or as two clear ones ("zehn zwanzig", "zwei fünf mal 3", "5
+  hundert Euro durch 4", "zwei Komma fünf mal 3", "zwei,fünf mal 3",
+  "zwei-drei Leute zu 5 Euro", "fünf und zwanzig Euro plus 3", "one point
+  five times 3"). Names: only the names calc itself reads in the line are sent,
   the longest first; a name inside a longer one ("Miete" in "Miete Juni") is
   not a use of it, and a spelling that is one of calc's words ("m" with the
   name M) is not the name. Only to
@@ -920,14 +960,23 @@ calculates; calc calculates its line like a typed one.
   power of it, which is abs() again, in any spelling calc reads
   ("sqrt((-N1)^2)", "√((-N1)²)", "Wurzel aus ((-N1)^2)", "((-N1)^2)^0.5",
   "sqrt(-N1 * -N1)"); the root of a sum of squares, a distance, stays
-  allowed ("sqrt((-N1)^2 + N2^2)").
+  allowed ("sqrt((-N1)^2 + N2^2)"). A power of an even power counts as a
+  root whenever calc calculates its exponent to no whole number
+  ("((-N1)^2)^(2/4)", "((-N1)^2)^(0.5 * 1)", "((-N1)^2)^(1/3)" are refused;
+  "((-N1)^2)^(4/2)" is a plain even power and allowed).
   Discounts (since 0.8.0): a minus right before a percentage that ends the
   line or stands before a separator (",", "?", "."), after money or a
   number ("Jacke 80 € −20%", "Jacke N1 € −N2%" as sent), subtracts. The
   answer must then take the percentage off ("N1 EUR * (1 - N2%)", "N1 EUR
   - N2%", "N1 EUR - N1 EUR * N2%", "N1 * (100 - N2) / 100"); adding it,
   multiplying by it alone or dividing by it ("N1 EUR * N2%", "N1 EUR / (1 -
-  N2%)") is refused. With more after it ("Jacke N1 € −N2% Rabatt", "Kurs
+  N2%)") is refused. calc also calculates the answer with trial numbers:
+  the percentage must come off exactly the amount before it, so an answer
+  that adds the factor instead of multiplying by it or counts the amount
+  twice ("N1 + (1 - N2%)", "N1 EUR + N1 EUR * (1 - N2%)") is refused, as
+  is one that takes it off more than that amount ("(N1 EUR + N3 EUR) *
+  (1 - N2%)" for "Jacke N1 € −N2%, Versand N3 €", where "N1 EUR * (1 -
+  N2%) + N3 EUR" is right). With more after it ("Jacke N1 € −N2% Rabatt", "Kurs
   N1 € -N2% +N3%"), in parentheses ("Jacke N1 € (-N2%)") or after a unit
   that is no money ("Wert N1 kg -N2%") the minus is a sign as before.
   Percent twice: a percent together with a
@@ -950,7 +999,12 @@ calculates; calc calculates its line like a typed one.
   names count as money. Since 0.8.0 a unit that cancels out ("* s / s",
   "* km / km", "* kWh / J") neither takes the year back nor makes the
   amount no money: "N2 EUR * N1% / 1 year * s / s" and "N2 * N1% / year *
-  km / km" are refused. The bench (`--ai-bench`, `--ai-rejudge`) judges
+  km / km" are refused. Since 0.8.0 a number or placeholder before the year
+  in the divisor divides like "/ (N3 year)" ("N1 EUR * N2% / N3 year",
+  "/ 2 year" are refused), and a time takes the year back only when the
+  term's times cancel exactly ("N1 EUR * N2% / year * N3 year" is
+  accepted; "/ year * N3 month * N3 month" and "/ 1 year * 1 s / 1 s / 1 s"
+  are refused). The bench (`--ai-bench`, `--ai-rejudge`) judges
   with these same checks. Money per month or week is not refused. The line
   with the numbers put back must be read by FreeText and libqalculate like
   a typed one (unknown words are refused as always), and only a complete
@@ -992,7 +1046,9 @@ calculates; calc calculates its line like a typed one.
   switching the AI off before the request goes out takes the click back,
   and the earlier outcome stays remembered until a new answer is there; a
   new answer replaces it. A line that may not go out ("not sent to the AI")
-  has no button.
+  has no button, and neither has any line while there is no OpenRouter key
+  (a click then sends nothing; the remembered outcome stays on screen, and
+  the button comes back with a key).
 - **Cache:** readings by masked wording (and names) in
   `$XDG_STATE_HOME/calc/ai-cache.json` (owner only, dropped when the model
   changes); "19 % MwSt auf 240" and "7 % MwSt auf 300" share one answer. The
@@ -1156,7 +1212,8 @@ field's own menu, which has both.
 Keep on top (since 0.8.0, `KeepOnTop`): an entry under Settings in the
 navigation pane keeps calc's window above the others. It is off at every
 start (the session keeps what is calculated, not the state of the
-window). On Hyprland (when `hyprctl` is there) one `hyprctl --batch` call
+window). On Hyprland (`HYPRLAND_INSTANCE_SIGNATURE` set and not empty,
+and `hyprctl` there) one `hyprctl --batch` call
 makes the window floating and pins it (above the tiled windows, on every
 workspace); each step is sent in both the Lua and the classic dispatch
 syntax, since Hyprland takes only one of them. Switching it off unpins the

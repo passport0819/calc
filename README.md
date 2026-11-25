@@ -81,12 +81,14 @@ of the sentence.
 - Every number is replaced by N1, N2 … before sending and stays on your
   computer: numbers in digits, and since 0.8.0 numbers written as clear
   words too („zwei mal dreißig“ goes out as „N1 mal N2“, „twenty-three“
-  as „N1“). Other words go as typed, and so do unit spellings with a digit
-  such as m2, m3 or CO2. Names of earlier lines go along, their values do
-  not. A line with
-  other digits Calc cannot replace (inside a word such as „A4711“ or „Q3“, in
-  a name such as „Konto2“, in another script) or with number signs such as
-  ½, ① or Ⅻ is not sent at all.
+  as „N1“, „dreimal fünf“ as „N1mal N2“). Other words go as typed (the
+  article „ein“, a clock time such as „halb drei“), and so do unit
+  spellings with a digit such as m2, m3 or CO2. Names of earlier lines go
+  along, their values do not. A line with other digits Calc cannot replace
+  (inside a word such as „A4711“ or „Q3“, in a name such as „Konto2“, in
+  another script), with number signs such as ½, ① or Ⅻ, or with number
+  words Calc cannot read as numbers („zehn zwanzig“, „5 hundert“, „zwei
+  Komma fünf“) is not sent at all.
 - Requests go only to providers with no seat, parent company or servers in
   China and with known server locations (`tools/ai-bench/providers.json`),
   without cookies.
@@ -100,7 +102,7 @@ of the sentence.
   rather than a wrong number.
 - When an answer was rejected, the AI found no calculation or the request
   failed, „ask again“ in the info bar sends the line once more: one request
-  per click, never without one.
+  per click, never without one (and no button without a key).
 - You need your own OpenRouter key: navigation pane → Settings → AI for
   sentences. It is stored in the desktop keyring, never in a file. The same
   dialog switches the feature off.
@@ -159,8 +161,10 @@ bin/package   # builds the Arch package from the committed state (git archive)
 bin/install   # bin/package, then installs it (asks for sudo)
 ```
 
-The package holds only what is committed; `bin/package` warns when there
-are uncommitted changes.
+The package holds only what is committed and is always built from scratch
+(`makepkg --cleanbuild`); its version comes from the committed
+`pkgbuild/PKGBUILD`. `bin/package` stops when that file has uncommitted
+changes and warns about other uncommitted changes and new files.
 
 `CALC_RENDER_DIR=/some/dir bin/test` also writes PNG renders of every mode.
 
