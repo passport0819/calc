@@ -126,6 +126,8 @@ public:
     Q_INVOKABLE bool handleKey(int key, const QString &text, int modifiers);
     // The active field's value without grouping, for the clipboard.
     Q_INVOKABLE QString copyText() const;
+    // The converted value (the other field) as displayed, for the clipboard.
+    Q_INVOKABLE QString copyConverted() const;
     // Puts a pasted plain number into the active field; false if it is none.
     Q_INVOKABLE bool paste(const QString &text);
 
@@ -193,6 +195,8 @@ private:
     void refresh();
     QVariantList computeSuggestions() const;
     QStringList computeDisabledCommands() const;
+    // After a switch the next key starts a new number from 0.
+    void startNumber();
     void appendDigit(QChar digit);
     void rememberUnits();
     void restoreUnits(int category);
@@ -222,6 +226,7 @@ private:
     QString m_input = QStringLiteral("0");  // what the user typed in the active field
     QString m_output = QStringLiteral("0"); // the inactive field, unformatted
     bool m_switched = false;                // next key (except negate) starts a new number
+    bool m_pendingMinus = false;            // ± pressed before the first digit, in a category without it
     QVector<QPair<int, int>> m_unitChoice;  // remembered (from, to) per category
     QString m_currencyFrom = QStringLiteral("EUR");
     QString m_currencyTo = QStringLiteral("USD");

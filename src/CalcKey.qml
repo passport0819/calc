@@ -4,7 +4,9 @@ import QtQuick.Controls.Material
 
 // One calculator key, styled like an Omarchy shell control. It never takes
 // keyboard focus, so typing keeps going to the window's key handler after a
-// click (the old app lost the keyboard exactly here).
+// click (the old app lost the keyboard exactly here). Tab reaches the few
+// that are tab stops (date fields, choices, the menu button); what they do
+// not use themselves still goes to the window's key handler.
 AbstractButton {
     id: key
 
@@ -20,6 +22,10 @@ AbstractButton {
     property real textScale: kind === "digit" || kind === "accent" ? 1.5 : 1.3
     property color textColor: kind === "accent" || active ? theme.accentForeground : theme.foreground
     property int textAlignment: Text.AlignHCenter
+    // Reached with Tab; Space and Enter press it.
+    property bool tabStop: false
+    // The frame that shows where the keyboard is.
+    property bool ring: activeFocus
     // Small elements cap the corner radius, as Omarchy's controls do.
     readonly property bool small: kind === "flat" || height < theme.fontSize * 2.4
 
@@ -28,7 +34,20 @@ AbstractButton {
     // key's size must not follow the label.
     implicitWidth: Math.round(theme.fontSize * 3.5)
     implicitHeight: Math.round(theme.fontSize * 2.6)
-    focusPolicy: Qt.NoFocus
+    focusPolicy: tabStop ? Qt.TabFocus : Qt.NoFocus
+    Keys.enabled: tabStop
+    Keys.forwardTo: tabStop && ApplicationWindow.window?.typingTarget ? [ApplicationWindow.window.typingTarget] : []
+    Keys.onPressed: (event) => {
+        if (key.handleKey(event)) {
+            event.accepted = true
+        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+            event.accepted = true
+            if (!event.isAutoRepeat)
+                key.click()
+        }
+    }
+    // For keys with more to do (DateField); true when it took the key.
+    function handleKey(event) { return false }
     hoverEnabled: true
     padding: 0
     leftPadding: 4
@@ -57,8 +76,9 @@ AbstractButton {
                 return "transparent"
             return key.fill(theme.normalFillAlpha * (key.kind === "digit" ? 2 : 1))
         }
-        border.width: key.kind === "flat" && !key.hovered ? 0 : theme.borderWidth
-        border.color: key.kind === "accent" || key.active
+        border.width: key.ring ? Math.max(2, theme.borderWidth)
+                    : key.kind === "flat" && !key.hovered ? 0 : theme.borderWidth
+        border.color: key.ring || key.kind === "accent" || key.active
                       ? theme.accent
                       : Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b,
                                 key.hovered ? theme.hoverBorderAlpha : theme.normalBorderAlpha)

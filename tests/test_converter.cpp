@@ -354,6 +354,83 @@ private slots:
         QCOMPARE(c->fromValue(), QString("4"));
     }
 
+    // ± pressed before the first digit is the sign of the number about to be
+    // typed; changing the category does not lose it.
+    void minusBeforeTheFirstDigitStays() {
+        QTemporaryDir dir;
+        QScopedPointer<Converter> c(freshConverter(dir));
+        select(*c, Converter::Temperature, "°C", "°F");
+
+        // To other categories and back.
+        keys(*c, "CE negate");
+        QCOMPARE(c->fromValue(), QString("-0"));
+        c->setCategory(Converter::Length);
+        QCOMPARE(c->fromValue(), QString("0")); // no minus sign for a length
+        c->setCategory(Converter::Volume);
+        c->setCategory(Converter::Temperature);
+        QCOMPARE(c->fromValue(), QString("-0"));
+        keys(*c, "5");
+        QCOMPARE(c->fromValue(), QString("-5"));
+        QCOMPARE(c->toValue(), QString("23"));
+
+        // Pressed right after the category changed, when the next digit
+        // starts a new number; a decimal point is a first key too.
+        for (const char *first : {"4", ". 4"}) {
+            c->setCategory(Converter::Length);
+            keys(*c, "CE");
+            c->setCategory(Converter::Temperature);
+            keys(*c, "negate");
+            keys(*c, first);
+            QCOMPARE(c->fromValue(), QString(first) == "4" ? QString("-4") : QString("-0.4"));
+        }
+
+        // A second ± takes it back.
+        c->setCategory(Converter::Length);
+        keys(*c, "CE");
+        c->setCategory(Converter::Temperature);
+        keys(*c, "negate negate 4");
+        QCOMPARE(c->fromValue(), QString("4"));
+
+        // What is typed, cleared or pasted in between replaces it.
+        for (const char *between : {"7", "CE", "back", "paste"}) {
+            keys(*c, "CE negate");
+            c->setCategory(Converter::Length);
+            if (QString(between) == "paste")
+                QVERIFY(c->paste("0"));
+            else
+                keys(*c, between);
+            c->setCategory(Converter::Temperature);
+            QVERIFY2(!c->fromValue().startsWith('-'), between);
+        }
+
+        // A typed number is as before: its minus is dropped for good, and
+        // the next digit starts a new number without it.
+        keys(*c, "CE 5 negate");
+        c->setCategory(Converter::Length);
+        c->setCategory(Converter::Temperature);
+        QCOMPARE(c->fromValue(), QString("5"));
+        keys(*c, "negate");
+        QCOMPARE(c->fromValue(), QString("-5"));
+        keys(*c, "2");
+        QCOMPARE(c->fromValue(), QString("2"));
+    }
+
+    // The converted value for the clipboard: the other field, as displayed.
+    void copyConvertedIsTheOtherField() {
+        QTemporaryDir dir;
+        QScopedPointer<Converter> c(freshConverter(dir));
+        select(*c, Converter::Length, "in", "cm");
+        keys(*c, "CE 1 2");
+        QCOMPARE(c->copyText(), QString("12"));
+        QCOMPARE(c->copyConverted(), QString("30.48"));
+        c->setActiveField(1);
+        QCOMPARE(c->copyConverted(), QString("12"));
+        c->setActiveField(0);
+        keys(*c, "1 2 3 4");
+        QCOMPARE(c->copyConverted(), c->toValue());
+        QCOMPARE(c->copyConverted(), QString("3,134.36"));
+    }
+
     void activeFieldSwitching() {
         QTemporaryDir dir;
         QScopedPointer<Converter> c(freshConverter(dir));

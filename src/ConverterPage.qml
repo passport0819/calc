@@ -9,6 +9,8 @@ import QtQuick.Layouts
 Item {
     id: page
 
+    signal displayMenuRequested(int field, Item item, point position)
+
     function closePopups() {
         const wasOpen = fromPicker.popup.visible || toPicker.popup.visible
         fromPicker.popup.close()
@@ -27,6 +29,11 @@ Item {
         textScale: activeField ? 3.0 : 2.4
         Accessible.name: (index === 0 ? qsTr("Input value %1") : qsTr("Output value %1")).arg(text)
         onClicked: converter.activeField = index
+        signal menuRequested(point position)
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: (eventPoint) => field.menuRequested(eventPoint.position)
+        }
         contentItem: Label {
             objectName: "fieldValue"
             leftPadding: 8
@@ -63,7 +70,9 @@ Item {
         spacing: 2
 
         ValueField {
+            id: fromField
             index: 0
+            onMenuRequested: (position) => page.displayMenuRequested(0, fromField, position)
             Layout.fillWidth: true
             Layout.preferredHeight: page.fieldHeight
         }
@@ -83,7 +92,9 @@ Item {
             Accessible.name: qsTr("Input unit")
         }
         ValueField {
+            id: toField
             index: 1
+            onMenuRequested: (position) => page.displayMenuRequested(1, toField, position)
             Layout.fillWidth: true
             Layout.preferredHeight: page.fieldHeight
         }

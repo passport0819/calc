@@ -91,10 +91,16 @@ Popup {
             ["Delete, Esc", qsTr("Clear entry")],
             ["F9", qsTr("Change sign (Temperature only)")],
             [qsTr("Click a value"), qsTr("Type into that field")],
-            ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")]
+            ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")],
+            ["Ctrl+Shift+C", qsTr("Copy the converted value")],
+            ["Tab / Shift+Tab", qsTr("To the menu button and the unit lists: arrows choose, Space or Enter opens")]
         ]},
         {title: qsTr("Date calculation"), rows: [
-            [qsTr("Mouse"), qsTr("Dates, years, months and days are picked with the mouse; typing does nothing here")],
+            ["Tab / Shift+Tab", qsTr("To the dates, lists and choices; the mouse picks them too")],
+            ["↑ ↓", qsTr("A day later or earlier; in a list, the next choice")],
+            ["Space, Enter", qsTr("Open the calendar or a list, choose")],
+            ["← → ↑ ↓", qsTr("In the calendar: another day")],
+            ["PgUp / PgDn", qsTr("In the calendar: another month, with Shift another year (Home/End: its first or last day)")],
             ["Ctrl+C", qsTr("Copy the result")]
         ]}
     ]

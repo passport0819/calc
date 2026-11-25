@@ -102,10 +102,14 @@ Popup {
                 // take Alt+1 as "1", unseen in the masked field, and save it
                 // with the key. AltGr ("@", "€" on a German keyboard) is not
                 // Alt: it arrives without the Alt modifier, or with the
-                // group switch one, and still types.
+                // group switch one, and still types. So does a character
+                // typed with Ctrl and Alt together, which is how some
+                // layouts deliver AltGr.
                 Keys.onPressed: (event) => {
-                    if ((event.modifiers & Qt.AltModifier) && !(event.modifiers & Qt.GroupSwitchModifier)
-                            && event.key !== Qt.Key_AltGr)
+                    const altGr = event.key === Qt.Key_AltGr || (event.modifiers & Qt.GroupSwitchModifier)
+                                || ((event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.MetaModifier)
+                                    && /^[^\u0000-\u001f\u007f-\u009f]+$/.test(event.text))
+                    if ((event.modifiers & Qt.AltModifier) && !altGr)
                         event.accepted = true
                 }
             }

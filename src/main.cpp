@@ -24,6 +24,7 @@
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
+#include "keepontop.h"
 #include "notepad.h"
 #include "programmer.h"
 #include "ratetable.h"
@@ -157,6 +158,7 @@ int main(int argc, char *argv[]) {
     notepad.setKeyStore(&AiKey::load, &AiKey::store);
     notepad.setAi(&ai);
     rates.start();
+    KeepOnTop keepOnTop;
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
@@ -169,11 +171,13 @@ int main(int argc, char *argv[]) {
     context->setContextProperty("datecalc", &datecalc);
     context->setContextProperty("session", &session);
     context->setContextProperty("notepad", &notepad);
+    context->setContextProperty("keepOnTop", &keepOnTop);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
 
     if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+        keepOnTop.setWindow(window);
         QObject::connect(&session, &Session::raiseRequested, window, [window] {
             qInfo("calc: started again, coming to the front");
             raise(window);
