@@ -14,6 +14,7 @@
 
 #include <clocale>
 #include <csignal>
+#include <sys/resource.h>
 #include <sys/stat.h>
 
 #include "calcengine.h"
@@ -49,6 +50,31 @@ void writeFile(const QString &path, const QByteArray &data) {
     QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
     file.write(data);
 }
+
+// While it lives no file of this process can grow, as on a full disk: every
+// write to a file fails (EFBIG), while names can still be made and removed.
+class NoFileGrows {
+public:
+    NoFileGrows() {
+        m_handler = std::signal(SIGXFSZ, SIG_IGN);
+        m_active = getrlimit(RLIMIT_FSIZE, &m_before) == 0;
+        rlimit none = m_before;
+        none.rlim_cur = 0;
+        m_active = m_active && setrlimit(RLIMIT_FSIZE, &none) == 0;
+    }
+    ~NoFileGrows() {
+        if (m_active)
+            setrlimit(RLIMIT_FSIZE, &m_before);
+        std::signal(SIGXFSZ, m_handler);
+    }
+    Q_DISABLE_COPY(NoFileGrows)
+    bool active() const { return m_active; }
+
+private:
+    rlimit m_before {};
+    bool m_active = false;
+    void (*m_handler)(int) = SIG_DFL;
+};
 
 QStringList historyLines(const CalcEngine &calc) {
     QStringList lines;
@@ -597,6 +623,62 @@ private slots:
             QVERIFY(!linked.aiEnabled());
         }
         QVERIFY(QFileInfo(link).isSymLink());
+    }
+
+    // Saving the settings fails while a name in the folder can still be made
+    // (a full disk): an unreadable file that said "off" must still be there
+    // at the next start and keep the AI off. Moved away before the write, it
+    // would be missing, and a missing file means on.
+    void failedSaveKeepsTheAiOff() {
+        const QString settings = m_dir.filePath(QStringLiteral("settings%1/full.json").arg(m_run));
+        const QByteArray broken = R"({"ai":{"enabled":false},})";
+        writeFile(settings, broken);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*full.json, the AI fallback is off"));
+        {
+            Notepad notepad(settings);
+            notepad.setText("1,234 + 1");
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("full.json was unreadable, kept as .*full.json.broken"));
+            QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot save .*full.json"));
+            {
+                const NoFileGrows full;
+                QVERIFY(full.active());
+                notepad.answer(0, "comma3", "thousands", true);
+            }
+            QVERIFY(!notepad.settingsSaved());
+        }
+        QCOMPARE(readFile(settings), broken);
+        QCOMPARE(readFile(settings + ".broken"), broken);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*full.json, the AI fallback is off"));
+        QVERIFY(!Notepad(settings).aiEnabled());
+    }
+
+    // The switch itself cannot be saved: it holds for this run, the file
+    // stays whole, calc says that it was not saved, and the next save that
+    // works writes it.
+    void unsavedSwitchIsSaid() {
+        const QString settings = m_dir.filePath(QStringLiteral("settings%1/unsaved.json").arg(m_run));
+        const QByteArray before = R"({"ai":{"enabled":true},"mine":1})";
+        writeFile(settings, before);
+        Notepad notepad(settings);
+        QVERIFY(notepad.aiEnabled());
+        QVERIFY(notepad.settingsSaved());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot save .*unsaved.json"));
+        {
+            const NoFileGrows full;
+            QVERIFY(full.active());
+            notepad.setAiEnabled(false);
+        }
+        QVERIFY(!notepad.aiEnabled());
+        QVERIFY(!notepad.settingsSaved());
+        QCOMPARE(readFile(settings), before);
+
+        notepad.setText("1,234 + 1");
+        notepad.answer(0, "comma3", "thousands", true);
+        QVERIFY(notepad.settingsSaved());
+        const QJsonObject root = readJson(settings);
+        QCOMPARE(root.value("ai").toObject().value("enabled"), QJsonValue(false));
+        QCOMPARE(root.value("mine").toInt(), 1);
+        QVERIFY(!Notepad(settings).aiEnabled());
     }
 
     // Controls: a readable file keeps its switch, its model and keys calc

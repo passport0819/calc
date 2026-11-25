@@ -57,6 +57,15 @@ Popup {
         }
 
         Label {
+            objectName: "aiNotSaved"
+            Layout.fillWidth: true
+            visible: !notepad.settingsSaved
+            wrapMode: Text.WordWrap
+            color: theme.error
+            text: qsTr("The settings could not be saved: after a restart this switch may be as it was before.")
+        }
+
+        Label {
             objectName: "aiPrivacy"
             Layout.fillWidth: true
             wrapMode: Text.WordWrap

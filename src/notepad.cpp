@@ -1000,7 +1000,19 @@ bool Notepad::moveSettingsAside() {
     return true;
 }
 
+// Saves the settings and keeps whether that worked: a switch that could
+// not be saved is as it was after the next start, and the settings dialog
+// says so.
 bool Notepad::saveSettings() {
+    const bool saved = writeSettings();
+    if (saved != m_settingsSaved) {
+        m_settingsSaved = saved;
+        emit aiChanged();
+    }
+    return saved;
+}
+
+bool Notepad::writeSettings() {
     // Read again, so keys this calc does not know (written by hand or by a
     // newer calc) are kept; a file that cannot be read is never written
     // over, only moved aside first.

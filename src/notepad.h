@@ -60,6 +60,8 @@ class Notepad : public QObject {
     // The map of the line with the cursor.
     Q_PROPERTY(QVariantMap current READ current NOTIFY currentChanged)
     Q_PROPERTY(bool aiEnabled READ aiEnabled WRITE setAiEnabled NOTIFY aiChanged)
+    // False while what was set last could not be written to settings.json.
+    Q_PROPERTY(bool settingsSaved READ settingsSaved NOTIFY aiChanged)
     Q_PROPERTY(bool aiHasKey READ aiHasKey NOTIFY aiChanged)
     Q_PROPERTY(QString aiModel READ aiModel NOTIFY aiChanged)
 
@@ -117,6 +119,7 @@ public:
     QJsonObject saveState() const;
     void restoreState(const QJsonObject &state);
     QString settingsPath() const { return m_settingsPath; }
+    bool settingsSaved() const { return m_settingsSaved; }
 
     // The AI fallback; without a client (tests, calc --ai-bench) there is none.
     void setAi(AiClient *client);
@@ -235,6 +238,7 @@ private:
     QJsonObject readSettings(bool *ok) const;
     bool moveSettingsAside();
     bool saveSettings();
+    bool writeSettings();
 
     CalcEngine *m_calc = nullptr;
     QString m_text;
@@ -257,6 +261,7 @@ private:
     int m_cursorLine = 0;
     int m_slotBase = 0;
     QString m_settingsPath;
+    bool m_settingsSaved = true;
     QMap<QString, QString> m_always;
     // "this time" answers, by the text of the line they were given for.
     QHash<QString, QMap<QString, QString>> m_lineChoices;
