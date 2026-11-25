@@ -6,10 +6,17 @@ set -eu
 
 ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$ROOT"
-if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
-  echo "bin/package: there are uncommitted changes; they will not be in the package" >&2
+# The package file itself must be the committed one, or the version and the
+# steps would not match the archive.
+if ! git diff --quiet HEAD -- pkgbuild/PKGBUILD; then
+  echo "bin/package: pkgbuild/PKGBUILD differs from the last commit; commit it first" >&2
+  exit 1
 fi
-version="$(sed -n 's/^pkgver=//p' pkgbuild/PKGBUILD)"
+if [ -n "$(git status --porcelain)" ]; then
+  echo "bin/package: there are uncommitted changes or new files; they will not be in the package" >&2
+fi
+version="$(git show HEAD:pkgbuild/PKGBUILD | sed -n 's/^pkgver=//p')"
 git archive --format=tar.gz --prefix="calc-$version/" -o "pkgbuild/calc-$version.tar.gz" HEAD
 cd "$ROOT/pkgbuild"
-exec makepkg -f "$@"
+# --cleanbuild: a fresh source and build directory every time.
+exec makepkg -f --cleanbuild "$@"

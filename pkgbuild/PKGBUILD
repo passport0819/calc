@@ -21,7 +21,8 @@ source=("calc-$pkgver.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-  # A fresh directory, so every object is compiled with makepkg's flags.
+  # A fresh directory (bin/package passes --cleanbuild), so every object is
+  # compiled with makepkg's flags.
   mkdir -p "$srcdir/build"
   cd "$srcdir/build"
   qmake6 "$srcdir/calc-$pkgver/calc.pro"

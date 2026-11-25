@@ -3562,6 +3562,10 @@ private slots:
         QVERIFY(QFile::setPermissions(dir.filePath("hyprctl"),
                                       QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
         QCOMPARE(KeepOnTop::detect(), KeepOnTop::Hyprland);
+        // A signature that is set but empty is no Hyprland (as for the theme).
+        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "");
+        QVERIFY(KeepOnTop::detect() != KeepOnTop::Hyprland);
+        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "test");
         const auto lines = [&] {
             QFile file(log);
             return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).split('\n', Qt::SkipEmptyParts)

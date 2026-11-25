@@ -13,7 +13,8 @@ KeepOnTop::KeepOnTop(QObject *parent)
       }) {}
 
 KeepOnTop::Backend KeepOnTop::detect() {
-    if (qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE"))
+    // Set but empty is no Hyprland, as for the theme (theme.cpp).
+    if (!qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE"))
         return QStandardPaths::findExecutable(QStringLiteral("hyprctl")).isEmpty() ? None : Hyprland;
     return QGuiApplication::platformName() == QLatin1String("xcb") ? X11 : None;
 }

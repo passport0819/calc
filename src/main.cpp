@@ -85,15 +85,19 @@ void quitOnTerminationSignals(QCoreApplication *app) {
 
 // Brings calc's window to the front. Hyprland does not hand the focus to a
 // window that asks for it itself (misc:focus_on_activate is off by default),
-// so there calc asks Hyprland to focus its own window.
+// so there calc asks Hyprland to focus its own window, in both of its
+// languages (with a hyprland.lua it takes dispatches as Lua only, with a
+// hyprland.conf by name only; the other one is answered with an error).
 void raise(QQuickWindow *window) {
     window->show();
     window->raise();
     window->requestActivate();
-    if (qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE")) {
+    if (!qEnvironmentVariableIsEmpty("HYPRLAND_INSTANCE_SIGNATURE")) {
+        const QString pid = QStringLiteral("pid:%1").arg(QCoreApplication::applicationPid());
         QProcess::startDetached(QStringLiteral("hyprctl"),
-                                {QStringLiteral("dispatch"), QStringLiteral("focuswindow"),
-                                 QStringLiteral("pid:%1").arg(QCoreApplication::applicationPid())});
+                                {QStringLiteral("--batch"),
+                                 QStringLiteral("dispatch hl.dsp.focus({ window = \"%1\" }) ; dispatch focuswindow %1")
+                                     .arg(pid)});
     }
 }
 
