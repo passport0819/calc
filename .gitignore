@@ -2,6 +2,7 @@
 /pkgbuild/pkg/
 /pkgbuild/src/
 *.pkg.tar.*
+/pkgbuild/*.tar.gz
 # Session-local files and the sandbox's masked dotfiles, never part of the app.
 /.claude/
 /.sitzung-aktiv

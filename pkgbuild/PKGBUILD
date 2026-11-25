@@ -15,22 +15,23 @@ makedepends=('gcc' 'make')
 # calc, since both ship /usr/bin/calc.
 conflicts=('kalk' 'calc')
 replaces=('kalk')
-source=()
-sha256sums=()
+# The archive of the committed state, made by bin/package. Nothing else is
+# read: the package builds wherever this file and the archive lie.
+source=("calc-$pkgver.tar.gz")
+sha256sums=('SKIP')
 
 build() {
-  # A fresh directory, so every object is compiled with makepkg's flags rather
-  # than reused from a development build in ../build.
+  # A fresh directory, so every object is compiled with makepkg's flags.
   mkdir -p "$srcdir/build"
   cd "$srcdir/build"
-  qmake6 "$startdir/../calc.pro"
+  qmake6 "$srcdir/calc-$pkgver/calc.pro"
   make -j"$(nproc)"
 }
 
 package() {
-  cd "$startdir/.."
+  cd "$srcdir/calc-$pkgver"
   install -Dm755 "$srcdir/build/calc" "$pkgdir/usr/bin/calc"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$startdir/calc.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/calc.svg"
-  install -Dm644 "$startdir/calc.desktop" "$pkgdir/usr/share/applications/calc.desktop"
+  install -Dm644 pkgbuild/calc.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/calc.svg"
+  install -Dm644 pkgbuild/calc.desktop "$pkgdir/usr/share/applications/calc.desktop"
 }

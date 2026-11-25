@@ -1,0 +1,15 @@
+#!/bin/sh
+# Builds the Arch package from an archive of the committed state: what is not
+# committed is not in it, and nothing beside the build directory is read.
+# Arguments go to makepkg (bin/install passes -si).
+set -eu
+
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$ROOT"
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "bin/package: there are uncommitted changes; they will not be in the package" >&2
+fi
+version="$(sed -n 's/^pkgver=//p' pkgbuild/PKGBUILD)"
+git archive --format=tar.gz --prefix="calc-$version/" -o "pkgbuild/calc-$version.tar.gz" HEAD
+cd "$ROOT/pkgbuild"
+exec makepkg -f "$@"
