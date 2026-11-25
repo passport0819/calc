@@ -3102,7 +3102,7 @@ private slots:
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("3134.36"));
         clickKey("field1");
         press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
-        QCOMPARE(QGuiApplication::clipboard()->text(), QString("1,234"));
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("1234"));
         m_converter->setActiveField(0);
         // Elsewhere it copies nothing.
         QGuiApplication::clipboard()->setText("kept");

@@ -9,15 +9,21 @@ current Omarchy theme and following theme changes live.
 - **Standard**: a notepad of calculations above the keypad. Every line shows
   its result as you type, in German or English: `5 kg in lb`,
   `19 % von 340`, `Wurzel aus 2`, `3 Stunden in Minuten`,
-  `100 Euro in Dollar`, `5 € + 2,50 $`, `2 kg 500 g`, `3 Mio €`. A line
+  `100 Euro in Dollar`, `5 € + 2,50 $`, `2 kg 500 g`, `3 Mio €`,
+  `1:30 h * 3` (4.5 h), `5 € 50`, `100 € + 19 % MwSt`, `10 000 €`. A line
   `Rent = 850` names its result for the lines below (`Rent × 12`). Calc shows
   how it read the line, says "not understood" instead of guessing, says why
-  when a line cannot be calculated ("Cannot add 5 kg and 3 m"), and asks
+  when a line cannot be calculated ("Cannot add 5 kg and 3 m"; cents next
+  to dollars; money right beside a unit, as in `45 € Bar`), and asks
   when something can mean two things (`1,000`, `Pfund`, `kb`), for this line
-  or always. Results keep the units you typed (`6,5 l/100 km` is
-  `0.065 L/km`, `2 kW × 3 h` is `6 kWh`). The keys write into the line with
-  the cursor. Calculation by [libqalculate](https://qalculate.github.io/),
-  linked in, with 40 significant digits; results show 16.
+  or always. Prices and rates keep the units you typed (`6,5 l/100 km` is
+  `0.065 L/km`), watts times hours come out in watt-hours (`2 kW × 3 h` is
+  `6 kWh`), single units get a fitting prefix (`0.5 m` is `500 mm`, while
+  `5000 g` stays grams), cents from a euro on are shown in euros (`5 ct ×
+  30` is `1.50 €`), and `100 km/h in mi` converts only the kilometres
+  (`62.1371192237334 mi/h`). The keys write into the line with the cursor.
+  Calculation by [libqalculate](https://qalculate.github.io/), linked in,
+  with 40 significant digits; results show 16.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
   inverse and hyperbolic functions, powers, roots, logarithms, `n!`, `mod`,
   F-E notation, 32 digits shown.
@@ -25,10 +31,16 @@ current Omarchy theme and following theme changes live.
   QWORD/DWORD/WORD/BYTE, AND OR XOR NOT NAND NOR, shifts and rotations, a
   bit-toggling keypad.
 - **Date calculation**: the difference between two dates, or a date plus or
-  minus years, months and days.
+  minus years, months and days, with the mouse or the keyboard (Tab).
 - **Converter**: currency (about 150 currencies, Bitcoin and precious
   metals), volume, length, weight and mass, temperature, energy, area, speed,
-  time, power, data, pressure and angle.
+  time, power, data, pressure and angle. `Ctrl+Shift+C` copies the
+  converted value; a right-click on a value offers Copy and Paste.
+
+**Keep on top** (navigation pane → Settings) keeps the window above the
+others: on Hyprland through `hyprctl` (the window floats and is pinned), on
+X11 through the window hint; other Wayland desktops do not allow it. It is
+off at every start.
 
 Scientific calculates with binary numbers of 256 bits (MPFR, about 77
 significant digits) and shows 32, so a typed 0.1 is held as the nearest
@@ -66,10 +78,12 @@ calculates: Calc does, and shows the line the AI wrote beside the result
 of the sentence.
 
 - Only lines Calc does not understand are sent, and only once you leave them.
-- Every number written in digits is replaced by N1, N2 … before sending and
-  stays on your computer. The words go as typed, and so do numbers written as
-  words („zwei mal dreißig“) and unit spellings with a digit such as m2, m3
-  or CO2. Names of earlier lines go along, their values do not. A line with
+- Every number is replaced by N1, N2 … before sending and stays on your
+  computer: numbers in digits, and since 0.8.0 numbers written as clear
+  words too („zwei mal dreißig“ goes out as „N1 mal N2“, „twenty-three“
+  as „N1“). Other words go as typed, and so do unit spellings with a digit
+  such as m2, m3 or CO2. Names of earlier lines go along, their values do
+  not. A line with
   other digits Calc cannot replace (inside a word such as „A4711“ or „Q3“, in
   a name such as „Konto2“, in another script) or with number signs such as
   ½, ① or Ⅻ is not sent at all.
@@ -80,9 +94,13 @@ of the sentence.
   (the newest 2,000, without your numbers). When the AI finds no calculation
   in a line, that holds only until Calc is closed.
 - Calc checks every answer before it calculates it (all numbers used, none
-  of the AI's own except a few constants, names and minus signs kept, no
-  percent taken twice, no amount of money quietly divided by a year) and
-  shows "not understood" rather than a wrong number.
+  of the AI's own except a few constants, names and minus signs kept, a
+  discount such as „80 € −20%“ taken off, no percent taken twice, no
+  amount of money quietly divided by a year) and shows "not understood"
+  rather than a wrong number.
+- When an answer was rejected, the AI found no calculation or the request
+  failed, „ask again“ in the info bar sends the line once more: one request
+  per click, never without one.
 - You need your own OpenRouter key: navigation pane → Settings → AI for
   sentences. It is stored in the desktop keyring, never in a file. The same
   dialog switches the feature off.
@@ -94,7 +112,8 @@ user only. Clearing the history or the memory removes it from that file too
 (a single history entry goes with its trash button or a right-click →
 Delete); deleting the file starts Calc empty. Answers given with "always" and
 the AI switch live in `~/.config/calc/settings.json`; if that file cannot be
-read, the AI stays off and Calc prints a warning. Calc runs once: starting
+read, the AI stays off and Calc prints a warning, and if it cannot be
+saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
 `calc --version` prints the version (0.8.0); the help (`F1`) ends with it
@@ -104,8 +123,11 @@ too.
 
 In Standard the keyboard types into the notepad (Ctrl+C/Ctrl+V copy and paste
 text, Ctrl+Z undoes, Ctrl+H shows the history, F1 opens help). The table is
-for the other modes; Date calculation is used with the mouse (Ctrl+C copies
-its result). While the AI settings are open they have the keyboard.
+for the other modes. In Date calculation Tab moves between the dates, lists
+and choices; there ↑/↓ move a date by a day, Space or Enter opens the
+calendar, where the arrows, PgUp/PgDn (Shift: a year) and Home/End move
+and Space or Enter picks; Ctrl+C copies the result. While the AI settings
+are open they have the keyboard.
 
 | Keys | Action |
 |---|---|
@@ -120,6 +142,8 @@ its result). While the AI settings are open they have the keyboard.
 | `Ctrl+H` | History (Standard, Scientific) |
 | `Ctrl+Shift+D` | Clear the history (Scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Scientific, Programmer, Converter) |
+| `Ctrl+Shift+C` | Copy the converted value (Converter) |
+| `Tab`, `Shift+Tab` | To the menu button and the unit lists (Converter; arrows choose, Space or Enter opens) and through the date page |
 | `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |
@@ -131,8 +155,12 @@ its result). While the AI settings are open they have the keyboard.
 ```sh
 bin/build     # build/calc
 bin/test      # all tests, offscreen (engines and the real window)
-bin/install   # builds the Arch package and installs it (asks for sudo)
+bin/package   # builds the Arch package from the committed state (git archive)
+bin/install   # bin/package, then installs it (asks for sudo)
 ```
+
+The package holds only what is committed; `bin/package` warns when there
+are uncommitted changes.
 
 `CALC_RENDER_DIR=/some/dir bin/test` also writes PNG renders of every mode.
 

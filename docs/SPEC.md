@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.7.0.
+This spec describes calc 0.8.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -41,13 +41,18 @@ src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
 src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later).
 src/session.{h,cpp}      What survives closing calc; the single-window lock.
+src/keepontop.{h,cpp}    "Keep on top" (0.8.0): hyprctl on Hyprland, the window hint on X11.
 src/main.cpp             Wiring: context properties theme, translator, calc,
-                         programmer, converter, datecalc, session, notepad;
-                         the version (`Version`), `--version`, signals.
+                         programmer, converter, datecalc, session, notepad,
+                         keepOnTop; the version (`Version`), `--version`, signals.
 src/*.qml                The window (UI agent).
 tests/test_<module>.cpp  One Qt Test class per module, registered with CALC_TEST.
 tests/test_ui.cpp        Drives the real QML offscreen (UI agent).
 tools/probe/             calc-probe: the engines on the command line, for checks.
+bin/package              Builds the Arch package (pkgbuild/) from a `git archive`
+                         of the committed state (since 0.8.0); bin/install runs
+                         it with `-si`. Uncommitted changes are not in the
+                         package; it warns when there are any.
 ```
 
 C++ owns all logic and all text that depends on state (error messages, the
@@ -147,9 +152,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.7.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.8.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.7.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.8.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -165,6 +170,9 @@ as main-row keys. Both Return and Enter mean `=`.
   …, the AI fallback is off this time", and the next save writes
   `"enabled": false` there, keeps every other key and moves nothing aside. A
   missing `ai` or `enabled` (also a key spelt `Enabled`) means on.
+  Since 0.8.0 a save that fails (on a full disk, for example) is said in the AI settings dialog under the switch ("The
+  settings could not be saved: after a restart this switch may be as it
+  was before."), until a later save works; that save writes the switch.
 - `copyText()` returns the display value without grouping (QML puts it on the
   clipboard). `paste(text)` returns false if the text is not one number, and
   the display stays as it was (Windows shows "Invalid input" only in some
@@ -240,8 +248,8 @@ the noise and shown as 0 (sin(180) + 1e−95 = 0, while sin(180) + 1e−80 =
 Units. For a line without a conversion the notepad shows what 0.6.4 showed:
 libqalculate's result, then the first typed unit of the result's kind with
 the largest typed prefix that keeps the number at 1 or more, otherwise
-libqalculate's own unit. The rules added in 0.7.0 replace that only where
-the list below says so; where 0.6.4 showed one unit, it stays (1 J / 1 s =
+libqalculate's own unit. The rules added in 0.7.0 and 0.8.0 replace that
+only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 1 s =
 "1 W", 12 V / 0,5 A = "24 Ω", 1000 J / 10 m = "100 N", 24 Wh / 12 V =
 "7,200 C").
 - Since 0.6.2 a result whose units libqalculate cancelled into others (7.4 L /
@@ -254,10 +262,16 @@ the list below says so; where 0.6.4 showed one unit, it stays (1 J / 1 s =
   "300,000 m"). This holds for a sum or difference of one unit typed with
   several prefixes too: 1 kg − 300 g = "700 g", 1 km − 300 m = "700 m",
   500 mL + 1 L = "1.5 L", 2 mg + 3 g = "3.002 g".
-- A unit typed as the unit of an amount, with one prefix or without one,
-  keeps it (since 0.7.0, grams included): 0.5 m stays "0.5 m", 0.25 L
-  "0.25 L", 5000 m "5,000 m", 250 g "250 g", 5000 g "5,000 g", 0,5 g
-  "0.5 g", 5000 bit "5,000 bit". A unit typed only in a denominator or a
+- A result in one unit that was typed with one prefix or without one gets
+  libqalculate's prefix, as in 0.6.4 (since 0.8.0 again; 0.7.0 kept the
+  typed unit, so 0.5 m was "0.5 m"): 0.5 m = "500 mm", 0.25 L = "250 mL",
+  5000 m = "5 km", 500 m + 500 m = "1 km", 1 L / 4 = "250 mL", 6000 m² /
+  200 cm = "3 km", 5000 bit = "5 kbit", 5000 mAh = "5 Ah". Two exceptions:
+  plain grams (typed without a prefix, and no other unit of mass in the
+  line) stay grams: 250 g = "250 g", 5000 g = "5,000 g", 0,5 g = "0.5 g",
+  800 g + 300 g = "1,100 g"; and a prefix the notepad would not read back
+  as the same unit is never chosen: 5000 t = "5,000 t", not "5 kt" (the
+  notepad reads "kt" as knots). A unit typed only in a denominator or a
   power keeps libqalculate's prefix, as in 0.6.4: 5 L/m² = "5 mm", 1 m³ /
   2 m² = "500 mm", 1 m/s × 1 h = "3.6 km".
 - Among several units no prefix is chosen after units of one kind were
@@ -278,11 +292,22 @@ the list below says so; where 0.6.4 showed one unit, it stays (1 J / 1 s =
   "32 ct/kWh", 6,5 l/100 km = "0.065 L/km", 100 km / 8 L = "12.5 km/L",
   15 kWh/100 km = "0.15 kWh/km"; names keep it too. Other quotients follow
   libqalculate: 3 € / 500 g = "6 €/kg", 1000 W / 230 V = "4.347826086956522
-  A"; kW × min and Ah × V stay joules (0,5 kW × 30 min = "900,000 J").
+  A"; kW × min and Ah × V stay joules (0,5 kW × 30 min = "900,000 J",
+  60 Ah × 12 V = "2,592,000 J").
 - Watts typed with hours come back in watt-hours with the watt's prefix
   (calc adds a "Wh" unit to libqalculate to show them): 3500 kWh =
-  "3,500 kWh", 2 kW × 3 h = "6 kWh", 2 kWh × 0,30 = "0.6 kWh". A conversion
-  to "kWh" still shows "kW·h" (3600 J in kWh = "0.001 kW·h").
+  "3,500 kWh", 2 kW × 3 h = "6 kWh", 2 kWh × 0,30 = "0.6 kWh".
+  Since 0.8.0 ampere-hours and watt-hours are written as typed, Ah, mAh,
+  Wh, kWh and MWh, without a dot, also after a conversion: 3600 J in kWh =
+  "0.001 kWh" (0.7.0: "0.001 kW·h"), 3600 J in Wh = "1 Wh", 60 Ah × 12 V
+  in Wh = "720 Wh", 5000 mAh × 3,7 V in Wh = "18.5 Wh", 2 mAh × 3 =
+  "6 mAh", 2 MWh = "2 MWh".
+- Cents (since 0.8.0): a calculated result of 100 ct or more is shown in
+  euros: 5 ct × 30 = "1.50 €", 99 ct × 3 = "2.97 €", −5 ct × 30 =
+  "−1.50 €", 30 cents per kWh × 300 kWh = "90 €". An amount typed alone
+  stays as typed (250 ct = "250 ct", 1500 ct = "1,500 ct"), and so do a
+  conversion to cents (1,50 € in ct = "150 ct") and a price per unit
+  (150 ct/kWh = "150 ct/kWh", 32 ct/kWh = "32 ct/kWh").
 - Temperatures: only a line that is literally one temperature of a scale
   plus or minus kelvin amounts stays in its scale (20 °C + 5 K = "25 °C",
   20 °C + 5 K + 5 K = "30 °C"). Its name holds the kelvins 0.6.4 held
@@ -290,21 +315,34 @@ the list below says so; where 0.6.4 showed one unit, it stays (1 J / 1 s =
   line is shown as in 0.6.4, lines with names, products or conversions
   included: with Innen = 21 °C, Innen + 2 K = "296.15 K"; 20 °C + 2 × 5 K =
   "303.15 K"; 30 °C − 20 °C + 5 K = "15 K"; (20 °C + 5 K) × 2 = "596.3 K".
-  Known limit, as in 0.6.4: a difference of temperatures converted to a
-  scale is treated as a temperature (30 °C − 20 °C + 5 K in °C =
-  "−258.15 °C"). A sum of two scales is refused ("Cannot add °F and °C").
+  Since 0.8.0 a difference of temperatures in kelvins is never converted
+  onto a scale, typed or through a name: 30 °C − 20 °C + 5 K in °C is "A
+  temperature difference cannot be converted to °C", and so are 300 K −
+  20 °C in °F (to °F) and, with D = 30 °C − 20 °C + 5 K, "D in °C" (0.6.4
+  and 0.7.0 showed −258.15 °C there). A sum of two scales is refused
+  ("Cannot add °F and °C").
 - A conversion is ok only when the result is an amount of exactly the
   target with its powers, or of a whole power of it ((5 kg)² in lb =
   "121.5090226191843 lb²"). "1 m in ft²" and "1 L in m²" are "Cannot
   convert to …". Rates convert to rates of the same kind (5 g/kg in mg/kg =
   "5,000 mg/kg").
+- Partial conversions (since 0.8.0): a target of one unit (or a power of
+  one) of the kind of exactly one factor of a compound result replaces only
+  that factor: 100 km/h in mi = "62.1371192237334 mi/h", 2 €/kg in lb =
+  "0.90718474 €/lb", also where libqalculate would land in a power of the
+  target: 6.5 L/100 km in mi = "0.10460736 L/mi". A ratio of amounts of
+  one kind converts to the ratio of one unit to itself: 5 g/kg in g/g =
+  "0.005 g/g", 40 g / 80 kg in g/g = "0.0005 g/g". Still refused: a single
+  unit of another kind (1 J in N → "Cannot convert to N") and the unit the
+  result already has (300 €/month in € → "Cannot convert to €").
 - Unit names in results: year, kcal, cal, kbit, Mbit, mbar, ct (euro cent),
   nmi and Pfund instead of libqalculate's a_j, kcal_th, kilobit, millibar,
-  eurocent and pfund_de. "read as" writes every unit by its long name and
-  joined long names as words ("nautical mile", "fluid ounce", "US cup").
+  eurocent and pfund_de; since 0.8.0 Ah, mAh, Wh, kWh and MWh (see above).
+  "read as" writes every unit by its long name and joined long names as
+  words ("nautical mile", "fluid ounce", "US cup").
 - The mmHg is the NIST value, 133.322387415 Pa, as in the converter:
-  1 mmHg = "1.33322387415 hPa", 1 atm = "759.9998917256113 mmHg". There is
-  no Torr word.
+  1 mmHg in hPa = "1.33322387415 hPa", 1 atm in mmHg =
+  "759.9998917256113 mmHg". There is no Torr word.
 
 Errors (exact texts):
 - "Result is undefined" (0 / 0), "Cannot divide by zero", "Invalid input"
@@ -330,6 +368,13 @@ Errors (exact texts):
   Where none is found (a sum of more than 12 terms) only the kinds are
   named ("Cannot add an amount in € and a plain number").
 - "Cannot add °F and °C": a sum of two temperature scales.
+- "A temperature difference cannot be converted to °C" (since 0.8.0; see
+  "Temperatures" above).
+- Since 0.8.0: "Cents next to dollars: calc does not know which cents.
+  Write them as dollars or euros (0.50 $, 0.50 €)" (see "Currencies");
+  "“45 € Bar”: write × or / between money and unit, or leave the unit out"
+  (see "Money beside a unit"); "“Stunden” was not accepted as a name above;
+  it is read as the unit hour" (see "Names").
 - "No plain result": a unit under a root or a fractional power, or a unit
   in an exponent ("√(16 m)", "2^(3 m)").
 - "Too complex": the line did not finish within its 300 ms, or a result or
@@ -355,6 +400,25 @@ fit.
   with 1–3 digits before it ("1,000", "12.500", not "0,500") is ambiguous:
   calc asks (keys `comma3`, `dot3`). A number may use calc's own minus sign
   in its exponent ("3e−20").
+- Thousands grouped with spaces (since 0.8.0): one to three digits (no
+  leading zero), then groups of exactly three, each after one space of the
+  same kind (space, no-break or narrow no-break space), are one number and
+  ask nothing: "10 000" = 10,000, "1 000" = 1,000, "1 234 567" =
+  1,234,567, "1 234 567,50 €" = "1,234,567.50 €", "1 000 + 1" = 1,001.
+  Three digits after the decimal sign could be one more group, so "10
+  000,500" is not understood. Beside a name, a parenthesis or an amount the
+  numbers stay two numbers next to each other ("a 10 000", "5 € 10 000":
+  not understood).
+- Clock times (since 0.8.0): a colon between a whole number and two digits
+  below 60, right before hours or minutes, is a time: "1:30 h" is 1 h
+  30 min, "1:30 min" is 1 min 30 s, read wherever "1 h 30 min" would be,
+  and "4:30 min/km" is a pace (= "4.5 min/km"). A line with a time in hours
+  shows the time it comes to in hours, unless a conversion is typed: "1:30
+  h" = "1.5 h", "1:30 h * 3" = "4.5 h", "8:30 h + 1:45 h" = "10.25 h",
+  "1:30 h in min" = "90 min"; "1:30 min" = "90 s". Not understood: a tight
+  colon that is no clean time ("1:75 h", "1:5 h", "1:30:15 h"), and a time
+  right after a division ("10/1:30 h", "90 km / 4:30 min/km"). With spaces
+  around it the colon divides, as before ("90 : 30 h" = "3 h^−1").
 - Invisible characters (since 0.7.0): zero-width spaces and joiners, the
   byte order mark, the word joiner, soft hyphens and every other Unicode
   format character (Cf, such as text-direction marks) count as a separator,
@@ -391,12 +455,24 @@ fit.
   in a row ("5 / / 2", "5 * * 2", "2 * * 3"; only a sign may follow an
   operator, "2 * −3"); a number right after ², ³, "im Quadrat", "squared"
   or "!" ("7²3", "5 m² 3").
+- Tax and discount labels (since 0.8.0): after a percentage that is added,
+  "MwSt", "USt", "VAT", "Mehrwertsteuer" and "Umsatzsteuer" are only a
+  label: "100 € + 19 % MwSt" = "119 €", also with USt, VAT, Mehrwertsteuer
+  or Umsatzsteuer. "Skonto" is a label only after a percentage that is
+  taken off: "100 € − 2 % Skonto" = "98 €" ("-" works as "−"). A tax is
+  never taken off and a cash discount never added, so "119 € − 19 % MwSt"
+  and "100 € + 2 % Skonto" are not understood, and so is such a word
+  without a percentage before it ("100 € MwSt") or with nothing added to
+  ("19 % MwSt").
 - Powers and roots (since 0.7.0): a power word or sign after another power
   applies to the whole value before it ("2 cubed squared" = 64, "2³^2" = 64);
   chains typed with ^ only keep the usual right-to-left reading ("2^3^2" =
   512). A raised ² or ³ right after the exponent of a typed ^ is that
   exponent's power ("2^3²" = 2^9 = 512, "2^+3²" too). Two raised digits written together
-  ("10²³", "2³²") are not understood. A power after a percent applies to the whole percentage ("10 %²" =
+  ("10²³", "2³²") are not understood, and since 0.8.0 so is a raised digit
+  behind a gap (any space, also an invisible one) after another power
+  ("2² ³", "2^3 ²"): it could be (2²)³, 2^(2³) or a slip. "2^3²", "(2^3) ²"
+  = 64 and "2² squared" = 16 have one reading. A power after a percent applies to the whole percentage ("10 %²" =
   "10 % im Quadrat" = 0.01). A function name without parentheses takes the
   number together with the power, factorial or parenthesised exponent after
   it ("log 10^3" = 3, "log 10^(1+2)" = 3, "sqrt 3!" = √6). A root without
@@ -430,11 +506,16 @@ fit.
   2 kg 500 g" = "4 kg^−1"). Not understood: amounts of different kinds or
   two currencies ("2 kg 3 m", "5 € 3 $"), units not in falling order
   ("4 m 5 m", "3 € 2 €", "30 min 1 h", "1 ft 1 m"), a bare number right
-  after an amount ("5 Euro 50", "5 € 50", "1 m 80", "1 h 30"), like "5 3",
+  after an amount ("1 m 80", "1 h 30"; euros and cents below), like "5 3",
   a number before the amounts ("1 1/2 h 15 min"), a fraction or power in
   front of the leading fraction or power ("1/2^2 kg 500 g", "1/2/2 kg
   500 g"), and a closing parenthesis before unit, number, unit ("(2) kg
   500 g", "(1,5) h 30 min").
+- Euros and cents (since 0.8.0): a whole number of euros followed by
+  exactly two digits is euros and cents: "5 € 50" = "5.50 €", "5 Euro 50"
+  = "5.50 €", "1 euro 20" = "1.20 €", "5 € 50 + 2 €" = "7.50 €". Only the
+  euro, and only where nothing that could belong to the two digits follows
+  them: "5 $ 50", "5 € 500" and "5 € 50/2" stay not understood.
 - Multipliers (since 0.7.0): after a number, Tsd/Tsd./Tausend/thousand =
   1,000; Mio/Mio./Million/Millionen/million = 1,000,000; Mrd/Mrd./Milliarde/
   Milliarden and lower-case "billion" = 10^9 ("3 Mio" = 3,000,000; "2.5 Mio
@@ -462,6 +543,13 @@ fit.
   unit of an amount ("Bar 50 €", "Min. 5 €", "Bar (50 €)", "- qm 20",
   "(Bar 50 €)") is not understood, since there it is more likely a label. Words of 0.6.4 keep their reading there: "kg 5" = "5 kg",
   "EUR 20" = "20 €", "$20" = "20 $".
+- Money beside a unit (since 0.8.0): money and a unit next to each other
+  with no operator between them would be multiplied by libqalculate, and
+  nobody means that product. The line shows "“45 € Bar”: write × or /
+  between money and unit, or leave the unit out" instead: "45 € Bar",
+  "5 € cup", "20 € h", "Monat 50 €", and a name holding money (with Miete =
+  850 €, "Miete h"). A price per unit times an amount is calculated as
+  always: "12 €/h 3 h" = "36 €", "(2 h) 20 €/h" = "40 €".
 - Currencies (since 0.5.0, the converter's rate table, see "Exchange rates"):
   € $ £ ¥, ISO codes in upper case for every currency the table has ("AFN";
   an upper-case code calc has a rate for always means the currency: "SEK" is
@@ -472,7 +560,13 @@ fit.
   "Schweizer Franken", "Pfund Sterling", "Yen", "Bitcoin", "Cent"/"ct" =
   euro cent …, list in `freetext.cpp`). "cent", "cents", "Cent" and "ct"
   are euro cents in every line, as in 0.6.4, also beside or converted to
-  another currency ("50 ct in USD"; "50 $ + 50 cents" adds half a euro). "Pfund" asks between
+  another currency ("50 ct in GBP" = "0.43 £" with the rates that ship
+  with libqalculate). Since 0.8.0 cents next to dollars are refused,
+  because which cents are meant calc cannot know: "50 $ + 50 cents", "50 ct
+  in $", and dollars behind a name (with Preis = 5 $, "Preis + 50 ct";
+  with Lohn = 20 $/h, "3 h × Lohn + 50 ct") show "Cents next to dollars:
+  calc does not know which cents. Write them as dollars or euros (0.50 $,
+  0.50 €)". "Pfund" asks between
   pound, German Pfund and pound sterling. A currency without a rate is an
   error ("No exchange rate for “Franken”"). Money is shown like the
   converter shows it (the currency's minor units). Every currency result
@@ -493,6 +587,14 @@ meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
 - Refused as names: a word calc read in 0.6.4 already ("kg", "h", "x",
   "Stunden", "Liter", "m", "bar", "bit", "PS"), and kb, Mb, Gb, Tb, Pfund and
   Pfd in any case ("… is a word calc reads itself; choose another name").
+  Since 0.8.0 a later line that uses such a word bare, as if the name had
+  been taken (at the start, after an operator or an opening parenthesis,
+  with no number beside it, or divided by with a space), shows a hint
+  instead of a number: below "Stunden = 8", "Stunden × 20 €" and "160 € /
+  Stunden" are "“Stunden” was not accepted as a name above; it is read as
+  the unit hour". With a number, in a price per unit or as a conversion
+  target the word is the unit as always ("3 Stunden" = "3 h", "20 € pro
+  Stunden" = "20 €/h", "180 min in Stunden" = "3 h").
 - A word calc reads only since 0.7.0 (N, kN, Bar, Bit, Ah, mAh, DM, qm, cbm,
   ccm, cup, tbsp, hp, au, ly, mod, stone, acre, pint, quart, qt, Promille,
   Zentner, Mio, Mrd, Tsd, Million, Milliarde, Tausend, squared, cubed,
@@ -528,7 +630,9 @@ meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
 - What is calculated in a line (without name, label or comment) may be at
   most 2,000 characters long. A longer part is never read: with a digit in
   it the line is the error "Too long: more than 2,000 characters", without
-  one it stays a note. A line of more than 20,000 characters is always a note
+  one it stays a note. Since 0.8.0 a digit inside a word ("H2O", "A4",
+  "covid19") does not count here, so a long line whose only digits stand
+  inside words is a note, as a short one is. A line of more than 20,000 characters is always a note
   and is not read at all, even when it holds numbers.
 - Each line has its own 300 ms limit ("Too complex" beyond it).
 - After a change calc calculates again only the lines whose text, answers or
@@ -675,6 +779,21 @@ result field's digit rule, so from 1e15 on they are written in e-notation
 with at most 16 significant digits (1 J ≈ "6.241509074460763e+18 eV").
 Data uses decimal (kB = 1000 B) and binary (KiB) units as Windows does.
 
+A minus pressed before the first digit (since 0.8.0) is the sign of the
+number about to be typed: in Temperature, ± and then another category and
+back to Temperature and 5 gives −5 (the categories in between show 0). The
+minus of a number already typed is dropped where negative values make no
+sense, as in Windows (Temperature 5 ±, Length, Temperature shows 5); a
+digit typed in another category or a switch of field drops a waiting minus.
+
+Copying: Ctrl+C copies the field typed into (`copyText()`), Ctrl+Shift+C
+(since 0.8.0) the converted value in the other field (`copyConverted()`),
+both without grouping ("1,234" could be read back as 1.234 where the
+comma is the decimal sign). A right-click on either value (since 0.8.0)
+opens a menu with Copy and Paste: Copy copies that value the way Ctrl+C or
+Ctrl+Shift+C would, Paste puts the clipboard into the field clicked, as
+typing after a click there would.
+
 Paste (Ctrl+V; since 0.7.0) reads the clipboard with the same number rule as
 Scientific (`NumberText::plain`): "1.234,56" and "1,234.56" are 1234.56,
 "1,234,567" and "1.000.000" group thousands, a single separator is the
@@ -741,8 +860,19 @@ calculates; calc calculates its line like a typed one.
   cannot be read, see "Settings"; `ai.model` may name another model).
 - **What goes out:** the line's expression part with every number FreeText
   reads replaced by N1, N2, … (`Ai::mask`), plus the names of earlier lines
-  the line uses (never their values). Words go as typed, numbers written as
-  words too ("zwei mal dreißig"), and so do the unit spellings with a digit
+  the line uses (never their values). Since 0.8.0 clear number words,
+  German or English, are numbers too and become placeholders the same way:
+  "zwei mal dreißig" goes out as "N1 mal N2", "zweihundertdreiundzwanzig
+  Euro plus 5" as "N1 Euro plus N2", "twenty-three percent of 80" as "N1
+  percent of N2" (compounds, "zweieinhalb", "dreimal" and "two hundred and
+  five" included); the placeholder stands for the numeral (30, 223, 23) and
+  is checked like a typed one. A word that may mean something else stays
+  wording: the article ("ein Eis für 3 Euro"), a noun or verb of the same
+  spelling ("die Elf zahlt 30 Euro", "200 g Mehl sieben", "gib acht"), part
+  of a longer word ("zweite Rate", "Achtung", "tausende"), a word beside
+  another number ("5 hundert", "zwei Komma fünf", "halb drei"), and the
+  names of the notepad. (0.6.0 to 0.7.0 sent number words as typed.)
+  Other words go as typed, and so do the unit spellings with a digit
   m2, m3, km2, cm2, cm3, mm2, mm3, dm2, dm3 and CO2, in any case and
   wherever they stand ("BMW M3" too); "²" and "³" go out only directly after
   a letter (m², cm³). Not sent at all (`Ai::clean`; "not sent to the AI:
@@ -786,7 +916,21 @@ calculates; calc calculates its line like a typed one.
   (-N1)", "N2 * -N1"). Refused ("minus before N1 lost"): subtracting it
   without its sign ("N2 - N1"), adding it with "+-", negating it twice
   ("-(-N1)", "- +-N1"), abs() around it, and a negative number of the
-  model's own ("* -1", "(-1)"). Percent twice: a percent together with a
+  model's own ("* -1", "(-1)"). Since 0.8.0 also the square root of an even
+  power of it, which is abs() again, in any spelling calc reads
+  ("sqrt((-N1)^2)", "√((-N1)²)", "Wurzel aus ((-N1)^2)", "((-N1)^2)^0.5",
+  "sqrt(-N1 * -N1)"); the root of a sum of squares, a distance, stays
+  allowed ("sqrt((-N1)^2 + N2^2)").
+  Discounts (since 0.8.0): a minus right before a percentage that ends the
+  line or stands before a separator (",", "?", "."), after money or a
+  number ("Jacke 80 € −20%", "Jacke N1 € −N2%" as sent), subtracts. The
+  answer must then take the percentage off ("N1 EUR * (1 - N2%)", "N1 EUR
+  - N2%", "N1 EUR - N1 EUR * N2%", "N1 * (100 - N2) / 100"); adding it,
+  multiplying by it alone or dividing by it ("N1 EUR * N2%", "N1 EUR / (1 -
+  N2%)") is refused. With more after it ("Jacke N1 € −N2% Rabatt", "Kurs
+  N1 € -N2% +N3%"), in parentheses ("Jacke N1 € (-N2%)") or after a unit
+  that is no money ("Wert N1 kg -N2%") the minus is a sign as before.
+  Percent twice: a percent together with a
   division by 100 (also "/ (100 + …)", "* 0.01", or percent written as a
   word: percent, pct, Prozent) in the same term of the sum, and any "100%",
   are refused ("percent divided by 100 twice"). "/ 100" is a price per
@@ -803,7 +947,10 @@ calculates; calc calculates its line like a typed one.
   unit as a unit and cannot convert it to euros (km, kg, L, kWh, m³ …), or
   the answer converts to a target that is no currency ("to kW"). Currency
   codes in any case, currency words, currency signs, a plain number and
-  names count as money. The bench (`--ai-bench`, `--ai-rejudge`) judges
+  names count as money. Since 0.8.0 a unit that cancels out ("* s / s",
+  "* km / km", "* kWh / J") neither takes the year back nor makes the
+  amount no money: "N2 EUR * N1% / 1 year * s / s" and "N2 * N1% / year *
+  km / km" are refused. The bench (`--ai-bench`, `--ai-rejudge`) judges
   with these same checks. Money per month or week is not refused. The line
   with the numbers put back must be read by FreeText and libqalculate like
   a typed one (unknown words are refused as always), and only a complete
@@ -835,7 +982,17 @@ calculates; calc calculates its line like a typed one.
   too slow, a broken answer, no provider list: the line stays "not
   understood (reason)" with the detail ("AI error 404: No endpoints found …",
   "AI error: no allowed providers"); the same wording is not asked again in
-  this session. The rest of calc is never affected.
+  this session by itself. The rest of calc is never affected.
+- **Ask again (since 0.8.0):** a line whose answer was rejected ("the AI's
+  reading did not work"), whose answer was "no calculation", or whose
+  request failed shows a button "ask again" in the info bar beside the
+  reason, also with the cursor in the line. One click sends the masked
+  sentence once more (`Notepad::askAgain`), one request per click and one
+  click at a time; nothing is sent again without it. Editing the line or
+  switching the AI off before the request goes out takes the click back,
+  and the earlier outcome stays remembered until a new answer is there; a
+  new answer replaces it. A line that may not go out ("not sent to the AI")
+  has no button.
 - **Cache:** readings by masked wording (and names) in
   `$XDG_STATE_HOME/calc/ai-cache.json` (owner only, dropped when the model
   changes); "19 % MwSt auf 240" and "7 % MwSt auf 300" share one answer. The
@@ -853,7 +1010,11 @@ calculates; calc calculates its line like a typed one.
   typing and Ctrl+V go into the key field only, the window's shortcuts
   (Alt+1 … Alt+4, F1, Ctrl+H, Ctrl+C/V) are off and the notepad is blocked
   behind it. An Alt combination types nothing into the key field; AltGr
-  characters (@, €) type as usual. Its text says what goes out, as above.
+  characters (@, €) type as usual, and since 0.8.0 so does a printable
+  character typed with Ctrl and Alt together, which is how some layouts
+  deliver AltGr (control characters and Meta combinations still type
+  nothing). Its text says what goes out, as above. Since 0.8.0 it says
+  under the switch when the settings could not be saved (see "Settings").
 - **Measuring models:** `calc --ai-verify-list tests/ai/sentences.tsv`
   checks that every expected calculation of the test list works;
   `tools/ai-bench/bench.sh ROUND` runs `calc --ai-bench` for each model of
@@ -896,8 +1057,9 @@ stops at the allowed range. Clicking a year shows that month of the chosen
 year. The picker always opens in the month view.
 
 Date calculation has no keys of its own (`DateCalc::handleKey` takes none):
-dates are picked with the mouse. Ctrl+C copies the difference text
-("1 week, 3 days") or the result date; Ctrl+V does nothing here.
+dates are picked with the mouse or, since 0.8.0, with the keyboard through
+the page's tab stops (see "Keyboard map"). Ctrl+C copies the difference
+text ("1 week, 3 days") or the result date; Ctrl+V does nothing here.
 
 ## Keyboard map (Windows Calculator)
 
@@ -910,6 +1072,21 @@ history in Standard and Scientific (the side pane's History tab when the
 window is wide, otherwise it opens or closes the history sheet). Ctrl+C
 copies and Ctrl+V pastes the number outside Standard. There is no
 Q-to-quit (Q is x² in Windows); Omarchy closes windows with Super+W.
+Since 0.8.0 the navigation pane, once open, takes the arrow keys, Enter
+and Space (Enter alone, before an arrow, changes nothing).
+
+Tab stops (since 0.8.0, Converter and Date calculation only): Tab and
+Shift+Tab reach the menu button (it opens the navigation pane at the
+current entry), the converter's unit lists, and on the date page the date
+fields, the calculation choice, Add/Subtract and the Years/Months/Days
+lists. The stop with the keyboard has an accent frame. Every key goes to
+the window's key handler first, so typed digits still reach the display.
+A unit list: the arrows choose, Space or Enter opens it. A date field,
+closed: ↑ a day later, ↓ a day earlier, Space or Enter opens the
+calendar; open: the arrows move a day or a week, PgUp/PgDn a month
+(Shift: a year), Home/End to the first or last day of the month, Space or
+Enter picks. Add/Subtract: ← and → choose. A click on a unit list never
+gives it the keyboard.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
@@ -950,7 +1127,9 @@ Converter (`Converter::handleKey`): digits (also when typed only as text,
 e.g. Shift+digit on AZERTY), `.` or `,` → decimal point, Backspace deletes
 the last digit, Delete or Esc clears the entry (Esc first closes an open
 unit list), F9 negates in Temperature only. Any key with Ctrl, Alt or Meta
-goes to the window.
+goes to the window: Ctrl+C copies the field typed into, Ctrl+Shift+C (since
+0.8.0) the converted value, Ctrl+V pastes. Tab and Shift+Tab: see "Tab
+stops" above.
 
 ## Look (UI agent)
 
@@ -969,11 +1148,30 @@ its font to fit instead of eliding. Minimum window 320 × 500.
 Wheel (FastWheel.qml, since 0.6.2 also history, memory and notepad): a
 touchpad step counts four times, a mouse wheel notch moves three rows.
 
+Right-click (since 0.8.0): on the Scientific number and on a converter
+value a small menu offers Copy and Paste, which do what Ctrl+C and Ctrl+V
+do (see "Converter" for its two fields). The notepad keeps its text
+field's own menu, which has both.
+
+Keep on top (since 0.8.0, `KeepOnTop`): an entry under Settings in the
+navigation pane keeps calc's window above the others. It is off at every
+start (the session keeps what is calculated, not the state of the
+window). On Hyprland (when `hyprctl` is there) one `hyprctl --batch` call
+makes the window floating and pins it (above the tiled windows, on every
+workspace); each step is sent in both the Lua and the classic dispatch
+syntax, since Hyprland takes only one of them. Switching it off unpins the
+window, which stays floating. On X11 the window gets
+`Qt::WindowStaysOnTopHint`. Other Wayland desktops give a program no way
+to do it: there the entry is disabled, with the tooltip "Only on Hyprland
+(with hyprctl) and on X11: other Wayland desktops do not let a program
+keep its window on top".
+
 Help (F1, `HelpOverlay.qml`): lists the keys per mode, each list only keys
 that work in it: Everywhere (Alt+1 … Alt+4, F1, Esc), Standard (notepad),
-Scientific, Programmer, Converter and Date calculation (dates are picked
-with the mouse). It ends with the line "Calc <version>" (Qt's application
-version, "Calc 0.7.0").
+Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab)
+and Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
+PgUp/PgDn, Home/End). It ends with the line "Calc <version>" (Qt's
+application version, "Calc 0.8.0").
 
 ## Corrections (13 Nov 2026)
 
