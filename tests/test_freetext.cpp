@@ -139,10 +139,10 @@ private slots:
             {"3500 kWh / 12", "291.6666666666667 kWh"},
             {"5000 mAh * 3,7 V", "66,600 J"},
             {"1 Kilowattstunde in Joule", "3,600,000 J"},
-            // NPU-8: one typed prefix stays.
-            {"0.5 m", "0.5 m"},
-            {"0,25 L", "0.25 L"},
-            {"5000 m", "5,000 m"},
+            // NPU-8, as in 0.6.4: libqalculate's prefix.
+            {"0.5 m", "500 mm"},
+            {"0,25 L", "250 mL"},
+            {"5000 m", "5 km"},
             {"2 km", "2 km"},
             {"100 km/h * 2,5 h + 50 km", "300 km"},
             {"500 mL + 1 L", "1.5 L"},
@@ -263,7 +263,7 @@ private slots:
             {"40 h/Woche * 4 Wochen", "160 h"},
             {"4 € / 2 kg", "2 €/kg"},
             {"50 km/h", "50 km/h"},
-            {"3500 kWh * 32 ct/kWh", "112,000 ct"},
+            {"3500 kWh * 32 ct/kWh", "1,120 €"},
             {"6 l/100km * 250 km", "15 L"},
             {"0,5 kW * 30 min", "900,000 J"},
             {"60 Ah * 12 V", "2,592,000 J"},
@@ -307,7 +307,7 @@ private slots:
             {"1 m³ / 2 m²", "500 mm"},
             {"1000 L / 4 m²", "250 mm"},
             {"100 m/s * 1 min", "6 km"},
-            {"1 t - 1 g", "999,999 g"},
+            {"1 t - 1 g", "999.999 kg"},
             // QQA-10: prices per unit of one currency add up in the first
             // one's units (0.32 − 0.05 = 0.27).
             {"0,32 €/kWh - 5 ct/kWh", "0.27 €/kWh"},
@@ -451,6 +451,315 @@ private slots:
         QCOMPARE(map.value("message").toString(), message);
     }
 
+    // "in <unit>" where the unit is one factor of a compound result: only
+    // that factor changes. 100 / 1.609344 = 62.1371192237334; 12 / 60 = 0.2;
+    // 2 × 0.45359237 = 0.90718474; 0.32 × 1000 = 320.
+    void partialConversions_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"100 km/h in mi", "62.1371192237334 mi/h"},
+            {"100 km/h in min", "1.666666666666667 km/min"},
+            {"100 km/h in m", "100,000 m/h"},
+            {"12 €/h in min", "0.2 €/min"},
+            {"2 €/kg in lb", "0.90718474 €/lb"},
+            {"5 €/kg in g", "0.005 €/g"},
+            {"2 €/kg in ct", "200 ct/kg"},
+            {"0,32 €/kWh in ct", "32 ct/kWh"},
+            {"0,32 €/kWh in MWh", "320 €/MWh"},
+            {"100 €/MWh in kWh", "0.1 €/kWh"},
+            {"6,5 l/100 km in mi", "0.10460736 L/mi"},
+            {"1000 kg/m³ in L", "1 kg/L"},
+            {"10 €/m² in cm²", "0.001 €/cm²"},
+            {"9,81 m/s² in km", "0.00981 km/s²"},
+            {"-12 €/h in min", "−0.2 €/min"},
+            {"2 * 6 €/h in min", "0.2 €/min"},
+            // The whole quantity is converted as before.
+            {"100 km/h in mph", "62.1371192237334 mph"},
+            {"100 km/h in m/s", "27.77777777777778 m/s"},
+            {"5 km in mi", "3.10685596118667 mi"},
+            {"60 N m in J", "60 J"},
+            {"5 min/km in km/h", "12 km/h"},
+            {"1/(5 kg) in lb", "0.090718474 lb^−1"},
+            {"5 m² in ft", "53.81955208354861 ft²"},
+            {"1 L in m", "0.001 m³"},
+            {"60 €/h * 2 h in ct", "12,000 ct"},
+            // B: a ratio of one kind in a ratio of one unit.
+            {"5 g/kg in g/g", "0.005 g/g"},
+            {"5 g/kg in kg/kg", "0.005 kg/kg"},
+            {"15 mg/kg in g/g", "0.000015 g/g"},
+            {"5 ml/l in l/l", "0.005 L/L"},
+            {"3 cm/m in m/m", "0.03 m/m"},
+            {"40 g / 80 kg in g/g", "0.0005 g/g"},
+            {"5 g/kg in mg/kg", "5,000 mg/kg"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void partialConversions() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: %2").arg(input, map.value("message").toString())));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    void partialConversionsRefused_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("message");
+        const QList<QPair<const char *, const char *>> cases = {
+            // Not compound: a joule has no newton to replace.
+            {"1 J in N", "Cannot convert to N"},
+            {"5 kg in m", "Cannot convert to m"},
+            // No factor, or the wrong power of one.
+            {"100 km/h in kg", "Cannot convert to kg"},
+            {"12 €/h in Hz", "Cannot convert to Hz"},
+            {"9,81 m/s² in min", "Cannot convert to min"},
+            {"10 €/m² in cm", "Cannot convert to cm"},
+            {"1 m/s in km²/h", "Cannot convert to km²/h"},
+            // Two factors would match.
+            {"15 mg/kg in g", "Cannot convert to g"},
+            {"3 cm/m in mm", "Cannot convert to mm"},
+            // The unit it has already: nothing to convert.
+            {"300 €/Monat in €", "Cannot convert to €"},
+            {"100 km/h in km", "Cannot convert to km"},
+            {"100 km/h in h", "Cannot convert to h"},
+            // A temperature in a rate is a difference, a scale is none.
+            {"5 W/K in °C", "Cannot convert to °C"},
+            {"5 €/kWh in %", "Cannot convert to %"},
+            // B: another kind.
+            {"5 g/kg in m/m", "Cannot convert to m/m"},
+            {"5 m / 2 m in g/g", "Cannot convert to g/g"},
+            {"5 kg in g/g", "Cannot convert to g/g"},
+            {"5 kg/m in g/g", "Cannot convert to g/g"},
+            {"2 in g/g", "Cannot convert: no unit to convert from"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void partialConversionsRefused() {
+        QFETCH(QString, input);
+        QFETCH(QString, message);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "error",
+                 qPrintable(QString("%1: %2").arg(input, map.value("result").toString())));
+        QCOMPARE(map.value("message").toString(), message);
+    }
+
+    // A name holds the partly converted value with its units.
+    void partialConversionsInNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Preis = 2 €/kg\nPfundpreis = Preis in lb\nPfundpreis * 2 lb\nPfundpreis\nPfundpreis in kg\n"
+                    "Anteil = 5 g/kg in g/g\nAnteil * 2 kg\nAnteil in mg/kg\nTempo = 100 km/h in mi\nTempo * 2 h");
+        auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(result(1), QString("0.90718474 €/lb"));
+        QCOMPARE(result(2), QString("1.81 €"));
+        QCOMPARE(result(3), QString("0.90718474 €/lb"));
+        QCOMPARE(result(4), QString("2 €/kg"));
+        QCOMPARE(result(5), QString("0.005 g/g"));
+        QCOMPARE(result(6), QString("0.01 kg"));
+        QCOMPARE(result(7), QString("5,000 mg/kg"));
+        QCOMPARE(result(9), QString("124.2742384474668 mi"));
+    }
+
+    // A result of 100 ct or more is shown in euro, a price per unit never,
+    // and neither is an amount just typed or asked for in cents.
+    void centsBecomeEuro_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"3500 kWh * 32 ct/kWh", "1,120 €"},
+            {"5 ct * 30", "1.50 €"},
+            {"5 ct * 20", "1 €"},
+            {"5 ct * -30", "−1.50 €"},
+            {"60 ct + 60 ct", "1.20 €"},
+            {"250 ct * 3", "7.50 €"},
+            {"250 ct / 2", "1.25 €"},
+            {"5 ct * 10", "50 ct"},
+            {"33 ct * 3", "99 ct"},
+            {"250 ct / 5", "50 ct"},
+            {"60 ct - 10 ct", "50 ct"},
+            {"-5 ct * 10", "−50 ct"},
+            {"0 ct * 5", "0 ct"},
+            {"32 ct/kWh", "32 ct/kWh"},
+            {"320 ct/kWh", "320 ct/kWh"},
+            {"200 ct/kWh * 2", "400 ct/kWh"},
+            {"3500 kWh * 32 ct/kWh in ct", "112,000 ct"},
+            {"5 ct * 30 in ct", "150 ct"},
+            {"2 € in ct", "200 ct"},
+            {"2 € in Cent", "200 ct"},
+            {"1000 ct in €", "10 €"},
+            // Typed, nothing calculated: as typed.
+            {"250 ct", "250 ct"},
+            {"-250 ct", "−250 ct"},
+            {"250 Cent", "250 ct"},
+            {"2 € 50 ct", "2.50 €"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void centsBecomeEuro() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: %2").arg(input, map.value("message").toString())));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    // Names hold the exact cents: every line reads like the amounts typed.
+    void centsInNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Preis = 32 ct/kWh\n3500 kWh * Preis\nBrief = 250 ct\nBrief\nBrief * 2\nPorto = 5 ct * 30\n"
+                    "Porto\nPorto / 3\nPorto in ct\nPorto + 1 €\nKarte = 2 € in ct\nKarte\nKarte * 2");
+        auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(result(0), QString("32 ct/kWh"));
+        QCOMPARE(result(1), QString("1,120 €"));
+        QCOMPARE(result(2), QString("250 ct"));
+        QCOMPARE(result(3), QString("250 ct"));
+        QCOMPARE(result(4), QString("5 €"));
+        QCOMPARE(result(5), QString("1.50 €"));
+        QCOMPARE(result(6), QString("1.50 €"));
+        QCOMPARE(result(7), QString("50 ct"));
+        QCOMPARE(result(8), QString("150 ct"));
+        QCOMPARE(result(9), QString("2.50 €"));
+        QCOMPARE(result(10), QString("200 ct"));
+        QCOMPARE(result(11), QString("200 ct"));
+        QCOMPARE(result(12), QString("4 €"));
+    }
+
+    // Only a result out of plain grams keeps the gram; every other unit has
+    // libqalculate's prefix, as in 0.6.4, and "in <unit>" always wins.
+    void unitPrefixes_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"250 g", "250 g"},
+            {"1000 g", "1,000 g"},
+            {"800 g + 300 g", "1,100 g"},
+            {"400 g * 3", "1,200 g"},
+            {"0,5 g", "0.5 g"},
+            {"2.7 g/cm³ * 1 m³", "2,700,000 g"},
+            {"6000 m² / 200 cm", "3 km"},
+            {"1,5 kg + 250 g", "1.75 kg"},
+            {"1 kg - 300 g", "700 g"},
+            {"1500 mg", "1,500 mg"},
+            {"1 t - 1 g", "999.999 kg"},
+            {"100/(2 g)", "50 g^−1"},
+            {"1000/(2 g)", "500 g^−1"},
+            {"1/(2 W)", "0.5 W^−1"},
+            {"1 mi + 500 m", "2.109344 km"},
+            {"1 L / 4", "250 mL"},
+            {"500 m + 500 m", "1 km"},
+            {"0,5 m", "500 mm"},
+            {"1,8 m", "1.8 m"},
+            {"5000 m", "5 km"},
+            {"5000 m in m", "5,000 m"},
+            {"500 m + 500 m in m", "1,000 m"},
+            {"1 L / 4 in L", "0.25 L"},
+            {"0,5 L", "500 mL"},
+            {"5000 L", "5,000 L"},
+            {"2000 V", "2 kV"},
+            {"1500 W * 2", "3 kW"},
+            {"5000 B", "5 kB"},
+            {"0,2 bar", "200 mbar"},
+            {"0,5 kW", "0.5 kW"},
+            {"0,5 h", "0.5 h"},
+            {"5000 s", "5,000 s"},
+            {"2 h + 30 min", "150 min"},
+            {"1 kWh + 1000 Wh", "2 kWh"},
+            {"500 W * 2 h", "1,000 Wh"},
+            // Never "5 kt": typed back, that is knots. Nor a prefix the
+            // notepad does not read.
+            {"-2^-80 m", "−8.271806125530277e−25 m"},
+            {"0,0005 K", "0.0005 K"},
+            {"5000 t", "5,000 t"},
+            {"2500 t * 2", "5,000 t"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void unitPrefixes() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        const QVariantMap map = line(input);
+        QVERIFY2(map.value("state").toString() == "ok",
+                 qPrintable(QString("%1: %2").arg(input, map.value("message").toString())));
+        QCOMPARE(map.value("result").toString(), expected);
+    }
+
+    void gramsInNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Mehl = 800 g\nZucker = 300 g\nMehl + Zucker\nMehl * 2\nSack = 2 kg\nSack - Mehl\nMehl + 1 kg\n"
+                    "Weg = 600 m\nWeg + Weg");
+        auto result = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(result(2), QString("1,100 g"));
+        QCOMPARE(result(3), QString("1,600 g"));
+        QCOMPARE(result(5), QString("1.2 kg"));
+        QCOMPARE(result(6), QString("1.8 kg"));
+        QCOMPARE(result(8), QString("1.2 km"));
+    }
+
+    // Ampere-hours and watt-hours are written as they are typed, without a
+    // dot, and read back as the same amount.
+    void batteryUnits_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("expected");
+        QTest::addColumn<bool>("readsBack");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"60 Ah", "60 Ah"},
+            {"5000 mAh", "5 Ah"},
+            {"5000 mAh in mAh", "5,000 mAh"},
+            {"0,5 Ah", "500 mAh"},
+            {"60 Ah in mAh", "60,000 mAh"},
+            {"2 A * 3 h", "6 Ah"},
+            {"60 Ah * 2", "120 Ah"},
+            {"12 V * 60 Ah in kWh", "0.72 kWh"},
+            {"12 V * 60 Ah in Wh", "720 Wh"},
+            {"3600 J in kWh", "0.001 kWh"},
+            {"3600000000 J in MWh", "1 MWh"},
+            {"1 kWh/m² in Wh/m²", "1,000 Wh/m²"},
+            {"60 Ah / 3 m", "20 Ah/m"},
+            {"4 kg/Ah", "4 kg/Ah"},
+            {"0,32 €/kWh", "0.32 €/kWh"},
+            // Everything else keeps its dot.
+            {"5 kg * 3 m", "15 kg·m"},
+            {"100 mA * 0,001 h", "100 μA·h"},
+            {"9,81 m/s² * 75 kg", "735.75 kg·m/s²"},
+            {"2 A * 3 s", "6 A·s"},
+        };
+        for (const auto &c : cases) {
+            const QString expected = QString::fromUtf8(c.second);
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << expected << expected.contains("h");
+        }
+    }
+
+    void batteryUnits() {
+        QFETCH(QString, input);
+        QFETCH(QString, expected);
+        QFETCH(bool, readsBack);
+        QCOMPARE(line(input).value("result").toString(), expected);
+        // Pasted into the notepad again, the result is the same amount.
+        if (readsBack && !expected.contains(QChar(0xb7))) {
+            QString typed = expected;
+            const QString unit = typed.mid(typed.indexOf(' ') + 1);
+            QVERIFY(!unit.isEmpty());
+            const QVariantMap again = line(typed.remove(',') + " in " + unit);
+            QVERIFY2(again.value("state").toString() == "ok", qPrintable(again.value("message").toString()));
+            QCOMPARE(again.value("result").toString(), expected);
+        }
+    }
+
+    void batteryUnitInAMessage() {
+        QCOMPARE(line("5 kg in kWh").value("message").toString(), QString("Cannot convert to kWh"));
+        QCOMPARE(line("5 kg in Ah").value("message").toString(), QString("Cannot convert to Ah"));
+    }
+
     // NPDE-9, NPDE-1, NPEN-8: names of earlier lines behave like the same
     // amounts typed in the line.
     void referencesKeepTheirUnits() {
@@ -469,7 +778,7 @@ private slots:
         QCOMPARE(pad.lines().at(4).toMap().value("result").toString(), QString("1,700 €"));
         pad.setText("Strecke = 5 km\nStrecke in m\nWeg = 0,5 m\nWeg");
         QCOMPARE(pad.lines().at(1).toMap().value("result").toString(), QString("5,000 m"));
-        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("0.5 m"));
+        QCOMPARE(pad.lines().at(3).toMap().value("result").toString(), QString("500 mm"));
     }
 
     // G46: what is typed, and the result calc shows.
@@ -552,7 +861,7 @@ private slots:
             {"500 Gramm in kg", "0.5 kg"},
             {"1 Kilowattstunde in Joule", "3,600,000 J"},
             {"1 GiB in MiB", "1,024 MiB"},
-            {"3600 J in kWh", "0.001 kW·h"},
+            {"3600 J in kWh", "0.001 kWh"},
             {"2 kWh * 0,30", "0.6 kWh"},
             {"1 Gigabyte in Megabyte", "1,000 MB"},
             {"100 km/h * 2 h", "200 km"},
@@ -751,7 +1060,7 @@ private slots:
             {"5 ‰", "0.005"},
             {"8 Bit in B", "1 B"},
             {"5000 mAh * 3,7 V", "66,600 J"},
-            {"2 Ah in mAh", "2,000 mA·h"},
+            {"2 Ah in mAh", "2,000 mAh"},
             {"5 Dezimeter in cm", "50 cm"},
             {"5 Mikrogramm in mg", "0.005 mg"},
             {"5 Megawatt in kW", "5,000 kW"},
@@ -1719,8 +2028,8 @@ private slots:
         timer.restart();
         pad.setText(doubling.join('\n'));
         const qint64 doublingMs = timer.elapsed();
-        QCOMPARE(pad.lines().at(19).toMap().value("result").toString(), QString("524,288 m"));
-        QCOMPARE(pad.lines().at(39).toMap().value("result").toString(), QString("549,755,813,888 m"));
+        QCOMPARE(pad.lines().at(19).toMap().value("result").toString(), QString("524.288 km"));
+        QCOMPARE(pad.lines().at(39).toMap().value("result").toString(), QString("549,755,813.888 km"));
 
         // Three uses per line, then one line with 60 uses: 3^8 × 60 m.
         QStringList three = {"Ebene1 = 1 m"};
@@ -1733,7 +2042,7 @@ private slots:
         timer.restart();
         pad.setText(three.join('\n'));
         const qint64 threeMs = timer.elapsed();
-        QCOMPARE(pad.lines().at(9).toMap().value("result").toString(), QString("393,660 m"));
+        QCOMPARE(pad.lines().at(9).toMap().value("result").toString(), QString("393.66 km"));
         qInfo("31-line sheet %lld ms, 40 doublings %lld ms, 60 uses %lld ms", sheetMs, doublingMs, threeMs);
         // A few milliseconds a line; generous for a busy machine, far below
         // what walking every use took (seconds, then "Too complex").

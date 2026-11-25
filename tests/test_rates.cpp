@@ -198,6 +198,11 @@ private slots:
             {"100 € / 5 $", 25, ecb}, // a ratio of two amounts: 5 $ = 4 €
             {"5 Cent in Euro", 0.05, none},
             {"250 ct in €", 2.5, none},
+            // Only the money of a price is converted.
+            {"2 €/kg in $", 2.5, ecb},
+            {"0,25 $/kWh in €", 0.2, ecb},
+            {"2 €/kg in lb", 0.90718474, none},
+            {"1 €/kg in DM", 1.95583, "fixed euro rate"},
             {"100 DEM in EUR", 51.12918811962185, "fixed euro rate"},
         };
         for (const auto &[input, expected, rates] : cases)
