@@ -71,15 +71,20 @@ Popup {
             wrapMode: Text.WordWrap
             color: theme.muted
             font.pixelSize: Math.round(theme.fontSize * 0.95)
-            // Says no more than Ai::mask and Ai::clean do: numbers in digits
-            // are hidden, words are not, and the few unit spellings with a
-            // digit that Ai::clean lets through (m2, m², CO2 …) go as typed,
-            // wherever they stand ("BMW M3" too); any other digit keeps the
-            // line here.
+            // Says no more than Ai::mask and Ai::clean do (since 0.8.0):
+            // numbers in digits and clear number words ("zwölf", "twenty")
+            // are hidden, other words are not (the article, a clock time:
+            // words that are no amount there), and the few unit spellings
+            // with a digit that Ai::clean lets through (m2, m², CO2 …) go as
+            // typed, wherever they stand ("BMW M3" too); any other digit, or
+            // number words calc cannot read as numbers ("zehn zwanzig"),
+            // keep the line here.
             text: qsTr("Only when you leave a line calc did not understand, its wording goes to openrouter.ai. "
-                       + "Every number written in digits is replaced by N1, N2 … first and stays on this computer; "
-                       + "words go as typed, numbers written as words too, and so do unit spellings with a digit "
-                       + "such as m2, m3 or CO2. A line with other digits calc cannot replace is not sent at all. "
+                       + "Every number, written in digits or as a word, is replaced by N1, N2 … first and stays on "
+                       + "this computer; other words go as typed (also “ein” or a clock time like “halb drei”), "
+                       + "and so do unit spellings with a digit "
+                       + "such as m2, m3 or CO2. A line with other digits calc cannot replace is not sent at all, "
+                       + "nor one with number words calc cannot read as numbers. "
                        + "Calc calculates the AI's reading itself. "
                        + "Providers based in China are never used. Model: %1")
                   .arg(notepad.aiModel)

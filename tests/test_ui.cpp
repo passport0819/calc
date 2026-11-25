@@ -2967,9 +2967,20 @@ private slots:
         const QString text = find("aiPrivacy")->property("text").toString();
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!overlayBusy());
-        QVERIFY2(text.contains("Every number written in digits is replaced by N1, N2"), qPrintable(text));
+        QVERIFY2(text.contains("Every number, written in digits or as a word, is replaced by N1, N2"), qPrintable(text));
         QVERIFY2(text.contains("m2, m3 or CO2") && text.contains("go as typed"), qPrintable(text));
         QVERIFY2(text.contains("other digits calc cannot replace is not sent"), qPrintable(text));
+        // F-012: since 0.8.0 number words are masked like digits, and a line
+        // with number words calc cannot read as numbers stays here.
+        QVERIFY2(!text.contains("numbers written as words too"), qPrintable(text));
+        QVERIFY2(text.contains("number words calc cannot read as numbers"), qPrintable(text));
+        const Ai::Masked words = Ai::mask("zwei mal dreißig Karten plus 5");
+        QVERIFY(Ai::clean(words, {}));
+        QVERIFY(!words.text.contains("zwei") && !words.text.contains("dreißig"));
+        QVERIFY(!Ai::clean(Ai::mask("zehn zwanzig mal 3"), {}));
+        QVERIFY2(text.contains("clock time like “halb drei”"), qPrintable(text));
+        const Ai::Masked clock = Ai::mask("halb drei, 2 Stunden");
+        QVERIFY(Ai::clean(clock, {}) && clock.text.contains("halb drei"));
         // What the text promises, checked against the AI chain itself.
         const Ai::Masked units = Ai::mask("Wohnung 85 m2 zu 11 Euro pro m2 und CO2");
         QVERIFY(Ai::clean(units, {}));

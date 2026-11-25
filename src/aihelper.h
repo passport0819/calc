@@ -29,6 +29,10 @@ namespace Ai {
 struct Masked {
     QString text;         // "N1 Prozent Mehrwertsteuer auf N2 Euro"
     QStringList numbers;  // {"19", "240"}, as typed; "30" for "dreißig"
+    // A number word mask() could not read as a number ("zehn zwanzig",
+    // "zwei Komma fünf", "5 hundert"): it stayed in text, so the line must
+    // not be sent (clean() is false).
+    bool unread = false;
 };
 
 // Replaces the numbers FreeText reads in line by N1, N2, ..., and those
@@ -36,9 +40,12 @@ struct Masked {
 // English; numbers then holds the numeral ("30"), which is what calc reads.
 // Only clear number words: not the article ("ein"), not a word that may be
 // another ("die Elf", "Mehl sieben", "one of the 5"), that stands in a
-// longer one ("drei-Zimmer-Wohnung", "zweite") or beside another number
-// ("5 hundert", "zwei Komma fünf", "halb drei"); those stay wording. names:
-// the notepad names sent with the line, which stay as they are.
+// longer one ("drei-Zimmer-Wohnung", "zweite"), a clock time ("halb drei")
+// or a vague amount ("ein paar hundert"); those stay wording. A count ends
+// its number ("dreimal fünf" is N1mal N2). Number words that cannot be read
+// as numbers here ("5 hundert", "zwei Komma fünf", "zehn zwanzig",
+// "zwei,fünf") set unread: the line is not sent. names: the notepad names
+// sent with the line, which stay as they are.
 Masked mask(const QString &line, const QStringList &names = {});
 
 // True when the masked line and the names hold no digit of the user any
@@ -46,8 +53,9 @@ Masked mask(const QString &line, const QStringList &names = {});
 // ("１２３", "𝟏𝟐𝟑"), no other number sign ("½", "⁶", "①", "🄂", "Ⅻ"; "²"
 // and "³" right after a letter are unit exponents and stay, "m²", "cm³",
 // but not after a number or a space: "10³", "²²³³"), no typed "N1" that
-// would pass for a placeholder. Units spelled with a digit ("m2", "km2",
-// "CO2") are wording. A line that is not clean is never sent.
+// would pass for a placeholder, and no number word mask() left unread.
+// Units spelled with a digit ("m2", "km2", "CO2") are wording. A line that
+// is not clean is never sent.
 bool clean(const Masked &masked, const QStringList &names = {});
 
 // Puts the numbers back into a model's expression. Fails (empty result,
@@ -78,7 +86,12 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
 // ("N1 € - N2 %", "N1€-N2%"). A discount, a minus right before a percentage
 // that ends the line or stands before a separator, after money or a number
 // ("Jacke N1 € −N2%"), subtracts too; then the answer must take the
-// percentage off ("N1 * (1 - N2%)", "N1 - N2%"), and nothing else passes.
+// percentage off ("N1 * (1 - N2%)", "N1 - N2%"), and nothing else passes:
+// calc calculates the answer with trial numbers and the percentage must
+// come off exactly the amount before it, whatever else is added ("N1 + (1
+// - N2%)" does not). The square root of an even power is found in any
+// spelling and nesting, and a power of one is calculated: an exponent that
+// is no whole number ("^(2/4)") is a root too.
 bool signsKept(const QString &maskedLine, const QString &expression, const QStringList &names, QString *error = nullptr);
 // True when the model's expression uses every name sent with the line
 // (sent) and no other name of the notepad (known), read as the notepad

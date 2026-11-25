@@ -152,8 +152,9 @@ public:
     Q_INVOKABLE QVariantMap aiReplacement(int line);
     // Sends a line's sentence to the AI once more: only for a line that
     // shows what became of an earlier question (aiAgain in its map: the
-    // answer was rejected, no calculation, the request failed), also with
-    // the cursor in it. One request; false when nothing was asked. The
+    // answer was rejected, no calculation, the request failed, and there is
+    // an OpenRouter key), also with the cursor in it. One request; false
+    // when nothing was asked, and then nothing changed. The
     // earlier outcome stays remembered until the new answer is there.
     Q_INVOKABLE bool askAgain(int line);
     // Where the key comes from and goes to: the keyring in the app
