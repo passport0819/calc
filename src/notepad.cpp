@@ -626,8 +626,9 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
         asking();
         return map;
     }
-    // What became of the question is remembered; only that click asks again.
-    if (answered || m_aiFailed.contains(key)) {
+    // What became of the question is remembered; only that click asks again,
+    // and only with a key to ask with.
+    if ((answered || m_aiFailed.contains(key)) && aiHasKey()) {
         map["aiAgain"] = true;
         map["aiKey"] = key;
         map["aiMasked"] = masked.text;
@@ -1240,7 +1241,10 @@ bool Notepad::askAgain(int line) {
     // One at a time: a click waits for the answer to the one before.
     if (!map.value("aiAgain").toBool() || key.isEmpty() || !m_aiAgain.isEmpty() || m_aiAsking == key)
         return false;
-    aiHasKey(); // the client has the key from here on
+    // Without a key nothing could be asked: the click changes nothing (the
+    // client has the key from here on otherwise).
+    if (!aiHasKey())
+        return false;
     m_aiAgain = key;
     m_aiQueue.prepend(AiJob{key, map.value("aiMasked").toString(), map.value("aiNames").toStringList()});
     recalculate(0);
