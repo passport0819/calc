@@ -192,6 +192,7 @@ private:
         // 15 % off.
         QString percent;
         bool money; // its line is an amount of money ("Miete = 850 €")
+        bool dollars; // its result has US dollars in it ("Preis = 5 $", "Lohn = 20 $/h")
     };
     // A name's entry from the map of its line.
     static Env envOf(const QVariantMap &map, int line);

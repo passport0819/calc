@@ -415,7 +415,7 @@ private slots:
         QCOMPARE(c->fromValue(), QString("2"));
     }
 
-    // The converted value for the clipboard: the other field, as displayed.
+    // The converted value for the clipboard: the other field, without grouping.
     void copyConvertedIsTheOtherField() {
         QTemporaryDir dir;
         QScopedPointer<Converter> c(freshConverter(dir));
@@ -427,8 +427,8 @@ private slots:
         QCOMPARE(c->copyConverted(), QString("12"));
         c->setActiveField(0);
         keys(*c, "1 2 3 4");
-        QCOMPARE(c->copyConverted(), c->toValue());
-        QCOMPARE(c->copyConverted(), QString("3,134.36"));
+        QCOMPARE(c->toValue(), QString("3,134.36"));
+        QCOMPARE(c->copyConverted(), QString("3134.36"));
     }
 
     void activeFieldSwitching() {

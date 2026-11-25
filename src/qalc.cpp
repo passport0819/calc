@@ -2558,6 +2558,11 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         result.ratesSource = sources.join(QStringLiteral(", "));
         result.fixedRate = anyFixed && result.currencies.isEmpty();
     }
+    for (Unit *unit : resultUnits) {
+        bool isRated = false, isFixed = false;
+        result.dollars = result.dollars
+                         || (unit->isCurrency() && currencyOf(unit, d->rates, isRated, isFixed) == QLatin1String("USD"));
+    }
 
     // Cents that come to a euro or more are shown in euro: 5 ct × 30 is
     // 1.50 €. An amount just typed stays as typed, and the name of the line
@@ -2577,8 +2582,11 @@ Qalc::Result Qalc::evaluate(const QString &english) {
 
     result.ok = true;
     result.hasUnit = !resultUnits.empty();
-    if (Unit *unit = value.isUnit() ? value.unit() : typedAmountUnit(value))
+    if (Unit *unit = value.isUnit() ? value.unit() : typedAmountUnit(value)) {
         result.money = unit->isCurrency();
+        static Unit *const hour = CALCULATOR->getUnit("h");
+        result.time = hour && oneKind(unit, hour);
+    }
     result.text = d->show(value, autoPrefixes);
     if (!result.hasUnit && value.isNumber())
         result.number = d->print(value, NumberPrecision, false);

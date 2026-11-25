@@ -778,14 +778,49 @@ private slots:
         QCOMPARE(at(13).value("result").toString(), QString("100 SEK"));
         pad.setText("50 ct in USD\n2 € + 50 ct in $\n10 ct/kWh * 100 kWh in USD\nPreis = 5 $\nPreis + 50 ct\n"
                     "2 $ in ct\n1 US-Dollar + 5 ct\n5 $ 50 cents\n20 $ + 1 €\n5 $ 50\n5 $ 50 + 1 $\n2 CUP + 50 ct");
-        for (const int i : {0, 1, 2, 5, 6, 7})
+        // Line 4: the name holds dollars, so its cents are refused as well.
+        for (const int i : {0, 1, 2, 4, 5, 6, 7})
             QVERIFY2(refusedCents(i), qPrintable(at(i).value("result").toString() + at(i).value("message").toString()));
-        QCOMPARE(at(4).value("result").toString(), QString("4.50 €"));
         QCOMPARE(at(8).value("result").toString(), QString("17 €"));
         // "5 $ 50" stays refused: only the euro has that form.
         QCOMPARE(at(9).value("state").toString(), QString("error"));
         QCOMPARE(at(10).value("state").toString(), QString("error"));
         QCOMPARE(at(11).value("result").toString(), QString("0.58 €"));
+    }
+
+    // Owner's decision: cents beside dollars are refused, also when the
+    // dollars stand behind a name of a line above. Without a dollar,
+    // directly or through a name, cents stay euro cents.
+    void centsNextToDollarsThroughNames() {
+        QTemporaryDir dir;
+        writeFile(dir.filePath("rates.json"),
+                  ecbJson("2026-11-11", QDateTime::currentDateTimeUtc(), QJsonObject{{"USD", 1.25}}));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("x.json")),
+                        QUrl::fromLocalFile(dir.filePath("y.json")), QString());
+        Notepad pad(dir.filePath("settings.json"));
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
+        auto refusedCents = [&](int i) {
+            return at(i).value("state").toString() == "error" && at(i).value("result").toString().isEmpty()
+                   && at(i).value("message").toString().startsWith("Cents next to dollars");
+        };
+        pad.setText("Preis = 5 $\nPreis + 50 ct\nPreis + 50 cents\n50 Cent + Preis\nPreis in ct\nPreis - 5 ct\n"
+                    "Doppelt = Preis * 2\nDoppelt + 50 ct\nLohn = 20 $/h\nLohn * 1 h + 50 ct\n"
+                    "Preis * 2\nPreis + 1 $\nKaffee = 50 ct\nPreis + Kaffee");
+        QCOMPARE(at(0).value("result").toString(), QString("5 $"));
+        for (const int i : {1, 2, 3, 4, 5, 7, 9})
+            QVERIFY2(refusedCents(i), qPrintable(QString::number(i) + ": " + at(i).value("result").toString()
+                                                 + at(i).value("message").toString()));
+        QCOMPARE(at(6).value("result").toString(), QString("10 $"));
+        // Without cents typed in the line nothing changes.
+        QCOMPARE(at(10).value("result").toString(), QString("10 $"));
+        QCOMPARE(at(11).value("result").toString(), QString("6 $"));
+        // Cents of a line without dollars are euro cents, also beside dollars.
+        QCOMPARE(at(13).value("state").toString(), QString("ok"));
+        // Without any dollar, typed or through a name, nothing changes.
+        pad.setText("Preis = 5 €\nPreis + 50 ct\nUmgerechnet = 5 $ in €\nUmgerechnet + 50 ct");
+        QCOMPARE(at(1).value("result").toString(), QString("5.50 €"));
+        QCOMPARE(at(2).value("result").toString(), QString("4 €"));
+        QCOMPARE(at(3).value("result").toString(), QString("4.50 €"));
     }
 
     // The error names the currency without a rate, not "in".

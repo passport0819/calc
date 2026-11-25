@@ -126,7 +126,7 @@ public:
     Q_INVOKABLE bool handleKey(int key, const QString &text, int modifiers);
     // The active field's value without grouping, for the clipboard.
     Q_INVOKABLE QString copyText() const;
-    // The converted value (the other field) as displayed, for the clipboard.
+    // The converted value (the other field) without grouping, for the clipboard.
     Q_INVOKABLE QString copyConverted() const;
     // Puts a pasted plain number into the active field; false if it is none.
     Q_INVOKABLE bool paste(const QString &text);

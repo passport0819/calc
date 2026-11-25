@@ -1476,47 +1476,47 @@ private slots:
         QTest::addColumn<QString>("input");
         QTest::addColumn<QString>("writtenOut");
         const QList<QPair<const char *, const char *>> cases = {
-            {"1:30 h", "1 h 30 min"},
-            {"1:30h", "1 h 30 min"},
-            {"01:05 h", "1 h 5 min"},
-            {"0:45 h", "0 h 45 min"},
-            {"1:00 h", "1 h 0 min"},
-            {"23:59 h", "23 h 59 min"},
-            {"100:20 h", "100 h 20 min"},
-            {"1:30 Std", "1 h 30 min"},
-            {"1:30 Std.", "1 h 30 min"},
-            {"1:30 Stunden", "1 h 30 min"},
-            {"2:15 Stunde", "2 h 15 min"},
-            {"1:30 hours", "1 h 30 min"},
-            {"1:30 hour", "1 h 30 min"},
+            {"1:30 h", "1 h 30 min in h"},
+            {"1:30h", "1 h 30 min in h"},
+            {"01:05 h", "1 h 5 min in h"},
+            {"0:45 h", "0 h 45 min in h"},
+            {"1:00 h", "1 h 0 min in h"},
+            {"23:59 h", "23 h 59 min in h"},
+            {"100:20 h", "100 h 20 min in h"},
+            {"1:30 Std", "1 h 30 min in h"},
+            {"1:30 Std.", "1 h 30 min in h"},
+            {"1:30 Stunden", "1 h 30 min in h"},
+            {"2:15 Stunde", "2 h 15 min in h"},
+            {"1:30 hours", "1 h 30 min in h"},
+            {"1:30 hour", "1 h 30 min in h"},
             {"1:30 min", "1 min 30 s"},
             {"1:30 Min", "1 min 30 s"},
             {"1:30 Min.", "1 min 30 s"},
             {"1:30 Minuten", "1 min 30 s"},
             {"1:30 minutes", "1 min 30 s"},
             {"1:30 Minute", "1 min 30 s"},
-            // Wherever "1 h 30 min" works.
-            {"1:30 h * 3", "1 h 30 min * 3"},
-            {"3 * 1:30 h", "3 * (1 h 30 min)"},
-            {"8:30 h + 1:45 h", "8 h 30 min + 1 h 45 min"},
-            {"17:30 h - 8:45 h - 0:30 h", "17 h 30 min - 8 h 45 min - 30 min"},
+            // Wherever "1 h 30 min" works; a time that comes out is shown in hours.
+            {"1:30 h * 3", "1 h 30 min * 3 in h"},
+            {"3 * 1:30 h", "3 * (1 h 30 min) in h"},
+            {"8:30 h + 1:45 h", "8 h 30 min + 1 h 45 min in h"},
+            {"17:30 h - 8:45 h - 0:30 h", "17 h 30 min - 8 h 45 min - 30 min in h"},
             {"1:30 h × 20 €/h", "30 €"},
             {"20 €/h * 1:30 h", "30 €"},
             {"Arbeitszeit: 1:30 h × 20 €/h", "30 €"},
-            {"(1:30 h + 15 min) * 2", "(1 h 30 min + 15 min) * 2"},
+            {"(1:30 h + 15 min) * 2", "(1 h 30 min + 15 min) * 2 in h"},
             {"1:30 h in min", "90 min"},
             {"1:30 h in h", "1,5 h"},
             {"1:30 min in s", "90 s"},
-            {"-1:30 h", "-(1 h 30 min)"},
+            {"-1:30 h", "-(1 h 30 min) in h"},
             {"90 km / 1:30 h", "90 km / (1 h 30 min)"},
             {"90 km : 1:30 h", "90 km / (1 h 30 min)"},
-            {"1:30 h / 2", "1 h 30 min / 2"},
-            {"1:30 h/2", "1 h 30 min / 2"},
+            {"1:30 h / 2", "1 h 30 min / 2 in h"},
+            {"1:30 h/2", "1 h 30 min / 2 in h"},
             {"1:30 h pro Tag", "1 h 30 min pro Tag"},
-            {"1 d 1:30 h", "1 d 1 h 30 min"},
+            {"1 d 1:30 h", "1 d 1 h 30 min in h"},
             {"4:30 min/km", "4 min 30 s pro km"},
             {"4:30 min/km * 10 km", "2700 s"},
-            {"a = 1:30 h", "1 h 30 min"},
+            {"a = 1:30 h", "1 h 30 min in h"},
             // No unit of time, or a colon with spaces around it: a division.
             {"1:50", "1/50"},
             {"1:30", "1/30"},
@@ -1533,6 +1533,60 @@ private slots:
         QFETCH(QString, input);
         QFETCH(QString, writtenOut);
         sameAsWrittenOut(input, writtenOut);
+    }
+
+    // Owner's decision: a line with a clock time in hours shows the time it
+    // comes to in hours. Typed without a colon, in minutes, as a rate, as
+    // something else than a time or with a conversion, it shows as before.
+    void clockTimesInHours_data() {
+        QTest::addColumn<QString>("input");
+        QTest::addColumn<QString>("result");
+        const QList<QPair<const char *, const char *>> cases = {
+            {"1:30 h", "1.5 h"},
+            {"1:30 h * 3", "4.5 h"},
+            {"8:30 h + 1:45 h", "10.25 h"},
+            {"3 * 1:30 h", "4.5 h"},
+            {"1:30 Std", "1.5 h"},
+            {"2:15 Stunden", "2.25 h"},
+            {"1:30 hours", "1.5 h"},
+            {"0:45 h", "0.75 h"},
+            {"-1:30 h", "−1.5 h"},
+            {"1:30 h / 2", "0.75 h"},
+            {"1:30 h + 15 min", "1.75 h"},
+            {"17:30 h - 8:45 h - 0:30 h", "8.25 h"},
+            {"1:30 h +", "1.5 h"},
+            // As before.
+            {"1 h 30 min", "90 min"},
+            {"1:30 min", "90 s"},
+            {"4:30 min/km", "4.5 min/km"},
+            {"1:30 h in min", "90 min"},
+            {"1:30 h in s", "5,400 s"},
+            {"1:30 h × 20 €/h", "30 €"},
+            {"90 km / 1:30 h", "1 km/min"},
+            {"1:30 h / 30 min", "3"},
+            {"1:30 h pro Tag", "0.0625"},
+        };
+        for (const auto &c : cases)
+            QTest::newRow(c.first) << QString::fromUtf8(c.first) << QString::fromUtf8(c.second);
+    }
+
+    void clockTimesInHours() {
+        QFETCH(QString, input);
+        QFETCH(QString, result);
+        QCOMPARE(line(input).value("result").toString(), result);
+    }
+
+    // A name of such a line holds the time; what it is shown in changes
+    // nothing below.
+    void clockTimesInHoursWithNames() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Dauer = 1:30 h\nDauer * 2\nDauer in min\nDauer + 1:30 h\nDauer + 30 min");
+        auto at = [&pad](int i) { return pad.lines().at(i).toMap().value("result").toString(); };
+        QCOMPARE(at(0), QString("1.5 h"));
+        QCOMPARE(at(1), QString("3 h"));
+        QCOMPARE(at(2), QString("90 min"));
+        QCOMPARE(at(3), QString("3 h"));
+        QVERIFY2(at(4) == QString("2 h") || at(4) == QString("120 min"), qPrintable(at(4)));
     }
 
     void clockTimesRefused_data() {
@@ -1632,7 +1686,6 @@ private slots:
             {"100 € + 19 % VAT", "119 €"},
             {"100 € + 19 % Mehrwertsteuer", "119 €"},
             {"100 € + 19 % Umsatzsteuer", "119 €"},
-            {"100 € + 19 % Skonto", "119 €"},
             {"100 € - 2 % Skonto", "98 €"},
             {"100 € minus 2 % Skonto", "98 €"},
             {"100 € + 7,5 % MwSt", "107,50 €"},
@@ -1667,7 +1720,10 @@ private slots:
               "100 € + 19 % USTA", "MwSt 100 € + 19 %", "100 € MwSt + 19 %", "100 € + 2 €/kg 19 % MwSt",
               "100 € + 19 % Rabatt", "100 € + MwSt",
               // Taking a tax off with minus gives not the net price: 119 € - 19 % is 96.39 €.
-              "119 € - 19 % MwSt", "119 € minus 19 % USt", "119 € - 19 % VAT"})
+              "119 € - 19 % MwSt", "119 € minus 19 % USt", "119 € - 19 % VAT",
+              // A cash discount is only ever taken off: 100 € + 2 % Skonto is no price.
+              "100 € + 19 % Skonto", "100 € + 2 % Skonto", "100 € plus 2 % Skonto", "100 € + 2 % skonto",
+              "100 + 2 % Skonto", "100 € + 19 % MwSt + 2 % Skonto", "(100 € + 2 % Skonto) * 2"})
             QTest::newRow(input) << QString::fromUtf8(input);
     }
 
@@ -1801,7 +1857,7 @@ private slots:
         }
         QCOMPARE(line("20 € + 50 cents").value("result").toString(), QString("20.50 €"));
         QCOMPARE(line("50 cents + 2 €").value("result").toString(), QString("2.50 €"));
-        QCOMPARE(line("99 ct * 3").value("result").toString(), QString("297 ct"));
+        QCOMPARE(line("99 ct * 3").value("result").toString(), QString("2.97 €"));
         // Words without a number have no amounts to refuse.
         QCOMPARE(line("dollars and cents").value("message").toString(), QString("No exchange rate for “dollars”"));
         // Other currencies are as before: no rate here, nothing about cents.

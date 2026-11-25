@@ -3099,8 +3099,7 @@ private slots:
         press(Qt::Key_C, Qt::ControlModifier);
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("1234"));
         press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
-        QCOMPARE(QGuiApplication::clipboard()->text(), QString("3,134.36"));
-        QCOMPARE(QGuiApplication::clipboard()->text(), m_converter->toValue());
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("3134.36"));
         clickKey("field1");
         press(Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("1,234"));
@@ -3430,7 +3429,7 @@ private slots:
         choose(find("key_field0"), "displayMenuCopy");
         QCOMPARE(clipboard->text(), QString("1234"));
         choose(find("key_field1"), "displayMenuCopy");
-        QCOMPARE(clipboard->text(), QString("3,134.36"));
+        QCOMPARE(clipboard->text(), QString("3134.36"));
         QCOMPARE(m_converter->activeField(), 0);
         clipboard->setText("2,5");
         choose(find("key_field0"), "displayMenuPaste");

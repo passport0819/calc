@@ -44,6 +44,11 @@ public:
         bool hasUnit = false;
         // An amount of money ("850 €"), not a price per unit.
         bool money = false;
+        // The result has US dollars in it, as an amount or in a price per
+        // unit ("5 $", "20 $/h").
+        bool dollars = false;
+        // An amount of time in one unit ("90 min", "1.5 h"), not a rate.
+        bool time = false;
         // The currencies a rate was needed for ("USD"), and the date and
         // source of the oldest of their rates: ratesSource is "ECB",
         // "market" or "ECB, market". fixedRate: only old euro currencies

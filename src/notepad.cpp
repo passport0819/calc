@@ -478,6 +478,8 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
             r.placeholders.insert(Qalc::referenceName(slot), e.name);
         if (e.money)
             r.context.moneyReferences.insert(Qalc::referenceName(slot));
+        if (e.dollars)
+            r.context.dollarReferences.insert(Qalc::referenceName(slot));
         r.used << slot;
         r.names << at;
     }
@@ -509,7 +511,7 @@ int Notepad::Resolved::typedAt(int at) const {
 
 Notepad::Env Notepad::envOf(const QVariantMap &map, int line) {
     return Env{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString(),
-               map.value("money").toBool()};
+               map.value("money").toBool(), map.value("dollars").toBool()};
 }
 
 QString Notepad::reuseKey(int index, const QString &line, const Names &names) const {
@@ -808,7 +810,20 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         return map;
     }
 
-    const Qalc::Result r = Qalc::instance().evaluate(t.english);
+    Qalc::Result r = Qalc::instance().evaluate(t.english);
+    // Owner's decision: a line with a clock time in hours ("1:30 h * 3")
+    // shows the time it comes to in hours (4.5 h), as "in h" typed after it
+    // would; read as it was typed. A conversion typed wins.
+    if (r.ok && r.time && t.clockHours && t.conversionAt < 0) {
+        Qalc::Result hours = Qalc::instance().evaluate(t.english + QStringLiteral(" to h"));
+        if (hours.ok && hours.time) {
+            hours.readAs = r.readAs;
+            r = hours;
+        } else {
+            // What a name of the line holds is the last calculation's.
+            r = Qalc::instance().evaluate(t.english);
+        }
+    }
     Q_UNUSED(index)
     if (!r.ok) {
         map["state"] = QStringLiteral("error");
@@ -826,6 +841,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     map["readAs"] = readAs;
     map["hasUnit"] = r.hasUnit;
     map["money"] = r.money;
+    if (r.dollars)
+        map["dollars"] = true;
     // "Rabatt = 15 %": a name for a percentage, used as one below. Only a
     // line that is exactly a number and a percent sign or word, not a
     // share calculated ("15 % von 200"); any space between them (a no-break

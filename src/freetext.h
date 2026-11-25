@@ -42,8 +42,9 @@ public:
         QString unknownWord;
         // A currency was typed that calc has no exchange rate for.
         bool currency = false;
-        // The line has dollars and cents ("20 $ + 50 cents"): calc's cent is
-        // the euro's, so the line is refused.
+        // The line has dollars and cents ("20 $ + 50 cents"), the dollars
+        // typed or through a name (Context::dollarReferences): calc's cent
+        // is the euro's, so the line is refused.
         bool centsWithDollars = false;
         // A number, a reference or a constant appears, so the line is meant
         // as a calculation rather than as a note.
@@ -54,6 +55,9 @@ public:
         // Where the conversion word ("in", "to", "→") starts in the input;
         // -1 without a conversion.
         int conversionAt = -1;
+        // A clock time in hours was read ("1:30 h"): a time the line comes
+        // to is shown in hours (1.5 h), unless a conversion says otherwise.
+        bool clockHours = false;
         // Money and a unit next to each other with no operator between them
         // ("45 € Bar", "Monat 50 €", "(20 €) h"), as typed; empty for none.
         // libqalculate would multiply the two, so nothing may be calculated
@@ -73,6 +77,9 @@ public:
     struct Context {
         // References ("zzcalcref3") that hold an amount of money.
         QSet<QString> moneyReferences;
+        // References whose value has US dollars in it ("5 $", "20 $/h"):
+        // cents typed beside one are refused, as beside a typed dollar.
+        QSet<QString> dollarReferences;
         // Words calc reads itself that a line above tried to use as a name,
         // in lower case ("stunden" after "Stunden = 8"). One of them used
         // bare is most likely that name: at the start, behind an operator or

@@ -625,7 +625,8 @@ bool spaceGrouped(const QList<Token> &tokens, int first, int *last) {
 }
 
 // The name of a tax or a discount, as a label after a percentage: 1 for a
-// tax, which is added ("100 € + 19 % MwSt"), 2 for the cash discount.
+// tax, which is added ("100 € + 19 % MwSt"), 2 for the cash discount, which
+// is taken off ("100 € - 2 % Skonto").
 int percentLabel(const QString &word) {
     static const QSet<QString> taxes = {"mwst", "mwst.", "ust", "ust.", "mehrwertsteuer", "umsatzsteuer", "vat"};
     const QString w = lower(word);
@@ -921,12 +922,14 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             t.kind = Kind::Unit;
 
     // Cents next to dollars: calc's cent is the euro's, and which one is
-    // meant here calc does not know.
+    // meant here calc does not know. The dollars may be typed or stand
+    // behind a name of a line above ("Preis = 5 $", "Preis + 50 ct").
     {
         static const QSet<QString> cents = {"cent", "cents", "ct"};
         bool dollar = false, cent = false;
         for (const Token &t : std::as_const(tokens)) {
-            dollar = dollar || (!t.space && t.english == QLatin1String("USD"));
+            dollar = dollar || (!t.space && t.english == QLatin1String("USD"))
+                     || (!t.space && t.kind == Kind::Value && context.dollarReferences.contains(t.text));
             cent = cent || (!t.space && t.english == QLatin1String("eurocent") && cents.contains(lower(t.text)));
         }
         out.centsWithDollars = dollar && cent;
@@ -1133,9 +1136,10 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
 
     // "100 € + 19 % MwSt", "100 € - 2 % Skonto": the tax's or discount's name
     // is only a label after a percentage added to or taken off what stands
-    // before it, where a sum goes on or ends. A tax is never taken off: "119 €
-    // - 19 %" is not the net price. Anywhere else, and without a percentage,
-    // the word is not understood.
+    // before it, where a sum goes on or ends. A tax is only ever added: "119
+    // € - 19 %" is not the net price. A cash discount is only ever taken
+    // off: "100 € + 2 % Skonto" is no price. Anywhere else, and without a
+    // percentage, the word is not understood.
     for (int i = 0; i < tokens.size(); ++i) {
         const int label = tokens.at(i).space || tokens.at(i).kind != Kind::Unknown ? 0 : percentLabel(tokens.at(i).text);
         if (!label)
@@ -1150,7 +1154,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         };
         if (base < 0 || tokens.at(percent).kind != Kind::Postfix || tokens.at(percent).english != QLatin1String("%")
             || tokens.at(number).kind != Kind::Number
-            || !(isSign(sign, "+") || (label == 2 && isSign(sign, "-")))
+            || !isSign(sign, label == 1 ? "+" : "-")
             || !QList<Kind>{Kind::Number, Kind::Value, Kind::Unit, Kind::Currency, Kind::Close, Kind::Postfix}
                     .contains(tokens.at(base).kind)
             || !(next < 0 || tokens.at(next).kind == Kind::Close || tokens.at(next).kind == Kind::Candidate
@@ -1415,6 +1419,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         }
         tokens[i].kind = Kind::Unit;
         tokens[i].english = tokens.at(u).english;
+        out.clockHours = out.clockHours || tokens.at(u).english == QLatin1String("h");
         tokens[u].english = tokens.at(u).english == QLatin1String("h") ? QStringLiteral("min") : QStringLiteral("s");
         // "4:30 min/km": the rate belongs to the whole time. Not after a
         // division ("90 km / 4:30 min/km"), where it could be either.

@@ -911,8 +911,12 @@ QString Converter::copyText() const {
     return text;
 }
 
+// Without grouping, like copyText(): "1,234" pasted back could be read as
+// 1.234 where a decimal comma is the rule.
 QString Converter::copyConverted() const {
-    return m_activeField == 0 ? m_toValue : m_fromValue;
+    QString text = m_activeField == 0 ? m_toValue : m_fromValue;
+    text.remove(QLatin1Char(','));
+    return text;
 }
 
 bool Converter::paste(const QString &text) {
