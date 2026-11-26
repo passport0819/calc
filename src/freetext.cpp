@@ -1827,6 +1827,20 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         }
         return int(tokens.size()) - 1;
     };
+    // What tokens from one to another become, for libqalculate.
+    auto englishOf = [&tokens](int from, int to) {
+        QString s;
+        for (int j = from; j <= to; ++j) {
+            const Token &t = tokens.at(j);
+            if (t.space || t.english.isEmpty())
+                continue;
+            // "m²" is "m^2", the power written to its unit.
+            if (!s.isEmpty() && t.kind != Kind::Postfix)
+                s += QLatin1Char(' ');
+            s += t.english;
+        }
+        return s;
+    };
     // What ends at token end, and where it starts.
     auto endingAt = [&](int end, int &start) {
         start = end;
@@ -1925,21 +1939,33 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             // "(2 h) 20 €/h": an amount times its price is money. Money
             // divided by a plain number is no price ("Monat 50 € / 2"), nor
             // is money per a unit of another kind than the one before it
-            // ("kg 50 € / h" is kg·€/h, re-audit F-017).
+            // ("kg 50 € / h" is kg·€/h, re-audit F-017), or per a unit of
+            // another power ("(2 m²) 20 €/m" is m·€, CodeRabbit): the amount
+            // divided by the unit it is priced per must be a plain number.
+            // Its size: a negative amount is one of its kind too.
             if (right == Side::Money) {
                 const int slash = nextSolid(tokens, to + 1);
                 const int per = isOperator(slash, "/") ? nextSolid(tokens, slash + 1) : -1;
                 int perEnd = per;
-                if (per >= 0 && startingAt(per, perEnd) == Side::Unit) {
-                    bool sameKind = false;
-                    for (int a = from; a <= i && !sameKind; ++a)
-                        for (int b = per; b <= perEnd && !sameKind; ++b)
-                            sameKind = isPlainUnit(a) && isPlainUnit(b)
-                                       && (tokens.at(a).english == tokens.at(b).english
-                                           || (unitRatio() && unitRatio()(tokens.at(a).english, tokens.at(b).english) > 0));
-                    if (sameKind)
-                        continue;
+                bool perUnit = per >= 0 && startingAt(per, perEnd) == Side::Unit;
+                // With its power: "€/m²", "€/m^2", "€/m^(2)". Any other
+                // power is no price per unit.
+                const int power = perUnit ? nextSolid(tokens, perEnd + 1) : -1;
+                if (power >= 0 && tokens.at(power).kind == Kind::Postfix
+                    && tokens.at(power).english.startsWith(QLatin1Char('^'))) {
+                    perEnd = power;
+                } else if (isOperator(power, "^")) {
+                    const int k = nextSolid(tokens, power + 1);
+                    const bool open = k >= 0 && tokens.at(k).kind == Kind::Open;
+                    const int e = open ? nextSolid(tokens, k + 1) : k;
+                    const int close = open && e >= 0 ? nextSolid(tokens, e + 1) : e;
+                    perUnit = e >= 0 && tokens.at(e).kind == Kind::Number && close >= 0
+                              && (!open || tokens.at(close).kind == Kind::Close);
+                    perEnd = close;
                 }
+                if (perUnit && unitRatio()
+                    && unitRatio()(QStringLiteral("abs(%1)").arg(englishOf(from, i)), englishOf(per, perEnd)) > 0)
+                    continue;
             }
             out.moneyUnit = typed(from, to);
         }

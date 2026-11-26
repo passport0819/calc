@@ -3000,6 +3000,14 @@ private slots:
             {"20 € pi h", "20 € pi h"},
             {"20 € (2 pi) h", "20 € (2 pi) h"},
             {"h pi 20 €", "h pi 20 €"},
+            // CodeRabbit: a price is per the whole unit of the amount, its
+            // power too: an area times a price per length is m·€.
+            {"(2 m²) 20 €/m", "(2 m²) 20 €"},
+            {"(2 m) 20 €/m²", "(2 m) 20 €"},
+            {"(2 m^2) 20 €/m", "(2 m^2) 20 €"},
+            {"(2 m²) 20 €/(1 m)", "(2 m²) 20 €"},
+            {"(2 m) 20 €/m^(2)", "(2 m) 20 €"},
+            {"(2 m) 20 €/m^-1", "(2 m) 20 €"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.named);
@@ -3094,6 +3102,15 @@ private slots:
             {"(10 € / 5 € + 1) h", "3 h"},
             {"20 € pi", "62.83 €"},
             {"(2 pi) 20 €", "125.66 €"},
+            // CodeRabbit: the same unit with the same power, or one of its
+            // kind.
+            {"(2 m²) 20 €/m²", "40 €"},
+            {"(2 m × 3 m) 20 €/m²", "120 €"},
+            {"(2 h) 20 €/h", "40 €"},
+            {"(-2 h) 20 €/h", "−40 €"},
+            {"(2 m²) 20 €/cm²", "400,000 €"},
+            {"(2 m²) 20 €/m^2", "40 €"},
+            {"(2 m²) 20 €/m^(2)", "40 €"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.result);
@@ -3397,6 +3414,15 @@ private slots:
             {"20 °C / 2 + 5 K in °F", "~"},
             {"(20 °C + 5 K) / 2 in °C", "~"},
             {"-(20 °C + 5 K) in °C", "~"},
+            // CodeRabbit: a constant or a root is a factor too ("20 °C × pi
+            // + 5 K in °C" was 652.8 °C).
+            {"20 °C / pi + 5 K in °C", "~"},
+            {"20 °C * pi + 5 K in °C", "~"},
+            {"20 °C * e + 5 K in °F", "~"},
+            {"pi * 20 °C + 5 K in °C", "~"},
+            {"20 °C * sqrt(2) + 5 K in °C", "~"},
+            {"20 °C * √2 + 5 K in °C", "~"},
+            {"20 °C / (2 pi) + 5 K in °C", "~"},
             // No difference, or not onto a scale: as before.
             {"20 °C / 2", "10 °C"},
             {"20 °C / 2 in °F", "50 °F"},

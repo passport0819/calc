@@ -71,6 +71,10 @@ struct Temperatures {
     double scales = 0;       // temperatures of a scale, the subtracted ones negative
     bool subtracted = false; // one was subtracted
     bool kelvins = false;    // kelvins take part
+    // Multiplied or divided by a factor without units that is no plain
+    // number ("20 °C × pi", "20 °C / √2"): scaled by an amount not worked
+    // out here.
+    bool otherFactor = false;
     bool any() const { return scales != 0 || subtracted || kelvins; }
     // "30 °C − 20 °C", "300 K − 20 °C": no temperature. "30 °C − 20 °C +
     // 10 °C + 5 K" is one again.
@@ -81,7 +85,7 @@ struct Temperatures {
     // a multiple, a negative one ("−(20 °C + 5 K)"). Beside kelvins
     // libqalculate scales the 273.15 K of the scale's zero with it, so
     // "20 °C / 2 + 5 K in °C" would be −121.575 °C.
-    bool scaled() const { return scales != 0 && std::abs(scales - 1) > 1e-9; }
+    bool scaled() const { return scales != 0 && (otherFactor || std::abs(scales - 1) > 1e-9); }
 };
 
 // What a notepad reference was typed as ("6.5 L / 100 km"), where its value
@@ -570,6 +574,7 @@ Temperatures temperaturesIn(const MathStructure &m) {
             t.scales += term.scales;
             t.subtracted = t.subtracted || term.subtracted || term.scales < 0;
             t.kelvins = t.kelvins || term.kelvins;
+            t.otherFactor = t.otherFactor || term.otherFactor;
         }
         return t;
     }
@@ -580,6 +585,7 @@ Temperatures temperaturesIn(const MathStructure &m) {
         // and other units; anything else is no amount of temperature.
         double by = 1;
         int found = 0;
+        bool other = false;
         for (size_t i = 0; i < m.size(); ++i) {
             if (m[i].isNumber()) {
                 const double number = m[i].number().floatValue();
@@ -592,14 +598,23 @@ Temperatures temperaturesIn(const MathStructure &m) {
                 continue;
             }
             const Temperatures factor = temperaturesIn(m[i]);
-            if (!factor.any())
+            if (!factor.any()) {
+                // A constant, a root, a function of numbers: a number all
+                // the same, but not one known here ("20 °C × pi + 5 K in
+                // °C" was 652.8 °C). Other units change no temperature.
+                other = other || m[i].containsType(STRUCT_UNIT, false, true, true) == 0;
                 continue;
+            }
             if (m.isDivision() && i > 0)
                 return {};
             ++found;
             t = factor;
         }
-        return found == 1 ? scaled(t, by) : Temperatures();
+        if (found != 1)
+            return {};
+        t = scaled(t, by);
+        t.otherFactor = t.otherFactor || other;
+        return t;
     }
     // The size of a difference is one too.
     if (m.isFunction() && m.size() == 1 && m.function() == CALCULATOR->getActiveFunction("abs"))
