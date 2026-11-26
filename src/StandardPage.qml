@@ -295,6 +295,19 @@ Item {
             }
         }
 
+        // An answer kept with "Always" or "Forget" could not be written
+        // (review F-011): said here, where it was clicked.
+        Label {
+            objectName: "notepadNotSaved"
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            visible: !notepad.settingsSaved
+            wrapMode: Text.WordWrap
+            color: theme.error
+            text: qsTr("The settings could not be saved: after a restart your choices may be as they were before.")
+        }
+
         // How the line with the cursor was read, or what calc asks about it.
         // Nothing in it lies over anything else, down to 320 px: buttons
         // that do not fit beside each other wrap onto another row, and the

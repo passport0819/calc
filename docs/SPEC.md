@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.8.0.
+This spec describes calc 0.8.1.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -178,9 +178,9 @@ as main-row keys. Both Return and Enter mean `=`.
   …, the AI fallback is off this time", and the next save writes
   `"enabled": false` there, keeps every other key and moves nothing aside. A
   missing `ai` or `enabled` (also a key spelt `Enabled`) means on.
-  Since 0.8.0 a save that fails (on a full disk, for example) is said in the AI settings dialog under the switch ("The
-  settings could not be saved: after a restart this switch may be as it
-  was before."), until a later save works; that save writes the switch.
+  Since 0.8.0 a save that fails (on a full disk, for example) is said in the AI settings dialog under the switch, and
+  since 0.8.1 also in the notepad above the info bar ("The settings could not be saved: after a restart your
+  choices may be as they were before."), until a later save works; that save writes the switch and the choices.
 - `copyText()` returns the display value without grouping (QML puts it on the
   clipboard). `paste(text)` returns false if the text is not one number, and
   the display stays as it was (Windows shows "Invalid input" only in some
@@ -340,11 +340,20 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   = "40 °C", in °F "104 °F"). With kelvins, a part, multiple or negative
   of a temperature is refused onto a scale too, with "A scaled temperature
   cannot be converted to …" (20 °C / 2 + 5 K in °C, −(20 °C + 5 K) in °C);
-  20 °C / 2 alone stays "10 °C". A name holds the single temperature its line
-  shows and converts like one: with Innen = 21 °C, "Innen in °F" =
-  "69.8 °F" and "Innen in K" = "294.15 K"; with D = 30 °C − 20 °C (shown
-  "10 °C"), "D in °F" = "50 °F"; with Ts = 20 °C + 5 K, "Ts in °F" =
-  "77 °F". A sum of two scales is refused ("Cannot add °F and °C").
+  20 °C / 2 alone stays "10 °C". Since 0.8.1 the same sums and parts are
+  refused without a conversion and converted to kelvins too, since
+  libqalculate counts each temperature from absolute zero (20 °C + 20 °C +
+  5 K was "591.3 K", 20 °C / 2 + 5 K "151.575 K", (20 °C + 5 K) × 2
+  "596.3 K"): "Temperatures cannot be added together, only kelvins to
+  one" and "A scaled temperature cannot be added to kelvins". A name holds
+  the single temperature its line shows and converts like one: with Innen
+  = 21 °C, "Innen in °F" = "69.8 °F" and "Innen in K" = "294.15 K"; with
+  Ts = 20 °C + 5 K, "Ts in °F" = "77 °F". Since 0.8.1 a name worked out as
+  a difference converts like the difference typed: with D = 30 °C − 20 °C
+  (shown "10 °C"), "D in °C" = "10 °C", but "D in °F" and "D in K" are
+  refused (0.8.0 showed 50 °F and 283.15 K), and so is "D + 2 K" ("A
+  temperature difference cannot be added to kelvins"; it would be counted
+  from absolute zero, 285.15 K). A sum of two scales is refused ("Cannot add °F and °C").
 - A conversion is ok only when the result is an amount of exactly the
   target with its powers, or of a whole power of it ((5 kg)² in lb =
   "121.5090226191843 lb²"). "1 m in ft²" and "1 L in m²" are "Cannot
@@ -396,8 +405,9 @@ Errors (exact texts):
   temperatures cannot be converted to °C" and "A scaled temperature
   cannot be converted to °C" (since 0.8.0, with the target's
   name; see "Temperatures" above).
-- Since 0.8.0: "Cents next to dollars: calc does not know which cents.
-  Write them as dollars or euros (0.50 $, 0.50 €)" (see "Currencies");
+- Since 0.8.0 (worded so since 0.8.1): "Cents next to a currency other
+  than the euro: calc does not know which cents. Write them in that
+  currency or in euros (0.50 $, 0.50 €)" (see "Currencies");
   "“45 € Bar”: write × or / between money and unit, or leave the unit out"
   (see "Money beside a unit"); "“Stunden” was not accepted as a name above;
   it is read as the unit hour" (see "Names").
@@ -593,18 +603,21 @@ fit.
   German/English names ("Euro", "Dollar", "US-Dollar", "Franken",
   "Schweizer Franken", "Pfund Sterling", "Yen", "Bitcoin", "Cent"/"ct" =
   euro cent …, list in `freetext.cpp`). "cent", "cents", "Cent" and "ct"
-  are euro cents, as in 0.6.4, also beside or converted to a currency
-  that is no dollar ("50 ct in GBP" = "0.43 £" with the rates that ship
-  with libqalculate). Since 0.8.0 cents next to any dollar are refused,
+  are euro cents, as in 0.6.4, beside euros. Since 0.8.1 they are refused
+  beside and converted to every other currency as well ("50 £ + 50 cents"
+  was "58.79 €", "50 ct in GBP" "0.43 £", "5 CHF + 50 ct" "5.78 €"), with
+  the message below. Since 0.8.0 cents next to any dollar are refused,
   because which cents are meant calc cannot know: every currency
   libqalculate names a dollar counts (USD, CAD, AUD, NZD, HKD, SGD, TWD
   …), typed or behind a name. "50 $ + 50 cents", "50 ct in $", "50 ct in
   USD", "50 CAD + 50 ct", "50 ct in CAD", "50 ct in AUD", "5 NZD + 20
   cents", "50 ct in HKD", "50 ct in SGD", "50 ct in TWD", and dollars
   behind a name (with Preis = 5 $ or Preis = 5 CAD, "Preis + 50 ct"; with
-  Lohn = 20 $/h, "3 h × Lohn + 50 ct") show "Cents next to dollars: calc
-  does not know which cents. Write them as dollars or euros (0.50 $,
-  0.50 €)". "Pfund" asks between
+  Lohn = 20 $/h, "3 h × Lohn + 50 ct") show "Cents next to a currency
+  other than the euro: calc does not know which cents. Write them in that
+  currency or in euros (0.50 $, 0.50 €)"; since 0.8.1 the same for pounds
+  and every other currency, typed or behind a name ("Preis = 5 £", "Preis
+  + 50 ct"). "Pfund" asks between
   pound, German Pfund and pound sterling. A currency without a rate is an
   error ("No exchange rate for “Franken”"). Money is shown like the
   converter shows it (the currency's minor units). Every currency result
@@ -1227,7 +1240,11 @@ and `hyprctl` there) one `hyprctl --batch` call
 makes the window floating and pins it (above the tiled windows, on every
 workspace); each step is sent in both the Lua and the classic dispatch
 syntax, since Hyprland takes only one of them. Switching it off unpins the
-window, which stays floating. On X11 the window gets
+window, which stays floating. Since 0.8.1 opening the navigation pane asks
+Hyprland (`hyprctl clients -j`, half a second at most) whether calc's
+window (found by its process id) is pinned and shows that, since a
+Hyprland shortcut may have pinned or unpinned it; no answer, or no window
+of calc's, changes nothing. On X11 the window gets
 `Qt::WindowStaysOnTopHint`. Other Wayland desktops give a program no way
 to do it: there the entry is disabled, with the tooltip "Only on Hyprland
 (with hyprctl) and on X11: other Wayland desktops do not let a program

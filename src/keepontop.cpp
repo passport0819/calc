@@ -2,6 +2,9 @@
 
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QWindow>
@@ -10,6 +13,17 @@ KeepOnTop::KeepOnTop(QObject *parent)
     : QObject(parent), m_backend(detect()),
       m_runner([](const QString &program, const QStringList &arguments) {
           return QProcess::startDetached(program, arguments);
+      }),
+      m_reader([](const QString &program, const QStringList &arguments) {
+          QProcess process;
+          process.start(program, arguments);
+          // The menu waits for this: half a second at most.
+          if (!process.waitForFinished(500) || process.exitStatus() != QProcess::NormalExit) {
+              process.kill();
+              process.waitForFinished(100);
+              return QByteArray();
+          }
+          return process.readAllStandardOutput();
       }) {}
 
 KeepOnTop::Backend KeepOnTop::detect() {
@@ -55,6 +69,27 @@ void KeepOnTop::setOn(bool on) {
     emit onChanged();
 }
 
+void KeepOnTop::refresh() {
+    if (m_backend != Hyprland)
+        return;
+    // A request, not a dispatch: the same with a hyprland.lua and a
+    // hyprland.conf.
+    const QJsonDocument clients =
+        QJsonDocument::fromJson(m_reader(QStringLiteral("hyprctl"), {QStringLiteral("clients"), QStringLiteral("-j")}));
+    const qint64 pid = QCoreApplication::applicationPid();
+    for (const QJsonValue &client : clients.array()) {
+        const QJsonObject window = client.toObject();
+        if (window.value(QLatin1String("pid")).toInteger(-1) != pid || !window.contains(QLatin1String("pinned")))
+            continue;
+        const bool pinned = window.value(QLatin1String("pinned")).toBool();
+        if (pinned != m_on) {
+            m_on = pinned;
+            emit onChanged();
+        }
+        return;
+    }
+}
+
 QString KeepOnTop::unavailableReason() const {
     return available() ? QString()
                        : tr("Only on Hyprland (with hyprctl) and on X11: other Wayland desktops "
@@ -74,4 +109,8 @@ void KeepOnTop::setBackend(Backend backend) {
 
 void KeepOnTop::setRunner(Runner runner) {
     m_runner = std::move(runner);
+}
+
+void KeepOnTop::setReader(Reader reader) {
+    m_reader = std::move(reader);
 }

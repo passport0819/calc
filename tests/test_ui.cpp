@@ -19,7 +19,10 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 
+#include <csignal>
 #include <ctime>
+
+#include <sys/resource.h>
 
 #include "calcengine.h"
 #include "converter.h"
@@ -51,6 +54,9 @@ class UiTests : public QObject {
     Session *m_session = nullptr;
     Notepad *m_notepad = nullptr;
     KeepOnTop *m_keepOnTop = nullptr;
+    // What the fake "hyprctl clients -j" answers; empty: no answer.
+    QByteArray m_hyprClients;
+    QList<QStringList> m_hyprReads;
     // What KeepOnTop would have run; the tests never reach a compositor.
     QList<QStringList> m_commands;
     QString m_startMode;
@@ -397,6 +403,11 @@ private slots:
         m_keepOnTop->setRunner([this](const QString &program, const QStringList &arguments) {
             m_commands << QStringList{program} + arguments;
             return true;
+        });
+        // The tests never ask the real Hyprland what is pinned.
+        m_keepOnTop->setReader([this](const QString &program, const QStringList &arguments) {
+            m_hyprReads << QStringList{program} + arguments;
+            return m_hyprClients;
         });
 
         m_engine = new QQmlApplicationEngine;
@@ -3544,6 +3555,94 @@ private slots:
         QTRY_VERIFY(!tipShown());
         m_keepOnTop->setBackend(KeepOnTop::Hyprland);
         closePopups();
+        resize(400, 640);
+    }
+
+    // Review F-011, FEAT-001: when a choice cannot be saved, the notepad
+    // says so itself, and so do the AI settings, in words that fit any
+    // choice; the next save that works takes the notice away.
+    void unsavedSettingsAreSaidInTheNotepad() {
+        setMode("standard");
+        QQuickItem *notice = nullptr;
+        for (QQuickItem *item : allItems())
+            if (item->objectName() == QLatin1String("notepadNotSaved"))
+                notice = item;
+        QVERIFY(notice);
+        QVERIFY(!notice->isVisible());
+        const bool before = m_notepad->aiEnabled();
+        {
+            // No file may grow: writing settings.json fails.
+            const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+            rlimit limit {};
+            QVERIFY(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+            const rlimit old = limit;
+            limit.rlim_cur = 0;
+            QVERIFY(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+            m_notepad->setAiEnabled(!before);
+            QVERIFY(setrlimit(RLIMIT_FSIZE, &old) == 0);
+            std::signal(SIGXFSZ, handler);
+        }
+        // The warning that comes with it is expected.
+        QVERIFY(!s_warnings.isEmpty() && s_warnings.last().contains("cannot save"));
+        s_warnings.clear();
+        QVERIFY(!m_notepad->settingsSaved());
+        QTRY_VERIFY(notice->isVisible());
+        QCOMPARE(notice->property("text").toString(),
+                 QString("The settings could not be saved: after a restart your choices may be as they were before."));
+        m_notepad->setAiEnabled(before);
+        QVERIFY(m_notepad->settingsSaved());
+        QTRY_VERIFY(!notice->isVisible());
+    }
+
+    // Review FEAT-002: opening the menu takes over what Hyprland says about
+    // calc's window, which a shortcut may have pinned or unpinned; a window
+    // that is not found or no answer changes nothing.
+    void keepOnTopFollowsHyprland() {
+        resize(400, 1100);
+        m_commands.clear();
+        m_hyprReads.clear();
+        QVERIFY(!m_keepOnTop->on());
+        const qint64 pid = QCoreApplication::applicationPid();
+        auto clients = [](qint64 windowPid, bool pinned) {
+            return QStringLiteral(R"([{"pid": 1, "pinned": true}, {"pid": %1, "pinned": %2}])")
+                .arg(windowPid)
+                .arg(pinned ? "true" : "false")
+                .toUtf8();
+        };
+        m_hyprClients = clients(pid, true);
+        clickKey("nav");
+        QTRY_VERIFY(find("ontopState"));
+        QCOMPARE(m_hyprReads.size(), 1);
+        QCOMPARE(m_hyprReads[0], (QStringList{"hyprctl", "clients", "-j"}));
+        QVERIFY(m_keepOnTop->on());
+        QCOMPARE(find("ontopState")->property("text").toString(), QString("On"));
+        // Only asked: nothing was dispatched.
+        QVERIFY(m_commands.isEmpty());
+        closePopups();
+        // Unpinned by a shortcut: the next click pins it again.
+        m_hyprClients = clients(pid, false);
+        clickKey("nav");
+        QTRY_VERIFY(find("ontopState"));
+        QVERIFY(!m_keepOnTop->on());
+        click(find("nav_ontop"));
+        QVERIFY(m_keepOnTop->on());
+        QCOMPARE(m_commands.size(), 1);
+        closePopups();
+        // Another program's window, garbage and no answer change nothing.
+        for (const QByteArray &answer : {clients(pid + 1, false), QByteArray("not json"), QByteArray()}) {
+            m_hyprClients = answer;
+            m_keepOnTop->refresh();
+            QVERIFY(m_keepOnTop->on());
+        }
+        // Not on Hyprland it does not ask.
+        const qsizetype asked = m_hyprReads.size();
+        m_keepOnTop->setBackend(KeepOnTop::None);
+        m_keepOnTop->refresh();
+        QCOMPARE(m_hyprReads.size(), asked);
+        m_keepOnTop->setBackend(KeepOnTop::Hyprland);
+        m_keepOnTop->setOn(false);
+        m_hyprClients.clear();
+        m_commands.clear();
         resize(400, 640);
     }
 

@@ -757,8 +757,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 
     if (t.centsWithDollars && t.hasValue) {
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("Cents next to dollars: calc does not know which cents. "
-                                        "Write them as dollars or euros (0.50 $, 0.50 €)");
+        map["message"] = QStringLiteral("Cents next to a currency other than the euro: calc does not know "
+                                        "which cents. Write them in that currency or in euros (0.50 $, 0.50 €)");
         return map;
     }
     if (!t.questions.isEmpty()) {

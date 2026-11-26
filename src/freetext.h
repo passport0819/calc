@@ -119,8 +119,9 @@ public:
     // Qalc whenever rates are loaded. Codes typed in upper case are read
     // as currencies only when they are in this set.
     static void setCurrencyCodes(const QSet<QString> &codes);
-    // The codes of every currency named a dollar ("USD", "CAD", "TWD"):
-    // cents beside any of them are refused (Translation::centsWithDollars).
+    // The codes of every currency but the euro ("USD", "CAD", "GBP"; until
+    // 0.8.0 only those named a dollar): cents beside any of them are refused
+    // (Translation::centsWithDollars).
     // Set by Qalc with the currency codes; "USD" counts without it.
     static void setDollarCodes(const QSet<QString> &codes);
 

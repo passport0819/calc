@@ -196,10 +196,8 @@ private slots:
             {"30 °C - 20 °C + 5 K", "15 K"},
             {"(20 °C + 5 K) - 20 °C", "5 K"},
             {"20 °C + 5 K - 20 °C", "5 K"},
-            {"(20 °C + 5 K) / 5", "59.63 K"},
-            {"(20 °C + 5 K) * 2", "596.3 K"},
-            {"2 * 20 °C + 5 K", "591.3 K"},
-            {"20 °C / 2 + 5 K", "151.575 K"},
+            // (20 °C + 5 K) / 5, × 2, 2 × 20 °C + 5 K and 20 °C / 2 + 5 K
+            // are refused since 0.8.1 (temperatureSumsAreRefused).
             {"-20 °C + 5 K", "−15 °C"},
             {"20 °C + 5 K + 2 K", "27 °C"},
             {"68 °F + 5 K", "77 °F"},
@@ -1852,7 +1850,7 @@ private slots:
             const QVariantMap map = line(QString::fromUtf8(input));
             QCOMPARE(map.value("state").toString(), QString("error"));
             QVERIFY(map.value("result").toString().isEmpty());
-            QVERIFY2(map.value("message").toString().startsWith("Cents next to dollars"),
+            QVERIFY2(map.value("message").toString().startsWith("Cents next to a currency"),
                      qPrintable(QString::fromUtf8(input) + ": " + map.value("message").toString()));
         }
         QCOMPARE(line("20 € + 50 cents").value("result").toString(), QString("20.50 €"));
@@ -1860,8 +1858,10 @@ private slots:
         QCOMPARE(line("99 ct * 3").value("result").toString(), QString("2.97 €"));
         // Words without a number have no amounts to refuse.
         QCOMPARE(line("dollars and cents").value("message").toString(), QString("No exchange rate for “dollars”"));
-        // Other currencies are as before: no rate here, nothing about cents.
-        QCOMPARE(line("20 CHF + 50 ct").value("message").toString(), QString("No exchange rate for “CHF”"));
+        // Since 0.8.1 cents beside any currency but the euro are refused,
+        // with a rate for it or not.
+        QVERIFY(line("20 CHF + 50 ct").value("message").toString().startsWith("Cents next to a currency"));
+        QVERIFY(line("50 £ + 50 cents").value("message").toString().startsWith("Cents next to a currency"));
         QCOMPARE(line("20 $ + 1 €").value("message").toString(), QString("No exchange rate for “$”"));
     }
 
@@ -2139,7 +2139,10 @@ private slots:
         QCOMPARE(result(11), QString("5 K"));
         QCOMPARE(result(12), QString("5 K"));
         QCOMPARE(result(13), QString("6 K"));
-        QCOMPARE(result(14), QString("596.3 K"));
+        // Since 0.8.1 refused: counted from absolute zero (was 596.3 K).
+        QCOMPARE(result(14), QString());
+        QCOMPARE(pad.lines().at(14).toMap().value("message").toString(),
+                 QString("Temperatures cannot be added together, only kelvins to one"));
         QCOMPARE(result(15), QString("−5.85 K"));
         QCOMPARE(result(16), QString("−4 K"));
     }
@@ -3457,8 +3460,6 @@ private slots:
             {"30 °C + (-20 °C) in °C", "10 °C"},
             {"100 °F - 50 °F in °F", "50 °F"},
             {"100 °F - 50 °F", "50 °F"},
-            {"20 °C + 20 °C + 5 K", "591.3 K"},
-            {"20 °C + 20 °C + 5 K in K", "591.3 K"},
             {"20 °C + 5 °C in °F", "77 °F"},
             {"20 °C + 5 °C in °C", "25 °C"},
             {"30 °C - 20 °C + 10 °C in K", "293.15 K"},
@@ -3486,6 +3487,65 @@ private slots:
                          : shown == QLatin1String("~") ? "A scaled temperature cannot be converted to %1"
                                                        : "A temperature difference cannot be converted to %1")
                      .arg(target));
+    }
+
+    // The user's choice in 0.8.1: more than one temperature, or a part or
+    // multiple of one, beside kelvins is refused with and without a
+    // conversion (libqalculate counts each from absolute zero: 20 °C + 20 °C
+    // + 5 K was 591.3 K). One temperature plus kelvins and a difference
+    // plus kelvins stay.
+    void temperatureSumsAreRefused() {
+        const QString sum = "Temperatures cannot be added together, only kelvins to one";
+        const QString part = "A scaled temperature cannot be added to kelvins";
+        const QList<QPair<QString, QString>> rows = {
+            {"20 °C + 20 °C + 5 K", sum},
+            {"(20 °C + 5 K) * 2", sum},
+            {"2 * 20 °C + 5 K", sum},
+            {"(20 °C + 5 K) / 5", part},
+            {"20 °C / 2 + 5 K", part},
+            {"20 °C + 20 °C + 5 K in K", "A sum of temperatures cannot be converted to K"},
+            {"20 °C / 2 + 5 K in K", "A scaled temperature cannot be converted to K"},
+        };
+        for (const auto &r : rows) {
+            const QVariantMap map = line(r.first);
+            QCOMPARE(map.value("state").toString(), QString("error"));
+            QCOMPARE(map.value("result").toString(), QString());
+            QCOMPARE(map.value("message").toString(), r.second);
+        }
+        QCOMPARE(line("-(20 °C + 5 K)").value("message").toString(), part);
+        QCOMPARE(line("-(20 °C + 5 K) in K").value("message").toString(),
+                 QString("A scaled temperature cannot be converted to K"));
+        QCOMPARE(line("20 °C + 5 K").value("result").toString(), QString("25 °C"));
+        QCOMPARE(line("-20 °C + 5 K").value("result").toString(), QString("−15 °C"));
+        QCOMPARE(line("30 °C - 20 °C + 5 K").value("result").toString(), QString("15 K"));
+        // CodeRabbit: a difference with kelvins stays a difference.
+        QCOMPARE(line("300 K - 20 °C").value("result").toString(), QString("6.85 K"));
+        QCOMPARE(line("300 K - 20 °C in K").value("result").toString(), QString("6.85 K"));
+        QCOMPARE(line("20 °C + 20 °C").value("result").toString(), QString("40 °C"));
+    }
+
+    // The user's choice in 0.8.1: a name worked out as a difference
+    // converts like the difference typed (0.8.0: "D in °F" was 50 °F).
+    void differenceNamesStayDifferences() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("D = 30 °C - 20 °C\nD in °F\nD in K\nD in °C\nD\nD + 2 K\nE = D\nE in °F\nWarm = 20 °C\nWarm in °F\n"
+                    "Warm + 2 K in °F\nD + 2 K in °C");
+        auto shown = [&pad](int i) {
+            const QVariantMap map = pad.lines().at(i).toMap();
+            return map.value("state").toString() == QLatin1String("ok") ? map.value("result").toString()
+                                                                        : map.value("message").toString();
+        };
+        QCOMPARE(shown(0), QString("10 °C"));
+        QCOMPARE(shown(1), QString("A temperature difference cannot be converted to °F"));
+        QCOMPARE(shown(2), QString("A temperature difference cannot be converted to K"));
+        QCOMPARE(shown(3), QString("10 °C"));
+        QCOMPARE(shown(4), QString("10 °C"));
+        QCOMPARE(shown(5), QString("A temperature difference cannot be added to kelvins"));
+        // CodeRabbit: nor onto its own scale with kelvins.
+        QCOMPARE(shown(11), QString("A temperature difference cannot be converted to °C"));
+        QCOMPARE(shown(7), QString("A temperature difference cannot be converted to °F"));
+        QCOMPARE(shown(9), QString("68 °F"));
+        QCOMPARE(shown(10), QString("71.6 °F"));
     }
 
     // The same through names, whatever line the difference was worked out in.

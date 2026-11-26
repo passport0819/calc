@@ -62,7 +62,7 @@ Popup {
             visible: !notepad.settingsSaved
             wrapMode: Text.WordWrap
             color: theme.error
-            text: qsTr("The settings could not be saved: after a restart this switch may be as it was before.")
+            text: qsTr("The settings could not be saved: after a restart your choices may be as they were before.")
         }
 
         Label {

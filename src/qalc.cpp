@@ -75,6 +75,10 @@ struct Temperatures {
     // number ("20 °C × pi", "20 °C / √2"): scaled by an amount not worked
     // out here.
     bool otherFactor = false;
+    // A notepad name that holds a temperature worked out as a difference
+    // ("D = 30 °C − 20 °C"), or one it took part in: counted as one
+    // temperature, but converted to no other scale and not to kelvins.
+    bool heldDifference = false;
     bool any() const { return scales != 0 || subtracted || kelvins; }
     // "30 °C − 20 °C", "300 K − 20 °C": no temperature. "30 °C − 20 °C +
     // 10 °C + 5 K" is one again.
@@ -575,6 +579,7 @@ Temperatures temperaturesIn(const MathStructure &m) {
             t.subtracted = t.subtracted || term.subtracted || term.scales < 0;
             t.kelvins = t.kelvins || term.kelvins;
             t.otherFactor = t.otherFactor || term.otherFactor;
+            t.heldDifference = t.heldDifference || term.heldDifference;
         }
         return t;
     }
@@ -1142,8 +1147,9 @@ void applyRatesDirectory() {
         qputenv("QALCULATE_USER_DIR", dir);
 }
 
-// The codes of the currencies named a dollar (USD, CAD, AUD, TWD, ...), as
-// libqalculate names them; filled when rates are loaded.
+// The codes of every currency but the euro (USD, GBP, CHF, ...), as
+// libqalculate names them: cents beside one are refused. Named for the
+// dollars it held until 0.8.0; filled when rates are loaded.
 QSet<QString> &dollarCodes() {
     static QSet<QString> codes{QStringLiteral("USD")};
     return codes;
@@ -1710,9 +1716,10 @@ QSet<QString> Qalc::loadRates(const QString &dir, const QHash<QString, RateInfo>
         const QString name = fromStd(unit->referenceName());
         if (!code.match(name).hasMatch())
             continue; // euro cent, US cent: follow their currency
-        // Every currency named a dollar ("Canadian Dollar", "New Taiwan
-        // Dollar"): which cents are meant beside one calc does not know.
-        if (fromStd(unit->title(false)).contains(QLatin1String("dollar"), Qt::CaseInsensitive))
+        // Every currency but the euro, a dollar ("Canadian Dollar") or not
+        // ("50 £ + 50 cents" was 58.79 €, the user's choice in 0.8.1): which
+        // cents are meant beside one calc does not know.
+        if (name != QLatin1String("EUR"))
             dollarCodes().insert(name);
         // libqalculate also makes a bare unit for every unknown code in the
         // market file (crypto tokens such as "NFT", named by their code);
@@ -1986,6 +1993,23 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         return result;
     }
 
+    // More than one temperature, or a part or multiple of one, with kelvins
+    // has no value: libqalculate counts each from absolute zero ("20 °C +
+    // 20 °C + 5 K" was 591.3 K, "20 °C / 2 + 5 K" 151.575 K). Refused as
+    // with a conversion (the user's choice in 0.8.1).
+    if (targetUnits.empty()) {
+        const Temperatures temperatures = temperaturesIn(parsed);
+        // A name that holds a difference as a temperature would count from
+        // absolute zero too ("D + 2 K" was 285.15 K, typed it is 12 K).
+        // A difference with kelvins stays ("300 K − 20 °C" is 6.85 K).
+        if (temperatures.kelvins && ((temperatures.scaled() && !temperatures.difference()) || temperatures.heldDifference)) {
+            result.error = temperatures.heldDifference ? QStringLiteral("A temperature difference cannot be added to kelvins")
+                           : temperatures.several()    ? QStringLiteral("Temperatures cannot be added together, only kelvins to one")
+                                                       : QStringLiteral("A scaled temperature cannot be added to kelvins");
+            return d->timedOut ? tooComplex : result;
+        }
+    }
+
     std::set<Unit *> resultUnits;
     // The units a result is shown with are those it carries; libqalculate
     // picks prefixes only for a value no typed unit was chosen for.
@@ -2058,11 +2082,20 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             const bool toScale = isTemperatureScale(unit);
             // With kelvins only exactly one temperature goes onto a scale
             // (re-audit F-015: "20 °C / 2 + 5 K in °C" was −121.575 °C).
-            const bool refused = temperatures.kelvins
-                                     ? toScale && (temperatures.difference() || temperatures.scaled())
-                                     : temperatures.difference() && (toScale || toKelvins) && unit != typedScale;
+            // Nor to kelvins: "20 °C + 20 °C + 5 K in K" was 591.3 K, counted
+            // from absolute zero (the user's choice in 0.8.1).
+            const bool difference = temperatures.difference() || temperatures.heldDifference;
+            // A held difference with kelvins goes onto no scale ("D + 2 K
+            // in °C"); a difference with kelvins stays in kelvins ("300 K −
+            // 20 °C in K" is 6.85 K).
+            const bool refused = (temperatures.heldDifference && (toScale || toKelvins)
+                                  && (unit != typedScale || temperatures.kelvins))
+                                 || (temperatures.kelvins
+                                         ? (toScale && difference)
+                                               || ((toScale || toKelvins) && temperatures.scaled() && !temperatures.difference())
+                                         : temperatures.difference() && (toScale || toKelvins) && unit != typedScale);
             if (refused) {
-                result.error = (temperatures.difference() ? QStringLiteral("A temperature difference cannot be converted to %1")
+                result.error = (difference ? QStringLiteral("A temperature difference cannot be converted to %1")
                                 : temperatures.several()  ? QStringLiteral("A sum of temperatures cannot be converted to %1")
                                                           : QStringLiteral("A scaled temperature cannot be converted to %1"))
                                    .arg(Private::displayNames(d->print(unitOnly, ShownPrecision, true, false, false)));
@@ -2703,13 +2736,17 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     dropNullPrefixes(stored);
     d->last = stored;
     d->lastTyped = countsAs;
-    // A name that holds an amount of a scale holds a temperature, whatever
-    // it was worked out from ("D = 30 °C − 20 °C" is 10 °C in "D + 2 K").
-    d->lastTemperatures = Temperatures();
-    if (Unit *unit = typedAmountUnit(stored); unit && isTemperatureScale(unit))
+    // A name that holds an amount of a scale holds a temperature ("D = 30
+    // °C − 20 °C" is 10 °C in "D + 2 K"). Worked out as a difference it
+    // goes onto no other scale: "D in °F" is refused as "30 °C − 20 °C in
+    // °F" is (the user's choice in 0.8.1; until 0.8.0 it was 50 °F).
+    d->lastTemperatures = temperaturesIn(parsed);
+    if (Unit *unit = typedAmountUnit(stored); unit && isTemperatureScale(unit)) {
+        const bool difference = d->lastTemperatures.difference() || d->lastTemperatures.heldDifference;
+        d->lastTemperatures = Temperatures();
         d->lastTemperatures.scales = 1;
-    else
-        d->lastTemperatures = temperaturesIn(parsed);
+        d->lastTemperatures.heldDifference = difference;
+    }
     d->lastOk = true;
     return result;
 }

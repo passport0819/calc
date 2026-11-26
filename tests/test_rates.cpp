@@ -764,7 +764,7 @@ private slots:
         // everywhere else they are euro cents (QFT-9, KNP-8, KNP-9).
         auto refusedCents = [&](int i) {
             return at(i).value("state").toString() == "error" && at(i).value("result").toString().isEmpty()
-                   && at(i).value("message").toString().startsWith("Cents next to dollars");
+                   && at(i).value("message").toString().startsWith("Cents next to a currency");
         };
         for (const int i : {3, 4, 5})
             QVERIFY2(refusedCents(i), qPrintable(at(i).value("result").toString() + at(i).value("message").toString()));
@@ -785,7 +785,8 @@ private slots:
         // "5 $ 50" stays refused: only the euro has that form.
         QCOMPARE(at(9).value("state").toString(), QString("error"));
         QCOMPARE(at(10).value("state").toString(), QString("error"));
-        QCOMPARE(at(11).value("result").toString(), QString("0.58 €"));
+        // Since 0.8.1 cents beside any currency but the euro are refused.
+        QVERIFY(refusedCents(11));
     }
 
     // Owner's decision: cents beside dollars are refused, also when the
@@ -801,7 +802,7 @@ private slots:
         auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
         auto refusedCents = [&](int i) {
             return at(i).value("state").toString() == "error" && at(i).value("result").toString().isEmpty()
-                   && at(i).value("message").toString().startsWith("Cents next to dollars");
+                   && at(i).value("message").toString().startsWith("Cents next to a currency");
         };
         pad.setText("Preis = 5 $\nPreis + 50 ct\nPreis + 50 cents\n50 Cent + Preis\nPreis in ct\nPreis - 5 ct\n"
                     "Doppelt = Preis * 2\nDoppelt + 50 ct\nLohn = 20 $/h\nLohn * 1 h + 50 ct\n"
@@ -841,7 +842,7 @@ private slots:
         auto at = [&pad](int i) { return pad.lines().at(i).toMap(); };
         auto refusedCents = [&](int i) {
             return at(i).value("state").toString() == "error" && at(i).value("result").toString().isEmpty()
-                   && at(i).value("message").toString().startsWith("Cents next to dollars");
+                   && at(i).value("message").toString().startsWith("Cents next to a currency");
         };
         pad.setText("5 CAD + 50 ct\n5 AUD + 50 cents\n5 NZD + 50 ct\n5 HKD + 50 ct\n5 SGD + 50 ct\n5 TWD + 50 ct\n"
                     "50 ct in CAD\n5 cad + 50 Cent\n2 € + 50 ct in AUD\nPreis = 5 CAD\nPreis + 50 ct\n"
@@ -850,8 +851,9 @@ private slots:
             QVERIFY2(refusedCents(i), qPrintable(QString::number(i) + ": " + at(i).value("result").toString()
                                                  + at(i).value("message").toString()));
         QCOMPARE(at(9).value("result").toString(), QString("5 CAD"));
-        // Beside other currencies, and without cents, nothing changes.
-        QCOMPARE(at(13).value("result").toString(), QString("6.75 €"));
+        // Since 0.8.1 beside every other currency too; without cents
+        // nothing changes.
+        QVERIFY(refusedCents(13));
         QCOMPARE(at(14).value("result").toString(), QString("4.33 €"));
         QCOMPARE(at(15).value("result").toString(), QString("0.50 €"));
         QCOMPARE(at(16).value("result").toString(), QString("10 CAD"));

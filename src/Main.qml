@@ -443,7 +443,11 @@ ApplicationWindow {
         dragMargin: 0
         focus: false
         Material.roundedScale: theme.radius
-        onAboutToShow: navList.marked = -1
+        onAboutToShow: {
+            navList.marked = -1
+            // A Hyprland shortcut may have pinned or unpinned the window.
+            keepOnTop.refresh()
+        }
         onClosed: win.restoreKeyFocus()
 
         background: Rectangle {

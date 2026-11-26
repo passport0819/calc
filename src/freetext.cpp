@@ -933,9 +933,10 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             && (t.english == QLatin1String("eurocent") || currencyCodeSet().contains(t.english)))
             t.kind = Kind::Unit;
 
-    // Cents next to dollars: calc's cent is the euro's, and which one is
-    // meant here calc does not know. The dollars may be of any currency
-    // named a dollar ("5 CAD"), typed or behind a name of a line above
+    // Cents next to dollars, or since 0.8.1 any currency but the euro
+    // ("50 £ + 50 cents"): calc's cent is the euro's, and which one is meant
+    // here calc does not know. The currency may be any of setDollarCodes
+    // ("5 CAD", "5 GBP"), typed or behind a name of a line above
     // ("Preis = 5 $", "Preis + 50 ct").
     {
         static const QSet<QString> cents = {"cent", "cents", "ct"};
@@ -944,6 +945,8 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             const bool money = t.kind == Kind::Unit || t.kind == Kind::Currency;
             dollar = dollar || (!t.space && t.english == QLatin1String("USD"))
                      || (!t.space && money && dollarCodeSet().contains(t.english))
+                     // A currency without a rate is no euro either.
+                     || (!t.space && t.kind == Kind::Currency && t.english != QLatin1String("EUR"))
                      || (!t.space && t.kind == Kind::Value && context.dollarReferences.contains(t.text));
             cent = cent || (!t.space && t.english == QLatin1String("eurocent") && cents.contains(lower(t.text)));
         }
