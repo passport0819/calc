@@ -2136,6 +2136,13 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 } else {
                     // Not an amount of kelvins (h/K, K²): the zero may not
                     // matter at all.
+                    // Both zero: no zero point in it (CodeRabbit:
+                    // "(30 °C − 20 °C − 10 K) × 1 K").
+                    auto isZero = [](const MathStructure &m) {
+                        return m.isZero() || (m.isMultiplication() && m.size() > 0 && m[0].isZero());
+                    };
+                    if (isZero(typed) && isZero(read))
+                        return true;
                     MathStructure ratio(typed);
                     ratio.divide(read);
                     if (!d->controlled([&] { ratio.eval(eo); }))

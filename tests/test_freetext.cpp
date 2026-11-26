@@ -3550,6 +3550,7 @@ private slots:
         QCOMPARE(line("68 °F + 5 K").value("result").toString(), QString("77 °F"));
         QCOMPARE(line("300 K - 50 °F").value("result").toString(), QString("16.85 K"));
         QCOMPARE(line("(30 °C - 20 °C + 5 K) * 1 K").value("result").toString(), QString("15 K²"));
+        QCOMPARE(line("(30 °C - 20 °C - 10 K) * 1 K").value("state").toString(), QString("ok"));
         QCOMPARE(line("(30 °C - 20 °C) * pi + 5 K").value("result").toString(), QString("36.41592653589793 K"));
         QCOMPARE(line("1 h / (30 °C - 20 °C + 5 K)").value("state").toString(), QString("ok"));
         // CodeRabbit: a difference with kelvins stays a difference.
