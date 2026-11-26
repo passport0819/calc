@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.8.1.
+This spec describes calc 0.9.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -160,9 +160,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.8.1" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.9.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.8.1".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.9.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -688,6 +688,36 @@ meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
   calculates a share ("Anteil = 15 % von 200") is its value (30), and
   adding it to money is refused ("Cannot add 200 € and 30"). A permille is
   the percentage it comes to: with "Rabatt = 15 ‰", "200 − Rabatt" = 197.
+
+### The lines above (since 0.9.0)
+
+A line can use the lines above it in its block (since the last empty line)
+without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
+
+- A line whose calculated part begins with an operator (`+`, `*`, `×`, `/`,
+  `÷`, `^`, or a minus followed by a space) carries on from the result of the
+  nearest line above with a result: below "100 €", "+ 20 %" = 120 €, "× 3",
+  "- 60 €", "/ 2". Notes, comments and lines without a result in between are
+  passed over. A minus right before a number ("-5") is a negative number.
+  With no line above in the block the line means what it always did
+  ("+ 5" = 5).
+- "prev" or "vorher" in a line with an operator is that result
+  ("prev × 2"); without a line above: "Nothing above to carry on from". In a
+  line without an operator the words stay text ("was war vorher" is a note).
+- A line that is only "Summe", "sum", "total", "gesamt" or "insgesamt" adds
+  up the results above it in the block; "Mittel", "Mittelwert",
+  "Durchschnitt", "average", "avg" or "mean" averages them (also as
+  "Alles = Summe"). Units and currencies are added as in a typed sum, so a
+  mix is refused ("Cannot add …"). An earlier Summe or Mittel line in the
+  same block is left out, so "1, 2, Summe, 4, Summe" gives 3 and 7. With no
+  result above: "Nothing above to add up (since the last empty line)".
+- A name the user defined wins: with "Summe = 5" above, "Summe" is 5; with
+  names "prev" and "vorher", "prev × 2" uses the name.
+- "read as" shows the results used in place of the line above. Such a line
+  is never sent to the AI.
+- Every line of a block above such a line keeps its result in its own
+  reference slot, as a named line does, so a change above calculates the
+  line again (Notepad::withAbove, recalculate).
 
 ### Lines
 

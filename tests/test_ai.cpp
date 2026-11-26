@@ -1785,6 +1785,20 @@ private slots:
         }
     }
 
+    // A line that uses the lines above ("+ 20 %", "Summe") is calc's own:
+    // it never goes to the AI, even when calc cannot read the rest of it.
+    void aLineUsingTheLinesAboveIsNeverSent() {
+        Setup s(m_dir.path(), 200, says("N1"));
+        s.pad.setText("5\n+ Quatschwort\nprev Quatschwort *\n");
+        s.pad.setCursorLine(3);
+        for (int i : {1, 2}) {
+            QCOMPARE(s.line(i)["state"].toString(), QString("error"));
+            QVERIFY(!s.line(i)["aiHint"].toBool());
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(s.server.requests, 0);
+    }
+
     // A queued question waits behind a slow one; when the cursor comes
     // back to its line in the meantime, it is not sent.
     void aQueuedLineTheCursorReturnsToIsNotSent() {

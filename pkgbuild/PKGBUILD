@@ -1,13 +1,18 @@
 pkgname=calc-omarchy
-pkgver=0.8.1
+pkgver=0.9.0
 pkgrel=1
 pkgdesc='Calculator with a notepad, scientific, programmer, date and unit conversion modes'
+url='https://github.com/passport0819/calc'
 arch=('x86_64' 'aarch64')
 # calc's own code is MIT (LICENSE). libqalculate (GPL-2.0-or-later) is linked
 # in for the Standard notepad, so the package as a whole is under the GPL:
 # whoever passes it on must offer the source code with it.
 license=('GPL-2.0-or-later' 'MIT')
-depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'mpfr' 'gmp' 'libqalculate' 'libsecret')
+# glib2: calc calls glib itself (the keyring code), not only through libsecret.
+# hicolor-icon-theme: owns the icon folders calc.svg goes into.
+# qt6-wayland: loaded at run time as the Wayland platform plugin, so namcap
+# cannot see it in the binary.
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'mpfr' 'gmp' 'libqalculate' 'libsecret' 'glib2' 'hicolor-icon-theme')
 makedepends=('gcc' 'make')
 # Arch's own repository has a console calculator called "calc"; this
 # package keeps a different name so a system update never swaps it in.

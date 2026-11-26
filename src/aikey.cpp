@@ -9,11 +9,16 @@ namespace {
 const SecretSchema *schema() {
     // DONT_MATCH_NAME: a key stored with secret-tool (generic schema) is
     // found too.
-    static const SecretSchema s = {
-        "org.omarchy.calc.Key",
-        SECRET_SCHEMA_DONT_MATCH_NAME,
-        {{"app", SECRET_SCHEMA_ATTRIBUTE_STRING}, {"key", SECRET_SCHEMA_ATTRIBUTE_STRING}, {nullptr, SecretSchemaAttributeType(0)}},
-    };
+    // Value-initialised first, so the reserved members and the attribute
+    // list's terminator are zero without being spelt out.
+    static const SecretSchema s = [] {
+        SecretSchema x{};
+        x.name = "org.omarchy.calc.Key";
+        x.flags = SECRET_SCHEMA_DONT_MATCH_NAME;
+        x.attributes[0] = {"app", SECRET_SCHEMA_ATTRIBUTE_STRING};
+        x.attributes[1] = {"key", SECRET_SCHEMA_ATTRIBUTE_STRING};
+        return x;
+    }();
     return &s;
 }
 

@@ -120,6 +120,49 @@ LineParts split(const QString &line) {
     return p;
 }
 
+// What a line calculates: the part after its name or label, without a
+// comment or a trailing '='.
+QString calculatedPart(const QString &line) {
+    const LineParts parts = split(line);
+    QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
+    expr.remove(trailingEquals());
+    return expr;
+}
+
+// How a line uses the lines above it in its block (since the last empty
+// line): a line that begins with an operator carries on from the result
+// just above ("+ 20 %", "× 12", "- 5" with a space; "-5" stays a negative
+// number); "prev" or "vorher" beside an operator is that result; a line that
+// is only "Summe" or "Mittel" adds up or averages the results above.
+enum class AboveUse { None, Operator, Word, Sum, Average };
+
+AboveUse aboveUse(const QString &expr) {
+    const QString word = expr.trimmed().toLower();
+    static const QStringList sums{"summe", "sum", "total", "gesamt", "insgesamt"};
+    static const QStringList averages{"mittel", "mittelwert", "durchschnitt", "average", "avg", "mean"};
+    if (sums.contains(word))
+        return AboveUse::Sum;
+    if (averages.contains(word))
+        return AboveUse::Average;
+    int at = 0;
+    while (at < expr.size() && expr.at(at).isSpace())
+        ++at;
+    if (at < expr.size()) {
+        const QChar c = expr.at(at);
+        if (QStringLiteral("+*×/÷^").contains(c))
+            return AboveUse::Operator;
+        if (QStringLiteral("-−–").contains(c) && at + 1 < expr.size() && expr.at(at + 1).isSpace())
+            return AboveUse::Operator;
+    }
+    static const QRegularExpression previous(QStringLiteral("(?<![\\p{L}\\p{Nd}_])(?:prev|vorher)(?![\\p{L}\\p{Nd}_])"),
+                                             QRegularExpression::CaseInsensitiveOption
+                                                 | QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression operatorSign(QStringLiteral("[+\\-−–×*/÷^]"));
+    if (previous.match(expr).hasMatch() && operatorSign.match(expr).hasMatch())
+        return AboveUse::Word;
+    return AboveUse::None;
+}
+
 QVariantList questionList(const QList<FreeTextQuestion> &questions) {
     QVariantList list;
     for (const FreeTextQuestion &q : questions) {
@@ -395,8 +438,68 @@ void Notepad::Names::addRefused(const QVariantMap &map) {
         refused.insert(name);
 }
 
-Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) const {
+Notepad::Names Notepad::withAbove(const QString &expr, const Names &names) {
+    const AboveUse use = aboveUse(expr);
+    if (use == AboveUse::None)
+        return names;
+    // A name of the line's own words wins: with "Summe = 5" above, "Summe"
+    // is 5, and with a name "prev" and one "vorher", "prev × 2" uses it.
+    const QString word = expr.trimmed().toLower();
+    if ((use == AboveUse::Sum || use == AboveUse::Average) && names.latest.contains(word))
+        return names;
+    if (use == AboveUse::Word && names.latest.contains(QStringLiteral("prev"))
+        && names.latest.contains(QStringLiteral("vorher")))
+        return names;
+    QList<Names::Above> targets;
+    if (use == AboveUse::Sum || use == AboveUse::Average) {
+        for (const Names::Above &a : names.block)
+            if (!a.aggregate)
+                targets << a;
+    } else if (!names.block.isEmpty()) {
+        targets << names.block.last();
+    }
+    // "+ 5" with nothing above stays what it was.
+    if (targets.isEmpty() && use == AboveUse::Operator)
+        return names;
+    Names with = names;
+    with.aboveFor = expr;
+    if (targets.isEmpty()) {
+        with.aboveMissing = use == AboveUse::Sum       ? QStringLiteral("Nothing above to add up (since the last empty line)")
+                            : use == AboveUse::Average ? QStringLiteral("Nothing above to average (since the last empty line)")
+                                                       : QStringLiteral("Nothing above to carry on from");
+        return with;
+    }
+    // Each line used gets a name nobody types; "read as" shows its result.
+    QStringList parts;
+    for (int k = 0; k < targets.size(); ++k) {
+        Env e = targets.at(k).env;
+        e.name = QStringLiteral("zzcalcabove%1").arg(k);
+        parts << e.name;
+        with.add(e);
+    }
+    if (use == AboveUse::Word) {
+        for (const QString &w : {QStringLiteral("prev"), QStringLiteral("vorher")})
+            if (!names.latest.contains(w)) {
+                Env e = targets.last().env;
+                e.name = w;
+                with.add(e);
+            }
+    } else if (use == AboveUse::Operator) {
+        with.aboveText = parts.first() + QLatin1Char(' ') + expr;
+        with.abovePrefix = int(parts.first().size()) + 1;
+    } else {
+        with.aboveText = QLatin1Char('(') + parts.join(QStringLiteral(" + ")) + QLatin1Char(')');
+        if (use == AboveUse::Average)
+            with.aboveText += QStringLiteral(" / %1").arg(parts.size());
+    }
+    return with;
+}
+
+Notepad::Resolved Notepad::resolve(const QString &typed, const Names &names) const {
     Resolved r;
+    // A line that uses the lines above is calculated as withAbove() wrote it.
+    const bool rewritten = !names.aboveText.isEmpty() && typed == names.aboveFor;
+    const QString expr = rewritten ? names.aboveText : typed;
     r.text = expr;
     // Of the words refused as names only those in the line, so a result
     // depends on nothing else (reuseKey).
@@ -475,7 +578,7 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
             insteadAt.insert(u.start, instead);
         }
         if (e.percent.isEmpty())
-            r.placeholders.insert(Qalc::referenceName(slot), e.name);
+            r.placeholders.insert(Qalc::referenceName(slot), e.shown.isEmpty() ? e.name : e.shown);
         if (e.money)
             r.context.moneyReferences.insert(Qalc::referenceName(slot));
         if (e.dollars)
@@ -493,6 +596,18 @@ Notepad::Resolved Notepad::resolve(const QString &expr, const Names &names) cons
         const int length = int(insteadAt.value(it->start).size());
         r.spans << Resolved::Span{it->start, it->end, it->start + shift, it->start + shift + length};
         shift += length - (it->end - it->start);
+    }
+    if (rewritten) {
+        if (names.abovePrefix > 0) {
+            // "+ 20 %": the reference in front stands for nothing typed.
+            for (Resolved::Span &span : r.spans) {
+                span.typedStart = qMax(0, span.typedStart - names.abovePrefix);
+                span.typedEnd = qMax(0, span.typedEnd - names.abovePrefix);
+            }
+        } else {
+            // "Summe": all of it stands for the one word typed.
+            r.spans = {Resolved::Span{0, int(typed.size()), 0, int(r.text.size())}};
+        }
     }
     return r;
 }
@@ -514,7 +629,7 @@ Notepad::Env Notepad::envOf(const QVariantMap &map, int line) {
                map.value("money").toBool(), map.value("dollars").toBool()};
 }
 
-QString Notepad::reuseKey(int index, const QString &line, const Names &names) const {
+QString Notepad::reuseKey(int index, const QString &line, const Names &names, bool stored) const {
     // The part evaluatePlain calculates, found the same way.
     const LineParts parts = split(line);
     QString expr = line.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
@@ -527,10 +642,11 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names) co
     const QChar sep(0x1f);
     out << line << sep << (index == m_cursorLine) << sep << (m_ai && m_aiEnabled) << sep << Qalc::generation() << sep
         << FreeText::generation() << sep;
-    // A line with a name stores its value in the slot of its own place.
-    if (!parts.name.isEmpty())
+    // A line with a name stores its value in the slot of its own place, as
+    // does a line that one below uses ("+ 20 %", "Summe").
+    if (!parts.name.isEmpty() || stored)
         out << index;
-    out << sep << r.text << sep << r.unusable << sep << r.afterAmount << sep;
+    out << sep << r.text << sep << r.unusable << sep << r.afterAmount << sep << names.aboveMissing << sep;
     for (const int slot : r.used)
         out << slot << '=' << m_slotVersions.value(slot) << ' ';
     QStringList refused(r.context.refusedNames.cbegin(), r.context.refusedNames.cend());
@@ -547,7 +663,9 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     QVariantMap map = evaluatePlain(index, line, env);
     if (viaAi)
         *viaAi = false;
-    if (!m_ai || !m_aiEnabled || !aiCanHelp(map))
+    // A line that uses the lines above ("+ 20 %", "Summe") never goes out:
+    // its words are calc's own.
+    if (!m_ai || !m_aiEnabled || !aiCanHelp(map) || !env.aboveFor.isEmpty())
         return map;
     if (viaAi)
         *viaAi = true;
@@ -715,6 +833,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         }
         map["state"] = QStringLiteral("error");
         map["message"] = QStringLiteral("Too long: more than %1 characters").arg(QLocale(QLocale::English).toString(MaxExpressionLength));
+        return map;
+    }
+
+    if (!env.aboveMissing.isEmpty() && expr == env.aboveFor) {
+        map["state"] = QStringLiteral("error");
+        map["message"] = env.aboveMissing;
         return map;
     }
 
@@ -886,6 +1010,29 @@ void Notepad::recalculate(int from) {
     // whose key comes up again keeps its result instead of being
     // calculated again (typing in line 1 of a long notepad calculates
     // line 1 and the lines that use its name, not every line below it).
+    // The lines that a line below uses without a name ("+ 20 %", "prev",
+    // "Summe") keep their result in their slot, like a named line: every
+    // line of a block above such a line.
+    QList<bool> store(m_lineTexts.size(), false);
+    int blockStart = 0;
+    for (int i = 0; i < m_lineTexts.size(); ++i) {
+        const QString &text = m_lineTexts.at(i);
+        if (text.trimmed().isEmpty()) {
+            blockStart = i + 1;
+            continue;
+        }
+        if (aboveUse(calculatedPart(text)) != AboveUse::None)
+            for (int k = blockStart; k < i; ++k)
+                store[k] = true;
+    }
+    // A line above that has to keep its result now and did not is
+    // calculated again.
+    for (int i = 0; i < from && i < m_calculated.size(); ++i)
+        if (store.at(i) && !m_calculated.at(i).stored) {
+            from = i;
+            break;
+        }
+
     struct Earlier {
         QVariant map;
         quint64 version;
@@ -902,48 +1049,65 @@ void Notepad::recalculate(int from) {
         m_lineTexts << QString();
 
     Names names;
+    // After each line: the block of lines a line below may use.
+    auto addToBlock = [&](int i, const QVariantMap &map) {
+        if (m_lineTexts.at(i).trimmed().isEmpty()) {
+            names.block.clear();
+            return;
+        }
+        if (i < store.size() && store.at(i) && usable(map)) {
+            Env e = envOf(map, i);
+            e.shown = map.value("result").toString();
+            const AboveUse use = aboveUse(calculatedPart(m_lineTexts.at(i)));
+            names.block << Names::Above{e, use == AboveUse::Sum || use == AboveUse::Average};
+        }
+    };
     for (int i = 0; i < from; ++i) {
         const QVariantMap map = m_lines.at(i).toMap();
         const QString name = map.value("name").toString();
         if (!name.isEmpty())
             names.add(envOf(map, i));
         names.addRefused(map);
+        addToBlock(i, map);
     }
     for (int i = from; i < m_lineTexts.size(); ++i) {
         const QString &text = m_lineTexts.at(i);
         const int slot = m_slotBase + i;
-        QString key = reuseKey(i, text, names);
+        const bool stored = i < store.size() && store.at(i);
+        const Names lineNames = withAbove(calculatedPart(text), names);
+        QString key = reuseKey(i, text, lineNames, stored);
         QVariantMap map;
         bool reused = false;
         const auto found = earlier.constFind(key);
-        // A line with a name is taken over only while its slot still holds
-        // the value it stored there.
+        // A line that stores its value is taken over only while its slot
+        // still holds the value it stored there.
         if (found != earlier.cend()) {
             map = found->map.toMap();
-            reused = map.value("name").toString().isEmpty() || m_slotVersions.value(slot) == found->version;
+            reused = (map.value("name").toString().isEmpty() && !stored) || m_slotVersions.value(slot) == found->version;
         }
         if (!reused) {
             bool viaAi = false;
-            map = evaluateLine(i, text, names, &viaAi);
+            map = evaluateLine(i, text, lineNames, &viaAi);
             // An AI answer can come or change at any time.
             if (viaAi)
                 key.clear();
         }
         const QString name = map.value("name").toString();
         const bool valid = usable(map);
-        if (!name.isEmpty()) {
-            if (!reused) {
-                if (valid)
-                    Qalc::instance().storeLastAs(slot);
-                else
-                    Qalc::instance().clearReference(slot);
-                m_slotVersions.insert(slot, ++m_nextVersion);
-            }
-            names.add(envOf(map, i));
+        const bool keeps = !name.isEmpty() || stored;
+        if (keeps && !reused) {
+            if (valid)
+                Qalc::instance().storeLastAs(slot);
+            else
+                Qalc::instance().clearReference(slot);
+            m_slotVersions.insert(slot, ++m_nextVersion);
         }
+        if (!name.isEmpty())
+            names.add(envOf(map, i));
         names.addRefused(map);
+        addToBlock(i, map);
         m_lines << map;
-        m_calculated << Calculated{key, name.isEmpty() ? 0 : m_slotVersions.value(slot)};
+        m_calculated << Calculated{key, keeps ? m_slotVersions.value(slot) : 0, stored};
     }
     if (m_cursorLine >= m_lines.size()) {
         m_cursorLine = qMax(0, int(m_lines.size()) - 1);

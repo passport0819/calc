@@ -1,0 +1,161 @@
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "notepad.h"
+#include "qalc.h"
+#include "testregistry.h"
+
+// Lines that use the lines above them in their block (since the last empty
+// line) without a name: "+ 20 %" and "prev" carry on from the result just
+// above, "Summe" and "Mittel" add up or average the results above.
+class AboveTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    QVariantMap at(Notepad &pad, int i) { return pad.lines().at(i).toMap(); }
+    QString result(Notepad &pad, int i) { return at(pad, i).value("result").toString(); }
+    QString message(Notepad &pad, int i) { return at(pad, i).value("message").toString(); }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        // No exchange rates, whatever ran before (as in FreeTextTests).
+        Qalc::instance().loadRates(m_dir.filePath("qalculate"), {});
+    }
+
+    void operatorCarriesOn() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("100 €\n+ 20 %\n# note\n× 3\n- 60 €\n/ 2");
+        QCOMPARE(result(pad, 1), QString("120 €"));
+        QCOMPARE(result(pad, 3), QString("360 €"));
+        QCOMPARE(result(pad, 4), QString("300 €"));
+        QCOMPARE(result(pad, 5), QString("150 €"));
+        // "read as" shows the result it carried on from.
+        QVERIFY2(at(pad, 1).value("readAs").toString().contains("100"), qPrintable(at(pad, 1).value("readAs").toString()));
+    }
+
+    void withoutALineAboveNothingChanges() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("+ 5\n\n-5\n\n10\n-5\n\n10\n\n+ 5");
+        QCOMPARE(result(pad, 0), QString("5"));
+        QCOMPARE(result(pad, 2), QString("−5"));
+        // A minus right before a number is a negative number, not "minus".
+        QCOMPARE(result(pad, 5), QString("−5"));
+        // An empty line ends the block.
+        QCOMPARE(result(pad, 9), QString("5"));
+    }
+
+    void minusWithASpaceSubtracts() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("10\n- 4\n10\n− 3");
+        QCOMPARE(result(pad, 1), QString("6"));
+        QCOMPARE(result(pad, 3), QString("7"));
+    }
+
+    void prevAndVorher() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("100 €\nprev × 2\n100\nvorher / 4\nMiete = 850 €\n× 12");
+        QCOMPARE(result(pad, 1), QString("200 €"));
+        QCOMPARE(result(pad, 3), QString("25"));
+        QCOMPARE(result(pad, 5), QString("10,200 €"));
+    }
+
+    void prevWithNothingAbove() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("prev × 2");
+        QCOMPARE(at(pad, 0).value("state").toString(), QString("error"));
+        QCOMPARE(message(pad, 0), QString("Nothing above to carry on from"));
+    }
+
+    void prevInProseStaysANote() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("5\nwas war vorher");
+        QCOMPARE(at(pad, 1).value("state").toString(), QString("note"));
+    }
+
+    void sumOfTheBlock() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("5\n\nBrot: 2,50 €\nMilch: 1,20 €\n# Kommentar\nSumme");
+        QCOMPARE(result(pad, 5), QString("3.70 €"));
+    }
+
+    void sumWords() {
+        for (const QString &word : {"Summe", "sum", "Total", "gesamt", "insgesamt"}) {
+            Notepad pad(m_dir.filePath("none.json"));
+            pad.setText(QStringLiteral("3\n4\n%1").arg(word));
+            QCOMPARE(result(pad, 2), QString("7"));
+        }
+        Notepad named(m_dir.filePath("none.json"));
+        named.setText("3\n4\nAlles = Summe\nAlles * 2");
+        QCOMPARE(result(named, 2), QString("7"));
+        QCOMPARE(result(named, 3), QString("14"));
+    }
+
+    void aSumLeavesTheSumBeforeOut() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("1\n2\nSumme\n4\nSumme\n× 2");
+        QCOMPARE(result(pad, 2), QString("3"));
+        QCOMPARE(result(pad, 4), QString("7"));
+        // A sum can be carried on from.
+        QCOMPARE(result(pad, 5), QString("14"));
+    }
+
+    void average() {
+        for (const QString &word : {"Mittel", "Durchschnitt", "average", "Mittelwert"}) {
+            Notepad pad(m_dir.filePath("none.json"));
+            pad.setText(QStringLiteral("2\n4\n%1").arg(word));
+            QCOMPARE(result(pad, 2), QString("3"));
+        }
+    }
+
+    void sumWithNothingAbove() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Summe\n\nMittel");
+        QCOMPARE(message(pad, 0), QString("Nothing above to add up (since the last empty line)"));
+        QCOMPARE(message(pad, 2), QString("Nothing above to average (since the last empty line)"));
+    }
+
+    void sumKeepsUnitsAndRefusesMixing() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("500 g\n1 kg\nSumme\n\n5 €\n3 kg\nSumme");
+        QCOMPARE(result(pad, 2), QString("1.5 kg"));
+        QCOMPARE(at(pad, 6).value("state").toString(), QString("error"));
+        QCOMPARE(result(pad, 6), QString());
+    }
+
+    void namesOfTheLineWin() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Summe = 5\n2\nSumme\nprev = 10\nvorher = 20\nprev × 2");
+        QCOMPARE(result(pad, 2), QString("5"));
+        QCOMPARE(result(pad, 5), QString("20"));
+    }
+
+    void namedLinesCountInTheSum() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("a = 2\n3\nSumme");
+        QCOMPARE(result(pad, 2), QString("5"));
+    }
+
+    void followsEveryChange() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("100\n50");
+        // Typed below lines that were calculated before: they now keep
+        // their results for it.
+        pad.setText("100\n50\nSumme");
+        QCOMPARE(result(pad, 2), QString("150"));
+        pad.setText("100\n60\nSumme");
+        QCOMPARE(result(pad, 2), QString("160"));
+        pad.setText("7\n100\n60\nSumme");
+        QCOMPARE(result(pad, 3), QString("167"));
+        pad.setText("7\n100\n\n60\nSumme");
+        QCOMPARE(result(pad, 4), QString("60"));
+        pad.setText("7\n100\n\n60\n+ 1");
+        QCOMPARE(result(pad, 4), QString("61"));
+        pad.setText("7\n100\n\n60\n+ 1\nSumme");
+        QCOMPARE(result(pad, 5), QString("121"));
+    }
+};
+
+CALC_TEST(AboveTests)
+#include "test_above.moc"

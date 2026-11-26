@@ -11,7 +11,10 @@ current Omarchy theme and following theme changes live.
   `19 % von 340`, `Wurzel aus 2`, `3 Stunden in Minuten`,
   `100 Euro in Dollar`, `5 € + 2,50 $`, `2 kg 500 g`, `3 Mio €`,
   `1:30 h * 3` (4.5 h), `5 € 50`, `100 € + 19 % MwSt`, `10 000 €`. A line
-  `Rent = 850` names its result for the lines below (`Rent × 12`). Calc shows
+  `Rent = 850` names its result for the lines below (`Rent × 12`). A line
+  that starts with an operator carries on from the result above (`+ 20 %`,
+  `× 12`, also `prev × 2`), and `Summe` or `Mittel` alone on a line adds up
+  or averages the results above it, back to the last empty line. Calc shows
   how it read the line, says "not understood" instead of guessing, says why
   when a line cannot be calculated ("Cannot add 5 kg and 3 m"; cents next
   to dollars; money right beside a unit, as in `45 € Bar`), and asks
@@ -118,7 +121,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.8.1); the help (`F1`) ends with it
+`calc --version` prints the version (0.9.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard

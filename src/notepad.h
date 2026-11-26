@@ -194,6 +194,9 @@ private:
         QString percent;
         bool money; // its line is an amount of money ("Miete = 850 €")
         bool dollars; // its result has US dollars in it ("Preis = 5 $", "Lohn = 20 $/h")
+        // What "read as" shows for it instead of the name: the result of a
+        // line above that a line uses without a name (see Names::block).
+        QString shown = {};
     };
     // A name's entry from the map of its line.
     static Env envOf(const QVariantMap &map, int line);
@@ -208,7 +211,24 @@ private:
         QSet<QString> refused;             // lower case: calc's own words tried as a name
         void add(const Env &e);
         void addRefused(const QVariantMap &map); // the map of a line above
+        // The lines with a result since the last empty line, each stored in
+        // its slot: what "+ 20 %", "prev", "Summe" and "Mittel" use.
+        struct Above {
+            Env env;
+            bool aggregate; // a "Summe" or "Mittel" line, left out of the next one
+        };
+        QList<Above> block;
+        // Set by withAbove() for one line (aboveFor, its calculated part):
+        // what is calculated instead of the typed text ("" = the typed
+        // text), the length of the reference put in front of "+ 20 %", and
+        // the message when there is no line above to use.
+        QString aboveFor;
+        QString aboveText;
+        int abovePrefix = 0;
+        QString aboveMissing;
     };
+    // The names for a line that uses the lines above it, or names itself.
+    static Names withAbove(const QString &expr, const Names &names);
     // A line's names replaced by the references calc calculates with.
     struct Resolved {
         QString text;                          // the expression with the references
@@ -238,7 +258,9 @@ private:
     // the cursor, the AI switch and the rates. Two lines with the same key
     // have the same result (except where the AI took part, which
     // recalculate() never takes over).
-    QString reuseKey(int index, const QString &line, const Names &names) const;
+    // stored: the line keeps its result in its slot for a line below (a
+    // name, or a line that "+ 20 %" or "Summe" below uses).
+    QString reuseKey(int index, const QString &line, const Names &names, bool stored) const;
     // viaAi: the AI fallback took part, so the result may change without
     // anything in the key changing.
     QVariantMap evaluateLine(int index, const QString &line, const Names &names, bool *viaAi = nullptr);
@@ -278,6 +300,7 @@ private:
     struct Calculated {
         QString key;
         quint64 version = 0;
+        bool stored = false; // its result is in its slot
     };
     QList<Calculated> m_calculated;
     // Reference slot -> version of the value in it, counted up every time
