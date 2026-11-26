@@ -977,14 +977,27 @@ bool rootOfEvenPower(const QString &expression, const QSet<QString> &negative) {
         }
         if (open < 0 || !evenProduct(e.mid(open, close - open + 1), negative))
             continue;
-        const int from = int(m.capturedEnd());
+        // Powers are right-associative: in "^2^(1-2)" the exponent is the
+        // whole chain, 2^(1-2) = 1/2, not 2.
+        int from = int(m.capturedEnd());
         QString exponent;
-        if (from < e.size() && e.at(from) == QLatin1Char('(')) {
-            exponent = e.mid(from, closing(e, from) - from + 1);
-        } else {
-            static const QRegularExpression token(QStringLiteral("^[+\\-\\x{2212}]?\\s*(?:[\\d.,]+|[\\p{L}_][\\p{L}\\p{N}_]*)"),
-                                                  QRegularExpression::UseUnicodePropertiesOption);
-            exponent = token.match(e.mid(from)).captured();
+        for (;;) {
+            QString part;
+            if (from < e.size() && e.at(from) == QLatin1Char('(')) {
+                part = e.mid(from, closing(e, from) - from + 1);
+            } else {
+                static const QRegularExpression token(QStringLiteral("^[+\\-\\x{2212}]?\\s*(?:[\\d.,]+|[\\p{L}_][\\p{L}\\p{N}_]*)"),
+                                                      QRegularExpression::UseUnicodePropertiesOption);
+                part = token.match(e.mid(from)).captured();
+            }
+            exponent += part;
+            from += int(part.size());
+            static const QRegularExpression next(QStringLiteral("^\\s*\\^\\s*"));
+            const QRegularExpressionMatch more = next.match(e.mid(from));
+            if (part.isEmpty() || !more.hasMatch())
+                break;
+            exponent += QLatin1Char('^');
+            from += int(more.capturedLength());
         }
         if (!wholeNumber(exponent))
             return true;
@@ -1086,10 +1099,10 @@ bool takenOff(const QString &e, int from, int to, const QSet<QString> &negative)
     }
 }
 
-// The placeholders of the amount a discount follows in the masked line,
-// the minus at minus: "N1" in "Jacke N1 € −N2%" and "Jacke N1 -N2%", "N1"
-// and "N2" in "(N1 + N2) € −N3%". Empty when there is none.
-QStringList amountBefore(const QString &line, int minus) {
+// The amount a discount follows in the masked line, the minus at minus:
+// "N1" in "Jacke N1 € −N2%" and "Jacke N1 -N2%", "(N1 + N2)" in "(N1 +
+// N2) € −N3%". Empty when there is none or it holds no placeholder.
+QString amountBefore(const QString &line, int minus) {
     int k = minus - 1;
     while (k >= 0 && line.at(k).isSpace())
         --k;
@@ -1117,11 +1130,8 @@ QStringList amountBefore(const QString &line, int minus) {
     }
     if (from < 0)
         return {};
-    QStringList found;
-    QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(line.mid(from, k - from + 1));
-    while (it.hasNext())
-        found << it.next().captured(1);
-    return found;
+    const QString amount = line.mid(from, k - from + 1);
+    return placeholderPattern().match(amount).hasMatch() ? amount : QString();
 }
 
 // The answer with every placeholder a number (value), every name of the
@@ -1154,12 +1164,20 @@ QString discountTrial(QString expression, const std::function<QString(const QStr
 }
 
 // True when calc's reading of the answer takes the discount d (in percent)
-// off the amount it follows (the placeholders amount), whatever else is
-// added: with every other number fixed, f(a, 0) - f(a, p) is (f(a, 0) -
-// f(0, 0)) * p / 100. "N1 * (1 - N2%)", "N1 - N2%", "N1 - N1 * N2% + N3"
-// pass; "N1 + (1 - N2%)" (80.8 for 80 −20%), "N1 + N1 * (1 - N2%)" and
-// anything calc cannot calculate do not.
-bool discountComesOff(const QString &expression, const QString &d, const QStringList &amount, const QStringList &names) {
+// off the amount it follows (amountText, masked as typed), whatever else
+// is added: with every other number fixed, the answer counts the amount a
+// once, f(a, 0) - f(0, 0) is (f(a, 0) - f(a, p)) * 100 / p, and loses
+// exactly a * p / 100 with it, f(a, 0) - f(a, p). "N1 * (1 - N2%)", "N1 -
+// N2%", "N1 - N1 * N2% + N3" pass; "N1 + (1 - N2%)" (80.8 for 80 −20%),
+// "N1 + N1 * (1 - N2%)", "(N1 + N1) * (1 - N2%)" (128) and anything calc
+// cannot calculate do not. negative: the numbers typed with a minus of
+// their own ("Konto -N1 € −N2%"); the amount keeps it.
+bool discountComesOff(const QString &expression, const QString &d, const QString &amountText, const QStringList &names,
+                      const QSet<QString> &negative) {
+    QStringList amount;
+    QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(amountText);
+    while (it.hasNext())
+        amount << it.next().captured(1);
     if (amount.isEmpty() || amount.contains(d))
         return false;
     constexpr double percent = 17;
@@ -1176,15 +1194,27 @@ bool discountComesOff(const QString &expression, const QString &d, const QString
             names);
     };
     const QString full = trial(true, false), off = trial(true, true), none = trial(false, false);
-    if (full.isEmpty() || off.isEmpty() || none.isEmpty())
+    // The amount as typed, with the same numbers and the signs typed.
+    const QString typed = discountTrial(
+        amountText,
+        [&](const QString &n) { return QStringLiteral("(%1)").arg((negative.contains(n) ? -1 : 1) * (2.1 + 1.6 * n.toInt())); },
+        names);
+    if (full.isEmpty() || off.isEmpty() || none.isEmpty() || typed.isEmpty())
         return false;
-    const Qalc::Result r =
-        Qalc::instance().evaluate(QStringLiteral("((%1) - (%2)) / ((%1) - (%3))").arg(full, off, none));
-    if (!r.ok || r.hasUnit || r.number.isEmpty())
+    const auto equals = [](const QString &calculation, double expected) {
+        const Qalc::Result r = Qalc::instance().evaluate(calculation);
+        if (!r.ok || r.hasUnit || r.number.isEmpty())
+            return false;
+        bool ok = false;
+        const double v = r.number.toDouble(&ok);
+        return ok && std::abs(v - expected) < 1e-9;
+    };
+    // The share taken off what the amount adds: the amount is counted once.
+    if (!equals(QStringLiteral("((%1) - (%2)) / ((%1) - (%3))").arg(full, off, none), percent / 100))
         return false;
-    bool ok = false;
-    const double ratio = r.number.toDouble(&ok);
-    return ok && std::abs(ratio - percent / 100) < 1e-9;
+    // As much as the typed amount loses, not a multiple of it ("(N1 + N1) *
+    // (1 - N2%)"). The answer's unit (EUR) goes; the typed amount has none.
+    return equals(QStringLiteral("stripunits((%1) - (%2)) / (stripunits(%3) * %4 / 100)").arg(full, off, typed).arg(percent), 1);
 }
 
 } // namespace
@@ -1378,7 +1408,7 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
     // the sign in the wording, so the model can drop it unseen.
     // discounts: percentages typed with a minus that subtracts.
     QSet<QString> negative, discounts;
-    QHash<QString, QStringList> amounts; // a discount's amount: the placeholders before it
+    QHash<QString, QString> amounts; // a discount's amount, as typed before it
     QRegularExpressionMatchIterator it = placeholderPattern().globalMatch(maskedLine);
     while (it.hasNext()) {
         const QRegularExpressionMatch m = it.next();
@@ -1467,7 +1497,7 @@ bool signsKept(const QString &maskedLine, const QString &expression, const QStri
         const QRegularExpressionMatch m = it.next();
         if (discounts.contains(m.captured(1))
             && (!takenOff(expression, int(m.capturedStart()), int(m.capturedEnd()), negative)
-                || !discountComesOff(expression, m.captured(1), amounts.value(m.captured(1)), names)))
+                || !discountComesOff(expression, m.captured(1), amounts.value(m.captured(1)), names, negative)))
             return fail(m.captured(1), "lost");
     }
     if (rootOfEvenPower(expression, negative))

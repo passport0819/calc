@@ -731,7 +731,8 @@ private slots:
                                 "Jacket N1 USD -N2 percent."};
         const QStringList right{"N1 EUR * (1 - N2%)", "N1 EUR - N2%", "N1 EUR - N1 EUR * N2%", "N1 * (100 - N2) / 100",
                                 "(1 - N2%) * N1 EUR", "N1 EUR * (1 − (N2%))", "N1 EUR - (N1 EUR * N2%)", "N1 EUR - N2 / 100 * N1 EUR",
-                                "N1 EUR * (1 + -N2%)", "N1 EUR + (-N2%)"};
+                                "N1 EUR * (1 + -N2%)", "N1 EUR + (-N2%)", "(100 - N2) / 100 * N1 EUR", "N1 * (1 - N2%)",
+                                "N1 - N1 * N2%", "N1 * (1 + -N2%)"};
         const QStringList wrong{"N1 EUR * (1 + N2%)", "N1 EUR * N2%", "N1 EUR + N2%", "N1 EUR / (1 + N2%)", "N1 EUR / (1 - N2%)",
                                 "N1 EUR * -N2%", "-N1 EUR * N2%", "N1 EUR - -N2%", "N1 EUR - N1 EUR * (1 - N2%)",
                                 "N1 EUR - N1 EUR / (1 + N2%)", "N1 EUR * (1 - N2% * -1)", "N1 EUR * (1 - N2%) + N2",
@@ -740,7 +741,11 @@ private slots:
                                 // (80.8 for 80 −20%), or the amount counted twice.
                                 "N1 + (1 - N2%)", "N1 EUR + (1 - N2%)", "(1 - N2%) + N1 EUR", "N1 EUR - (1 - N2%)",
                                 "N1 EUR + N1 EUR * (1 - N2%)", "N1 EUR + 2 * (1 - N2%)", "N1 EUR * (1 - N2%) + N1 EUR",
-                                "N1 EUR * (1 - N2% + 1)"};
+                                "N1 EUR * (1 - N2% + 1)",
+                                // The amount scaled with its discount: 128 for 80 −20%
+                                // (CodeRabbit). The reduction is the typed amount's.
+                                "(N1 EUR + N1 EUR) * (1 - N2%)", "2 * N1 EUR * (1 - N2%)", "N1 EUR * 2 * (1 - N2%)",
+                                "N1 EUR * (1 - N2%) / 2", "(N1 EUR - N1 EUR * N2%) * 3", "N1 EUR * N1 * (1 - N2%)"};
         for (const QString &line : lines) {
             QString error;
             for (const QString &answer : right)
@@ -771,6 +776,8 @@ private slots:
         QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "N1 EUR * (1 - N2%)", {}));
         QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR * (1 + N2%)", {}));
         QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR * N2%", {}));
+        QVERIFY(Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR - (-N1 EUR) * N2%", {}));
+        QVERIFY(!Ai::signsKept("Konto -N1 € −N2%", "(-N1 EUR - N1 EUR) * (1 - N2%)", {}));
         // Not read as a percentage: 80 € - 20 €, 80 € * (1 - 20), 79.80 €.
         for (const char *answer : {"N1 EUR - N2 EUR", "N1 EUR * (1 - N2)", "N1 EUR - N2 / 100", "(N1 EUR - N2) / 100"})
             QVERIFY2(!Ai::signsKept("Jacke N1 € −N2%", answer, {}), answer);
@@ -786,7 +793,7 @@ private slots:
         }
         // calc reads "0 - 20%" as 0 * (1 - 20%): nothing comes off.
         for (const char *answer : {"(N1 EUR + N3 EUR) * (1 - N2%)", "N1 EUR + N3 EUR * (1 - N2%)", "N1 EUR + (1 - N2%) + N3 EUR",
-                                   "N1 EUR + N1 EUR * (0 - N2%) + N3 EUR"})
+                                   "N1 EUR + N1 EUR * (0 - N2%) + N3 EUR", "(N1 EUR + N1 EUR) * (1 - N2%) + N3 EUR"})
             QVERIFY2(!Ai::signsKept(shipping, answer, {}), answer);
     }
 
@@ -824,6 +831,22 @@ private slots:
             QVERIFY2(error.contains("taken back"), qPrintable(error));
         }
         for (const char *kept : {"((-N1)^2)^2 + N2", "((-N1)^2)^(4/2) + N2", "((-N1)^2)^(1 * 1) + N2"}) {
+            QString error;
+            QVERIFY2(Ai::signsKept(line, QString::fromUtf8(kept), {}, &error), qPrintable(QString::fromUtf8(kept) + ": " + error));
+        }
+        // Powers are right-associative: in "((-N1)^2)^2^(1-2)" the exponent
+        // is 2^(1-2) = 1/2, a root, not 2 (CodeRabbit). The whole chain is
+        // the exponent, in every spelling.
+        for (const char *back : {"((-N1)^2)^2^(1-2) + N2", "((-N1)^2)^2^0.5 + N2", "((-N1)^2) ^ 2 ^ (1 - 2) + N2",
+                                 "((-N1)^2) ** 2 ** (1-2) + N2", "((-N1)^2) hoch 2 hoch (1-2) + N2",
+                                 "((-N1)^2) to the power of 2 to the power of 0.5 + N2", "((-N1)^2)^(2)^(1/4) + N2",
+                                 "((-N1)^2)^2^-1 + N2", "((-N1)^2)^4^N2"}) {
+            QString error;
+            QVERIFY2(!Ai::signsKept(line, QString::fromUtf8(back), {}, &error), back);
+            QVERIFY2(error.contains("taken back"), qPrintable(error));
+        }
+        for (const char *kept : {"((-N1)^2)^2^1 + N2", "((-N1)^2)^2^2 + N2", "((-N1)^2) ** 2 ** 2 + N2",
+                                 "((-N1)^2)^(4/2)^(1 * 1) + N2"}) {
             QString error;
             QVERIFY2(Ai::signsKept(line, QString::fromUtf8(kept), {}, &error), qPrintable(QString::fromUtf8(kept) + ": " + error));
         }
@@ -2364,8 +2387,8 @@ private slots:
             QTRY_COMPARE(s.line(0)["state"].toString(), QString("error"));
             QVERIFY2(s.line(0)["result"].toString().isEmpty(), wrong);
         }
-        // F-007: 80.8 for "Jacke 80 -20%" is never shown.
-        for (const char *wrong : {"N1 + (1 - N2%)", "(1 - N2%) + N1"}) {
+        // F-007: 80.8 for "Jacke 80 -20%" is never shown, nor 128.
+        for (const char *wrong : {"N1 + (1 - N2%)", "(1 - N2%) + N1", "(N1 + N1) * (1 - N2%)"}) {
             QFile::remove(m_dir.filePath("ai-cache.json"));
             Setup s(m_dir.path(), 200, says(wrong));
             s.pad.setText("Jacke 80 -20%\n");
