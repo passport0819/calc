@@ -3589,9 +3589,36 @@ private slots:
         QTRY_VERIFY(notice->isVisible());
         QCOMPARE(notice->property("text").toString(),
                  QString("The settings could not be saved: after a restart your choices may be as they were before."));
+        // Visible and within the window at the smallest size.
+        resize(320, 500);
+        settle();
+        QVERIFY(notice->isVisible());
+        const QPointF corner = notice->mapToScene(QPointF(notice->width(), notice->height()));
+        QVERIFY2(corner.x() <= 320 && corner.y() <= 500, qPrintable(QString("%1,%2").arg(corner.x()).arg(corner.y())));
+        resize(400, 640);
         m_notepad->setAiEnabled(before);
         QVERIFY(m_notepad->settingsSaved());
         QTRY_VERIFY(!notice->isVisible());
+        // The same through "Always" in the notepad, the way a user gets there.
+        m_notepad->setText("1,234 + 1");
+        {
+            const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+            rlimit limit {};
+            QVERIFY(getrlimit(RLIMIT_FSIZE, &limit) == 0);
+            const rlimit old = limit;
+            limit.rlim_cur = 0;
+            QVERIFY(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+            m_notepad->answer(0, "comma3", "thousands", true);
+            QVERIFY(setrlimit(RLIMIT_FSIZE, &old) == 0);
+            std::signal(SIGXFSZ, handler);
+        }
+        QVERIFY(!s_warnings.isEmpty() && s_warnings.last().contains("cannot save"));
+        s_warnings.clear();
+        QTRY_VERIFY(notice->isVisible());
+        m_notepad->forget("comma3");
+        QVERIFY(m_notepad->settingsSaved());
+        QTRY_VERIFY(!notice->isVisible());
+        m_notepad->setText("");
     }
 
     // Review FEAT-002: opening the menu takes over what Hyprland says about

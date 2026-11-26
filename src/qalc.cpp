@@ -668,6 +668,43 @@ Temperatures temperaturesIn(const MathStructure &m) {
     return t;
 }
 
+// m with every notepad name replaced by what it holds, so the units of a
+// scale behind a name are seen too.
+MathStructure withNamesExpanded(const MathStructure &m) {
+    if (typedFormOf(m) && m.variable()->isKnown())
+        return withNamesExpanded(static_cast<KnownVariable *>(m.variable())->get());
+    MathStructure copy(m);
+    for (size_t i = 0; i < copy.size(); ++i)
+        copy[i].set(withNamesExpanded(m[i]));
+    return copy;
+}
+
+// How often a temperature scale (°C, °F) stands in m, the first one, and
+// whether kelvins do.
+void scalesAndKelvins(const MathStructure &m, int &scales, Unit *&first, bool &kelvins) {
+    static Unit *const kelvin = CALCULATOR->getUnit("K");
+    if (m.isUnit()) {
+        if (isTemperatureScale(m.unit())) {
+            ++scales;
+            if (!first)
+                first = m.unit();
+        }
+        kelvins = kelvins || m.unit() == kelvin;
+    }
+    for (size_t i = 0; i < m.size(); ++i)
+        scalesAndKelvins(m[i], scales, first, kelvins);
+}
+
+// Every unit of a temperature scale in m replaced.
+void replaceScales(MathStructure &m, const MathStructure &by) {
+    if (m.isUnit() && isTemperatureScale(m.unit())) {
+        m.set(by);
+        return;
+    }
+    for (size_t i = 0; i < m.size(); ++i)
+        replaceScales(m[i], by);
+}
+
 // The temperature unit of a line that is one temperature amount alone
 // ("−300 °C", "−10 K", a name holding one), nullptr for any other line.
 Unit *singleTemperature(const MathStructure &m) {
@@ -2034,6 +2071,90 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         return result;
     }
 
+    // The check above follows the shape of the line; whatever shape it
+    // misses ("20 °C × 50 cm / 1 m + 5 K", "1 h / (20 °C + 20 °C + 5 K)",
+    // review 0.8.1 round 2) is caught by working the line out once more
+    // with every temperature of the scale read as kelvins. Beside kelvins
+    // the two may differ only by the scale's zero taken none or one time,
+    // or taken away once from kelvins alone ("300 K − 20 °C"); anything
+    // else counts temperatures from absolute zero and has no value.
+    // Returns false when the line ran out of time.
+    auto zeroPointCheck = [&](bool &meaningless) {
+        meaningless = false;
+        static Unit *const kelvinUnit = CALCULATOR->getUnit("K");
+        const MathStructure expanded = withNamesExpanded(parsed);
+        int scaleCount = 0;
+        Unit *scale = nullptr;
+        bool kelvins = false;
+        scalesAndKelvins(expanded, scaleCount, scale, kelvins);
+        if (scale && kelvins && kelvinUnit) {
+            // value in kelvins where it is an amount of them
+            auto work = [&](MathStructure m, MathStructure &out) {
+                const bool done = d->controlled([&] {
+                    m.eval(eo);
+                    out = CALCULATOR->convert(m, kelvinUnit, eo);
+                });
+                QString ignored;
+                d->takeMessages(ignored);
+                return done;
+            };
+            auto kelvinNumber = [&](const MathStructure &m, double &number) {
+                if (!isAmountOf(m, kelvinUnit))
+                    return false;
+                number = m.isUnit() ? 1 : m[0].number().floatValue();
+                return true;
+            };
+            // The scale's zero and one degree of it, in kelvins.
+            MathStructure offset(0, 1, 0), oneDegree(1, 1, 0), zeroPoint, onePoint;
+            offset.multiply(MathStructure(scale));
+            oneDegree.multiply(MathStructure(scale));
+            if (!work(offset, zeroPoint) || !work(oneDegree, onePoint))
+                return false;
+            double z = 0, step = 0;
+            const bool known = kelvinNumber(zeroPoint, z) && kelvinNumber(onePoint, step);
+            step -= z;
+            MathStructure asKelvins(expanded), alone(expanded), degree(step), zero(0, 1, 0);
+            degree.multiply(MathStructure(kelvinUnit));
+            replaceScales(asKelvins, degree);
+            zero.multiply(MathStructure(kelvinUnit));
+            replaceScales(alone, zero);
+            MathStructure typed, read, kelvinsAlone;
+            if (known && (!work(expanded, typed) || !work(asKelvins, read) || !work(alone, kelvinsAlone)))
+                return false;
+            double a = 0, b = 0, k = 0;
+            if (known && std::abs(z) > 1e-12 && step > 0) {
+                if (kelvinNumber(typed, a) && kelvinNumber(read, b)) {
+                    const double times = (a - b) / z;
+                    if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
+                        fprintf(stderr, "qalc: zero point check: %g K as typed, %g K with the scale read as kelvins, zero %g K\n",
+                                a, b, z);
+                    const bool once = std::abs(times - 1) < 1e-9;
+                    const bool none = std::abs(times) < 1e-9;
+                    const bool takenFromKelvins = std::abs(times + 1) < 1e-9 && scaleCount == 1
+                                                  && kelvinNumber(kelvinsAlone, k) && k > 0;
+                    meaningless = !once && !none && !takenFromKelvins;
+                } else {
+                    // Not an amount of kelvins (h/K, K²): the zero may not
+                    // matter at all.
+                    MathStructure ratio(typed);
+                    ratio.divide(read);
+                    if (!d->controlled([&] { ratio.eval(eo); }))
+                        return false;
+                    QString ignored;
+                    d->takeMessages(ignored);
+                    meaningless = !(ratio.isNumber() && std::abs(ratio.number().floatValue() - 1) < 1e-9);
+                    if (qEnvironmentVariableIsSet("CALC_DEBUG_QALC"))
+                        fprintf(stderr, "qalc: zero point check: %s as typed, %s with the scale read as kelvins\n",
+                                qPrintable(d->print(typed, ShownPrecision, true)), qPrintable(d->print(read, ShownPrecision, true)));
+                }
+            }
+        }
+        return true;
+    };
+    const QString countedFromZero = QStringLiteral("Temperatures here would be counted from absolute zero: "
+                                                   "only kelvins can be added to one temperature");
+
+
     // More than one temperature, or a part or multiple of one, with kelvins
     // has no value: libqalculate counts each from absolute zero ("20 °C +
     // 20 °C + 5 K" was 591.3 K, "20 °C / 2 + 5 K" 151.575 K). Refused as
@@ -2048,6 +2169,13 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                            : temperatures.several()    ? QStringLiteral("Temperatures cannot be added together, only kelvins to one")
                                                        : QStringLiteral("A scaled temperature cannot be added to kelvins");
             return d->timedOut ? tooComplex : result;
+        }
+        bool meaningless = false;
+        if (!zeroPointCheck(meaningless))
+            return tooComplex;
+        if (meaningless) {
+            result.error = countedFromZero;
+            return result;
         }
     }
 
@@ -2144,6 +2272,16 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                                                           : QStringLiteral("A scaled temperature cannot be converted to %1"))
                                    .arg(Private::displayNames(d->print(unitOnly, ShownPrecision, true, false, false)));
                 return d->timedOut ? tooComplex : result;
+            }
+        }
+        // Whatever shape the checks above miss ("… in K/s").
+        {
+            bool meaningless = false;
+            if (!zeroPointCheck(meaningless))
+                return tooComplex;
+            if (meaningless) {
+                result.error = countedFromZero;
+                return result;
             }
         }
         // One temperature converted to or from a scale is an absolute one:

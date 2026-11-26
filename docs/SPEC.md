@@ -351,7 +351,14 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   taken from kelvins (300 K − 20 °C = "6.85 K", also in K) have a value;
   300 K − 2 × 20 °C, −(20 °C) − 5 K and a factor whose units cancel
   (20 °C × (50 cm / 1 m) + 5 K) are refused, and so is any such line
-  converted to a target with kelvins in it ("… in K/s"). A name holds
+  converted to a target with kelvins in it ("… in K/s"). Whatever shape
+  these rules miss is caught by working the line out once more with every
+  temperature of the scale read as kelvins: beside kelvins the two may
+  differ only by the scale's zero taken none or one time, or taken once
+  from kelvins alone; otherwise "Temperatures here would be counted from
+  absolute zero: only kelvins can be added to one temperature" (20 °C ×
+  50 cm / 1 m + 5 K, 1 h / (20 °C + 20 °C + 5 K), 30 °C + (−20 °C) + 5 K,
+  which libqalculate makes 561.3 K). A name holds
   the single temperature its line shows and converts like one: with Innen
   = 21 °C, "Innen in °F" = "69.8 °F" and "Innen in K" = "294.15 K"; with
   Ts = 20 °C + 5 K, "Ts in °F" = "77 °F". Since 0.8.1 a name worked out as

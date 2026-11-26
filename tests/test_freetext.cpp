@@ -3530,8 +3530,28 @@ private slots:
         QCOMPARE(line("(20 °C + 20 °C + 5 K) / 1 h in K/s").value("message").toString(),
                  QString("A sum of temperatures cannot be converted to K/s"));
         QCOMPARE(line("2 * 20 °C - 20 °C + 5 K").value("result").toString(), QString("298.15 K"));
+        // libqalculate adds "30 °C + (−20 °C)" from absolute zero beside
+        // kelvins (561.3 K); the check catches it.
+        QCOMPARE(line("30 °C + (-20 °C) + 5 K").value("message").toString(),
+                 QString("Temperatures here would be counted from absolute zero: only kelvins can be added to one temperature"));
         QCOMPARE(line("(30 °C - 20 °C) * 2 + 5 K").value("result").toString(), QString("25 K"));
         QCOMPARE(line("5 K / 1 h in K/s").value("state").toString(), QString("ok"));
+        // Review 0.8.1 round 2: whatever the shape, a line beside kelvins
+        // whose value counts temperatures from absolute zero is refused
+        // (worked out once more with the scale read as kelvins).
+        const QString zero = "Temperatures here would be counted from absolute zero: only kelvins can be added to one temperature";
+        for (const char *input : {"20 °C * 50 cm / 1 m + 5 K", "20 °C * 1 m / 2 m + 5 K in °C", "20 °C * 1 h / 30 min + 5 K",
+                                  "(20 °C * 1 m + 5 K * 1 m) / 2 m", "1 h / (20 °C + 20 °C + 5 K)",
+                                  "1 h / (20 °C + 20 °C + 5 K) in s/K", "(20 °C + 20 °C + 5 K) * 1 K",
+                                  "(20 °C + 20 °C + 5 K)^2", "30 °C - 20 °C - 20 °C + 5 K", "-5 K - 20 °C",
+                                  "20 °C * pi - 20 °C * e + 5 K", "20 °C * (50 cm / 1 m) - 20 °C + 5 K"})
+            QCOMPARE(line(QString::fromUtf8(input)).value("message").toString(), zero);
+        // What stays: one temperature, differences, products of a difference.
+        QCOMPARE(line("68 °F + 5 K").value("result").toString(), QString("77 °F"));
+        QCOMPARE(line("300 K - 50 °F").value("result").toString(), QString("16.85 K"));
+        QCOMPARE(line("(30 °C - 20 °C + 5 K) * 1 K").value("result").toString(), QString("15 K²"));
+        QCOMPARE(line("(30 °C - 20 °C) * pi + 5 K").value("result").toString(), QString("36.41592653589793 K"));
+        QCOMPARE(line("1 h / (30 °C - 20 °C + 5 K)").value("state").toString(), QString("ok"));
         // CodeRabbit: a difference with kelvins stays a difference.
         QCOMPARE(line("300 K - 20 °C").value("result").toString(), QString("6.85 K"));
         QCOMPARE(line("300 K - 20 °C in K").value("result").toString(), QString("6.85 K"));
@@ -3573,6 +3593,9 @@ private slots:
         QCOMPARE(oneShown(4), added);
         QCOMPARE(oneShown(6), QString("279.15 K"));
         QCOMPARE(oneShown(8), QString("A temperature difference cannot be converted to K/s"));
+        one.setText("D = 30 °C - 20 °C\n1 h / (D + 2 K)");
+        QCOMPARE(oneShown(1),
+                 QString("Temperatures here would be counted from absolute zero: only kelvins can be added to one temperature"));
         // CodeRabbit: nor onto its own scale with kelvins.
         QCOMPARE(shown(11), QString("A temperature difference cannot be converted to °C"));
         QCOMPARE(shown(7), QString("A temperature difference cannot be converted to °F"));
