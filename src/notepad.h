@@ -11,6 +11,7 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <optional>
 
 #include "aihelper.h"
 #include "freetext.h"
@@ -227,8 +228,9 @@ private:
         int abovePrefix = 0;
         QString aboveMissing;
     };
-    // The names for a line that uses the lines above it, or names itself.
-    static Names withAbove(const QString &expr, const Names &names);
+    // The names for a line that uses the lines above it; none when it
+    // does not (then the line is calculated with names itself).
+    static std::optional<Names> withAbove(const QString &expr, const Names &names);
     // A line's names replaced by the references calc calculates with.
     struct Resolved {
         QString text;                          // the expression with the references

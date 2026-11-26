@@ -709,8 +709,13 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   "Durchschnitt", "average", "avg" or "mean" averages them (also as
   "Alles = Summe"). Units and currencies are added as in a typed sum, so a
   mix is refused ("Cannot add …"). An earlier Summe or Mittel line in the
-  same block is left out, so "1, 2, Summe, 4, Summe" gives 3 and 7. With no
+  same block is left out, so "1, 2, Summe, 4, Summe" gives 3 and 7 (a line
+  "Summe" that used a name "Summe" is no sum and counts). A named percentage
+  counts with its value: "100", "Rabatt = 15 %", "Summe" is 100.15. With no
   result above: "Nothing above to add up (since the last empty line)".
+- "prev" is the name the user defined wherever one is; a line that uses only
+  such names is calculated with them ("prev = 5", empty line, "prev × 2" =
+  10).
 - A name the user defined wins: with "Summe = 5" above, "Summe" is 5; with
   names "prev" and "vorher", "prev × 2" uses the name.
 - "read as" shows the results used in place of the line above. Such a line

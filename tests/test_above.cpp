@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -154,6 +155,52 @@ private slots:
         QCOMPARE(result(pad, 4), QString("61"));
         pad.setText("7\n100\n\n60\n+ 1\nSumme");
         QCOMPARE(result(pad, 5), QString("121"));
+    }
+
+    // CodeRabbit on 95461ed: a named percentage counts with its value in a
+    // sum, as "prev", and in an average.
+    void aNamedPercentageCountsWithItsValue() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("100\nRabatt = 15 %\nSumme\n\nRabatt = 15 %\n× 2");
+        QCOMPARE(result(pad, 2), QString("100.15"));
+        QCOMPARE(result(pad, 5), QString("0.3"));
+    }
+
+    // A line "Summe" that uses a name the user defined is no sum: the next
+    // sum counts it.
+    void aNamedSumIsCounted() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Summe = 5\nSumme\ntotal");
+        QCOMPARE(result(pad, 1), QString("5"));
+        QCOMPARE(result(pad, 2), QString("10"));
+    }
+
+    // A name "prev" is used without a name "vorher" too.
+    void oneDefinedAliasIsEnough() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("prev = 5\n\nprev × 2\n\nvorher = 7\n\nvorher + 1");
+        QCOMPARE(result(pad, 2), QString("10"));
+        QCOMPARE(result(pad, 6), QString("8"));
+    }
+
+    // A long block stays quick: every line of it is used by the sum.
+    void aLongBlockStaysQuick() {
+        QStringList lines;
+        for (int i = 1; i <= 500; ++i)
+            lines << QString::number(i);
+        lines << "Summe";
+        Notepad pad(m_dir.filePath("none.json"));
+        QElapsedTimer timer;
+        timer.start();
+        pad.setText(lines.join('\n'));
+        QCOMPARE(message(pad, 500), QString());
+        QCOMPARE(result(pad, 500), QString("125,250"));
+        // Typing in the last line again calculates only that line.
+        timer.restart();
+        lines.last() = "Mittel";
+        pad.setText(lines.join('\n'));
+        QCOMPARE(result(pad, 500), QString("250.5"));
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
     }
 };
 

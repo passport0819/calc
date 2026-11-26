@@ -438,18 +438,30 @@ void Notepad::Names::addRefused(const QVariantMap &map) {
         refused.insert(name);
 }
 
-Notepad::Names Notepad::withAbove(const QString &expr, const Names &names) {
+std::optional<Notepad::Names> Notepad::withAbove(const QString &expr, const Names &names) {
     const AboveUse use = aboveUse(expr);
     if (use == AboveUse::None)
-        return names;
+        return std::nullopt;
     // A name of the line's own words wins: with "Summe = 5" above, "Summe"
     // is 5, and with a name "prev" and one "vorher", "prev × 2" uses it.
     const QString word = expr.trimmed().toLower();
     if ((use == AboveUse::Sum || use == AboveUse::Average) && names.latest.contains(word))
-        return names;
-    if (use == AboveUse::Word && names.latest.contains(QStringLiteral("prev"))
-        && names.latest.contains(QStringLiteral("vorher")))
-        return names;
+        return std::nullopt;
+    // Only the words the line has: a name "prev" is used without a name
+    // "vorher" being defined too.
+    if (use == AboveUse::Word) {
+        bool undefined = false;
+        for (const QString &w : {QStringLiteral("prev"), QStringLiteral("vorher")})
+            if (!names.latest.contains(w)
+                && QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{Nd}_])%1(?![\\p{L}\\p{Nd}_])").arg(w),
+                                      QRegularExpression::CaseInsensitiveOption
+                                          | QRegularExpression::UseUnicodePropertiesOption)
+                       .match(expr)
+                       .hasMatch())
+                undefined = true;
+        if (!undefined)
+            return std::nullopt;
+    }
     QList<Names::Above> targets;
     if (use == AboveUse::Sum || use == AboveUse::Average) {
         for (const Names::Above &a : names.block)
@@ -460,7 +472,7 @@ Notepad::Names Notepad::withAbove(const QString &expr, const Names &names) {
     }
     // "+ 5" with nothing above stays what it was.
     if (targets.isEmpty() && use == AboveUse::Operator)
-        return names;
+        return std::nullopt;
     Names with = names;
     with.aboveFor = expr;
     if (targets.isEmpty()) {
@@ -470,9 +482,12 @@ Notepad::Names Notepad::withAbove(const QString &expr, const Names &names) {
         return with;
     }
     // Each line used gets a name nobody types; "read as" shows its result.
+    // A named percentage ("Rabatt = 15 %") counts with the value its line
+    // stored (0.15), not as a percentage of what stands beside it.
     QStringList parts;
     for (int k = 0; k < targets.size(); ++k) {
         Env e = targets.at(k).env;
+        e.percent.clear();
         e.name = QStringLiteral("zzcalcabove%1").arg(k);
         parts << e.name;
         with.add(e);
@@ -481,6 +496,7 @@ Notepad::Names Notepad::withAbove(const QString &expr, const Names &names) {
         for (const QString &w : {QStringLiteral("prev"), QStringLiteral("vorher")})
             if (!names.latest.contains(w)) {
                 Env e = targets.last().env;
+                e.percent.clear();
                 e.name = w;
                 with.add(e);
             }
@@ -1010,20 +1026,21 @@ void Notepad::recalculate(int from) {
     // whose key comes up again keeps its result instead of being
     // calculated again (typing in line 1 of a long notepad calculates
     // line 1 and the lines that use its name, not every line below it).
+    //
     // The lines that a line below uses without a name ("+ 20 %", "prev",
     // "Summe") keep their result in their slot, like a named line: every
-    // line of a block above such a line.
+    // line of a block above such a line. One pass from the bottom.
     QList<bool> store(m_lineTexts.size(), false);
-    int blockStart = 0;
-    for (int i = 0; i < m_lineTexts.size(); ++i) {
+    bool usedBelow = false;
+    for (int i = int(m_lineTexts.size()) - 1; i >= 0; --i) {
         const QString &text = m_lineTexts.at(i);
         if (text.trimmed().isEmpty()) {
-            blockStart = i + 1;
+            usedBelow = false;
             continue;
         }
+        store[i] = usedBelow;
         if (aboveUse(calculatedPart(text)) != AboveUse::None)
-            for (int k = blockStart; k < i; ++k)
-                store[k] = true;
+            usedBelow = true;
     }
     // A line above that has to keep its result now and did not is
     // calculated again.
@@ -1058,8 +1075,7 @@ void Notepad::recalculate(int from) {
         if (i < store.size() && store.at(i) && usable(map)) {
             Env e = envOf(map, i);
             e.shown = map.value("result").toString();
-            const AboveUse use = aboveUse(calculatedPart(m_lineTexts.at(i)));
-            names.block << Names::Above{e, use == AboveUse::Sum || use == AboveUse::Average};
+            names.block << Names::Above{e, map.value("aggregate").toBool()};
         }
     };
     for (int i = 0; i < from; ++i) {
@@ -1074,23 +1090,33 @@ void Notepad::recalculate(int from) {
         const QString &text = m_lineTexts.at(i);
         const int slot = m_slotBase + i;
         const bool stored = i < store.size() && store.at(i);
-        const Names lineNames = withAbove(calculatedPart(text), names);
-        QString key = reuseKey(i, text, lineNames, stored);
+        QString key;
         QVariantMap map;
         bool reused = false;
-        const auto found = earlier.constFind(key);
-        // A line that stores its value is taken over only while its slot
-        // still holds the value it stored there.
-        if (found != earlier.cend()) {
-            map = found->map.toMap();
-            reused = (map.value("name").toString().isEmpty() && !stored) || m_slotVersions.value(slot) == found->version;
-        }
-        if (!reused) {
-            bool viaAi = false;
-            map = evaluateLine(i, text, lineNames, &viaAi);
-            // An AI answer can come or change at any time.
-            if (viaAi)
-                key.clear();
+        {
+            // Only while this line is calculated: a copy of names still
+            // alive would make every names.add() below copy it all.
+            const std::optional<Names> above = withAbove(calculatedPart(text), names);
+            const Names &lineNames = above ? *above : names;
+            key = reuseKey(i, text, lineNames, stored);
+            const auto found = earlier.constFind(key);
+            // A line that stores its value is taken over only while its slot
+            // still holds the value it stored there.
+            if (found != earlier.cend()) {
+                map = found->map.toMap();
+                reused = (map.value("name").toString().isEmpty() && !stored) || m_slotVersions.value(slot) == found->version;
+            }
+            if (!reused) {
+                bool viaAi = false;
+                map = evaluateLine(i, text, lineNames, &viaAi);
+                // An AI answer can come or change at any time.
+                if (viaAi)
+                    key.clear();
+                // "Summe" or "Mittel" calculated as one: left out of the
+                // next sum (not a line that used a name "Summe").
+                if (!lineNames.aboveText.isEmpty() && lineNames.abovePrefix == 0)
+                    map["aggregate"] = true;
+            }
         }
         const QString name = map.value("name").toString();
         const bool valid = usable(map);
