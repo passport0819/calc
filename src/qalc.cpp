@@ -79,6 +79,8 @@ struct Temperatures {
     // ("D = 30 °C − 20 °C"), or one it took part in: counted as one
     // temperature, but converted to no other scale and not to kelvins.
     bool heldDifference = false;
+    // The first term of a sum is a negative temperature ("−(20 °C) + …").
+    bool negatedFirst = false;
     bool any() const { return scales != 0 || subtracted || kelvins; }
     // "30 °C − 20 °C", "300 K − 20 °C": no temperature. "30 °C − 20 °C +
     // 10 °C + 5 K" is one again.
@@ -90,6 +92,19 @@ struct Temperatures {
     // libqalculate scales the 273.15 K of the scale's zero with it, so
     // "20 °C / 2 + 5 K in °C" would be −121.575 °C.
     bool scaled() const { return scales != 0 && (otherFactor || std::abs(scales - 1) > 1e-9); }
+    // Beside kelvins libqalculate counts each temperature from absolute
+    // zero, which comes out right only when the temperatures add up to
+    // none (a difference, "30 °C − 20 °C + 5 K"), to one ("20 °C + 5 K"),
+    // or to one taken from kelvins ("300 K − 20 °C" is 6.85 K). Anything
+    // else is no value (review 0.8.1: "300 K − 2 × 20 °C" was −286.3 K,
+    // "−(20 °C) − 5 K" −298.15 K, "20 °C − 20 °C / 2 + 5 K" 151.575 K).
+    bool meaninglessBesideKelvins() const {
+        if (!kelvins || std::abs(scales) < 1e-9)
+            return false;
+        if (otherFactor)
+            return true;
+        return std::abs(scales - 1) > 1e-9 && !(std::abs(scales + 1) < 1e-9 && subtracted && !negatedFirst);
+    }
 };
 
 // What a notepad reference was typed as ("6.5 L / 100 km"), where its value
@@ -577,6 +592,9 @@ Temperatures temperaturesIn(const MathStructure &m) {
             }
             t.scales += term.scales;
             t.subtracted = t.subtracted || term.subtracted || term.scales < 0;
+            // A negative first term is negated, not taken from anything
+            // ("−(20 °C) − 5 K").
+            t.negatedFirst = t.negatedFirst || (i == 0 && term.scales < 0);
             t.kelvins = t.kelvins || term.kelvins;
             t.otherFactor = t.otherFactor || term.otherFactor;
             t.heldDifference = t.heldDifference || term.heldDifference;
@@ -591,6 +609,11 @@ Temperatures temperaturesIn(const MathStructure &m) {
         double by = 1;
         int found = 0;
         bool other = false;
+        // The units of the other factors: when they cancel ("50 cm / 1 m"),
+        // they are a number not worked out here (review 0.8.1 F-004).
+        UnitPowers rest;
+        std::vector<Unit *> restOrder;
+        bool restUnits = false;
         for (size_t i = 0; i < m.size(); ++i) {
             if (m[i].isNumber()) {
                 const double number = m[i].number().floatValue();
@@ -607,7 +630,21 @@ Temperatures temperaturesIn(const MathStructure &m) {
                 // A constant, a root, a function of numbers: a number all
                 // the same, but not one known here ("20 °C × pi + 5 K in
                 // °C" was 652.8 °C). Other units change no temperature.
-                other = other || m[i].containsType(STRUCT_UNIT, false, true, true) == 0;
+                if (m[i].containsType(STRUCT_UNIT, false, true, true) == 0) {
+                    other = true;
+                    continue;
+                }
+                UnitPowers part;
+                if (!unitPowers(m[i], part)) {
+                    other = true;
+                    continue;
+                }
+                restUnits = true;
+                const int sign = m.isDivision() && i > 0 ? -1 : 1;
+                for (const auto &unit : part)
+                    if ((rest[unit.first] += sign * unit.second) == 0)
+                        rest.erase(unit.first);
+                unitsInOrder(m[i], restOrder);
                 continue;
             }
             if (m.isDivision() && i > 0)
@@ -617,6 +654,10 @@ Temperatures temperaturesIn(const MathStructure &m) {
         }
         if (found != 1)
             return {};
+        if (restUnits) {
+            cancelKinds(rest, restOrder);
+            other = other || rest.empty();
+        }
         t = scaled(t, by);
         t.otherFactor = t.otherFactor || other;
         return t;
@@ -2002,7 +2043,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // A name that holds a difference as a temperature would count from
         // absolute zero too ("D + 2 K" was 285.15 K, typed it is 12 K).
         // A difference with kelvins stays ("300 K − 20 °C" is 6.85 K).
-        if (temperatures.kelvins && ((temperatures.scaled() && !temperatures.difference()) || temperatures.heldDifference)) {
+        if (temperatures.kelvins && (temperatures.meaninglessBesideKelvins() || temperatures.heldDifference)) {
             result.error = temperatures.heldDifference ? QStringLiteral("A temperature difference cannot be added to kelvins")
                            : temperatures.several()    ? QStringLiteral("Temperatures cannot be added together, only kelvins to one")
                                                        : QStringLiteral("A scaled temperature cannot be added to kelvins");
@@ -2077,14 +2118,17 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 if (!typedScale && isTemperatureScale(unit))
                     typedScale = unit;
         }
-        const bool toKelvins = unitOnly.isUnit() && unitOnly.unit() == kelvinUnit;
         for (Unit *unit : targetUnits) {
             const bool toScale = isTemperatureScale(unit);
+            // Also in a compound target ("K/s", review 0.8.1 F-003).
+            const bool toKelvins = unit == kelvinUnit;
             // With kelvins only exactly one temperature goes onto a scale
             // (re-audit F-015: "20 °C / 2 + 5 K in °C" was −121.575 °C).
             // Nor to kelvins: "20 °C + 20 °C + 5 K in K" was 591.3 K, counted
             // from absolute zero (the user's choice in 0.8.1).
-            const bool difference = temperatures.difference() || temperatures.heldDifference;
+            // "−(20 °C) − 5 K" counts as subtracted but is a scaled one.
+            const bool difference = (temperatures.difference() && !temperatures.meaninglessBesideKelvins())
+                                    || temperatures.heldDifference;
             // A held difference with kelvins goes onto no scale ("D + 2 K
             // in °C"); a difference with kelvins stays in kelvins ("300 K −
             // 20 °C in K" is 6.85 K).
@@ -2092,7 +2136,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                                   && (unit != typedScale || temperatures.kelvins))
                                  || (temperatures.kelvins
                                          ? (toScale && difference)
-                                               || ((toScale || toKelvins) && temperatures.scaled() && !temperatures.difference())
+                                               || ((toScale || toKelvins) && temperatures.meaninglessBesideKelvins())
                                          : temperatures.difference() && (toScale || toKelvins) && unit != typedScale);
             if (refused) {
                 result.error = (difference ? QStringLiteral("A temperature difference cannot be converted to %1")
@@ -2741,7 +2785,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     // goes onto no other scale: "D in °F" is refused as "30 °C − 20 °C in
     // °F" is (the user's choice in 0.8.1; until 0.8.0 it was 50 °F).
     d->lastTemperatures = temperaturesIn(parsed);
-    if (Unit *unit = typedAmountUnit(stored); unit && isTemperatureScale(unit)) {
+    // "1 °C" is stored as the unit alone (review 0.8.1 F-001).
+    if (Unit *unit = stored.isUnit() ? stored.unit() : typedAmountUnit(stored); unit && isTemperatureScale(unit)) {
         const bool difference = d->lastTemperatures.difference() || d->lastTemperatures.heldDifference;
         d->lastTemperatures = Temperatures();
         d->lastTemperatures.scales = 1;

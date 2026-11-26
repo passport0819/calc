@@ -160,9 +160,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.8.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.8.1" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.8.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.8.1".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -345,7 +345,13 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   libqalculate counts each temperature from absolute zero (20 °C + 20 °C +
   5 K was "591.3 K", 20 °C / 2 + 5 K "151.575 K", (20 °C + 5 K) × 2
   "596.3 K"): "Temperatures cannot be added together, only kelvins to
-  one" and "A scaled temperature cannot be added to kelvins". A name holds
+  one" and "A scaled temperature cannot be added to kelvins". Beside kelvins only
+  temperatures that add up to none (30 °C − 20 °C + 5 K = "15 K"), to one
+  (20 °C + 5 K = "25 °C", 2 × 20 °C − 20 °C + 5 K = "298.15 K") or to one
+  taken from kelvins (300 K − 20 °C = "6.85 K", also in K) have a value;
+  300 K − 2 × 20 °C, −(20 °C) − 5 K and a factor whose units cancel
+  (20 °C × (50 cm / 1 m) + 5 K) are refused, and so is any such line
+  converted to a target with kelvins in it ("… in K/s"). A name holds
   the single temperature its line shows and converts like one: with Innen
   = 21 °C, "Innen in °F" = "69.8 °F" and "Innen in K" = "294.15 K"; with
   Ts = 20 °C + 5 K, "Ts in °F" = "77 °F". Since 0.8.1 a name worked out as
@@ -1255,7 +1261,7 @@ that work in it: Everywhere (Alt+1 … Alt+4, F1, Esc), Standard (notepad),
 Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab)
 and Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End). It ends with the line "Calc <version>" (Qt's
-application version, "Calc 0.8.0").
+application version, "Calc 0.8.1").
 
 ## Corrections (13 Nov 2026)
 

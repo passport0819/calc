@@ -3703,6 +3703,28 @@ private slots:
                          "dispatch pin %1").arg(pid));
         QVERIFY(!hyprland.on());
         QCOMPARE(changed.count(), 2);
+        // Review 0.8.1 F-005: the real reader asks the fake hyprctl what is
+        // pinned; an error exit or garbage changes nothing, and asking
+        // dispatches nothing.
+        const QString answer = dir.filePath("answer"), code = dir.filePath("code");
+        writeFile(dir.filePath("hyprctl"),
+                  "#!/bin/sh\nif [ \"$1\" = clients ]; then /usr/bin/cat '" + answer.toUtf8() + "'; exit $(/usr/bin/cat '" + code.toUtf8()
+                      + "'); fi\nprintf '%s\\n' \"$*\" >> '" + log.toUtf8() + "'\n");
+        writeFile(answer, QString(R"([{"pid": %1, "pinned": true}])").arg(QCoreApplication::applicationPid()).toUtf8());
+        writeFile(code, "1");
+        hyprland.refresh();
+        QVERIFY(!hyprland.on());
+        writeFile(code, "0");
+        hyprland.refresh();
+        QVERIFY(hyprland.on());
+        QCOMPARE(changed.count(), 3);
+        writeFile(answer, "garbage");
+        hyprland.refresh();
+        QVERIFY(hyprland.on());
+        QCOMPARE(lines().size(), 2);
+        writeFile(answer, QString(R"([{"pid": %1, "pinned": false}])").arg(QCoreApplication::applicationPid()).toUtf8());
+        hyprland.refresh();
+        QVERIFY(!hyprland.on());
         // A command that cannot be started leaves it off.
         hyprland.setRunner([](const QString &, const QStringList &) { return false; });
         hyprland.setOn(true);

@@ -3518,6 +3518,20 @@ private slots:
         QCOMPARE(line("20 °C + 5 K").value("result").toString(), QString("25 °C"));
         QCOMPARE(line("-20 °C + 5 K").value("result").toString(), QString("−15 °C"));
         QCOMPARE(line("30 °C - 20 °C + 5 K").value("result").toString(), QString("15 K"));
+        // Review 0.8.1 (Antigravity F-002 to F-004): scaled and negated
+        // temperatures, compound kelvin targets and unit ratios.
+        for (const char *input : {"20 °C - 20 °C / 2 + 5 K", "300 K - 2 * 20 °C", "-(20 °C) - 5 K",
+                                  "20 °C * (50 cm / 1 m) + 5 K"})
+            QCOMPARE(line(QString::fromUtf8(input)).value("state").toString(), QString("error"));
+        QCOMPARE(line("-(20 °C) - 5 K in K").value("message").toString(),
+                 QString("A scaled temperature cannot be converted to K"));
+        QCOMPARE(line("20 °C * (1 m / 2 m) + 5 K in °C").value("message").toString(),
+                 QString("A scaled temperature cannot be converted to °C"));
+        QCOMPARE(line("(20 °C + 20 °C + 5 K) / 1 h in K/s").value("message").toString(),
+                 QString("A sum of temperatures cannot be converted to K/s"));
+        QCOMPARE(line("2 * 20 °C - 20 °C + 5 K").value("result").toString(), QString("298.15 K"));
+        QCOMPARE(line("(30 °C - 20 °C) * 2 + 5 K").value("result").toString(), QString("25 K"));
+        QCOMPARE(line("5 K / 1 h in K/s").value("state").toString(), QString("ok"));
         // CodeRabbit: a difference with kelvins stays a difference.
         QCOMPARE(line("300 K - 20 °C").value("result").toString(), QString("6.85 K"));
         QCOMPARE(line("300 K - 20 °C in K").value("result").toString(), QString("6.85 K"));
@@ -3541,6 +3555,24 @@ private slots:
         QCOMPARE(shown(3), QString("10 °C"));
         QCOMPARE(shown(4), QString("10 °C"));
         QCOMPARE(shown(5), QString("A temperature difference cannot be added to kelvins"));
+        // Review 0.8.1 F-001: a difference of exactly one degree is stored
+        // as the unit alone and is still a difference; a temperature halved
+        // into one degree is a temperature.
+        Notepad one(m_dir.filePath("none.json"));
+        one.setText("D = 21 °C - 20 °C\nD + 2 K\n20 °C + D + 2 K\nDF = 61 °F - 60 °F\nDF + 5 K\nT = 2 °C / 2\nT + 5 K\n"
+                    "E = 30 °C - 20 °C\n(E + 2 K) / 1 h in K/s");
+        auto oneShown = [&one](int i) {
+            const QVariantMap map = one.lines().at(i).toMap();
+            return map.value("state").toString() == QLatin1String("ok") ? map.value("result").toString()
+                                                                        : map.value("message").toString();
+        };
+        const QString added = "A temperature difference cannot be added to kelvins";
+        QCOMPARE(oneShown(0), QString("1 °C"));
+        QCOMPARE(oneShown(1), added);
+        QCOMPARE(oneShown(2), added);
+        QCOMPARE(oneShown(4), added);
+        QCOMPARE(oneShown(6), QString("279.15 K"));
+        QCOMPARE(oneShown(8), QString("A temperature difference cannot be converted to K/s"));
         // CodeRabbit: nor onto its own scale with kelvins.
         QCOMPARE(shown(11), QString("A temperature difference cannot be converted to °C"));
         QCOMPARE(shown(7), QString("A temperature difference cannot be converted to °F"));

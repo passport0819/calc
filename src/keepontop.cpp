@@ -18,7 +18,8 @@ KeepOnTop::KeepOnTop(QObject *parent)
           QProcess process;
           process.start(program, arguments);
           // The menu waits for this: half a second at most.
-          if (!process.waitForFinished(500) || process.exitStatus() != QProcess::NormalExit) {
+          if (!process.waitForFinished(500) || process.exitStatus() != QProcess::NormalExit
+              || process.exitCode() != 0) {
               process.kill();
               process.waitForFinished(100);
               return QByteArray();
