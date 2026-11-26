@@ -337,7 +337,10 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   together with kelvins is refused onto a scale with "A sum of
   temperatures cannot be converted to …" (20 °C + 20 °C + 5 K in °C, 2 ×
   20 °C + 5 K in °C); without kelvins such a sum converts (20 °C + 20 °C
-  = "40 °C", in °F "104 °F"). A name holds the single temperature its line
+  = "40 °C", in °F "104 °F"). With kelvins, a part, multiple or negative
+  of a temperature is refused onto a scale too, with "A scaled temperature
+  cannot be converted to …" (20 °C / 2 + 5 K in °C, −(20 °C + 5 K) in °C);
+  20 °C / 2 alone stays "10 °C". A name holds the single temperature its line
   shows and converts like one: with Innen = 21 °C, "Innen in °F" =
   "69.8 °F" and "Innen in K" = "294.15 K"; with D = 30 °C − 20 °C (shown
   "10 °C"), "D in °F" = "50 °F"; with Ts = 20 °C + 5 K, "Ts in °F" =
@@ -390,7 +393,8 @@ Errors (exact texts):
   named ("Cannot add an amount in € and a plain number").
 - "Cannot add °F and °C": a sum of two temperature scales.
 - "A temperature difference cannot be converted to °C" and "A sum of
-  temperatures cannot be converted to °C" (since 0.8.0, with the target's
+  temperatures cannot be converted to °C" and "A scaled temperature
+  cannot be converted to °C" (since 0.8.0, with the target's
   name; see "Temperatures" above).
 - Since 0.8.0: "Cents next to dollars: calc does not know which cents.
   Write them as dollars or euros (0.50 $, 0.50 €)" (see "Currencies");
@@ -573,9 +577,13 @@ fit.
   850 €, "Miete h"). Also when the money is divided by a plain number
   ("Monat 50 € / 2"), when a plain number stands between them ("20 €
   (1/2) h", "20 € √4 h") and when the money stands below a fraction line
-  ("(10 / 2 €) h"). A price per unit times an amount is calculated as
-  always: "12 €/h 3 h" = "36 €", "(2 h) 20 €/h" = "40 €", and so is money
-  divided by money: "(10 € / 5 €) h" = "2 h".
+  ("(10 / 2 €) h"; below a fraction line means up to the next plus or
+  minus: "(10 € / 2 + 5 €) h" is refused too). A constant counts as a plain
+  number ("20 € pi h" is refused, "20 € pi" = "62.83 €"). A price per unit
+  times an amount is calculated as always when the unit after the slash is
+  of the kind of the amount: "12 €/h 3 h" = "36 €", "(2 h) 20 €/h" =
+  "40 €", "(2 h) 20 €/min" = "2,400 €"; "kg 50 € / h" is refused. Money
+  divided by money is calculated: "(10 € / 5 €) h" = "2 h".
 - Currencies (since 0.5.0, the converter's rate table, see "Exchange rates"):
   € $ £ ¥, ISO codes in upper case for every currency the table has ("AFN";
   an upper-case code calc has a rate for always means the currency: "SEK" is
@@ -906,8 +914,10 @@ calculates; calc calculates its line like a typed one.
   Euro"), a noun or verb of the same spelling ("die Elf zahlt 30 Euro",
   "200 g Mehl sieben", "gib acht auf 5 Euro"), part of a longer word
   ("zweite Rate", "drei-Zimmer-Wohnung"), a clock time ("halb drei",
-  "fünf vor zwölf"), a vague amount ("ein paar hundert Euro"), and the
-  names of the notepad. (0.6.0 to 0.7.0 sent number words as typed.)
+  "fünf vor zwölf"), a vague amount ("ein paar hundert Euro"), each only
+  on its own: a number word beside one ("halb drei fünf Euro", "ein paar
+  hundert fünf Euro") or glued to a sign ("dreimal/2 Euro") keeps the
+  line home, and the names of the notepad. (0.6.0 to 0.7.0 sent number words as typed.)
   Other words go as typed, and so do the unit spellings with a digit
   m2, m3, km2, cm2, cm3, mm2, mm3, dm2, dm3 and CO2, in any case and
   wherever they stand ("BMW M3" too); "²" and "³" go out only directly after
