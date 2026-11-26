@@ -1457,6 +1457,89 @@ private slots:
             QCOMPARE(askOnce(client, "Einkaufsliste").status, AiClient::NotUnderstood);
         }
     }
+
+    // F-014: a number word beside a clock time or a vague amount is no part
+    // of it, and one glued to a sign is still a number word: it never
+    // leaves as typed. Such a line is not sent.
+    void numberWordsBesideAClockTimeStayHome() {
+        for (const char *line : {"halb drei fünf Euro", "ein paar hundert fünf Euro", "fünf vor zwölf drei Euro",
+                                 "a couple of hundred five dollars", "half past three five dollars", "drei fünf vor zwölf",
+                                 "ein paar hundert zwei mal 3", "a few hundred two dollars by 4", "viertel nach drei zwei Euro",
+                                 "dreimal/2 Euro", "zweieinhalb/2 Euro", "twenty-three/2 Euro", "dreimal5 Euro",
+                                 "fünf-zwanzig/2 Euro"}) {
+            const Ai::Masked m = Ai::mask(QString::fromUtf8(line));
+            QVERIFY2(!Ai::clean(m), qPrintable(QString::fromUtf8(line) + " -> " + m.text));
+        }
+        // The documented wording stays wording: the clock time itself, a
+        // vague amount alone, the article, a word with a number in it.
+        const QList<QPair<QString, QString>> wording{
+            {"halb drei, 2 Stunden", "halb drei, N1 Stunden"},
+            {"halb drei", "halb drei"},
+            {"fünf vor zwölf", "fünf vor zwölf"},
+            {"half past three", "half past three"},
+            {"ein paar hundert Euro durch 4", "ein paar hundert Euro durch N1"},
+            {"ein paar hundert tausend Euro durch 4", "ein paar hundert tausend Euro durch N1"},
+            {"a couple of hundred dollars by 4", "a couple of hundred dollars by N1"},
+            {"ein/2 Euro", "ein/N1 Euro"},
+            {"drei-Zimmer/Monat 900 Euro", "drei-Zimmer/Monat N1 Euro"},
+        };
+        for (const auto &[line, masked] : wording) {
+            const Ai::Masked m = Ai::mask(line);
+            QCOMPARE(m.text, masked);
+            QVERIFY2(Ai::clean(m), qPrintable(line));
+        }
+    }
+
+    // F-016: a factor written beside another without "*" multiplies too
+    // ("sqrt(1 ((-N1)^2))"), and a year divides also as "/ (N3) year" and
+    // "year^-1".
+    void implicitProductsAndYearPowersAreSeen() {
+        const QString line = "Pegel -N1 plus N2";
+        for (const char *back : {"sqrt(1 ((-N1)^2)) + N2", "sqrt(4 ((-N1)^2)) + N2", "sqrt(((-N1)^2) 1) + N2",
+                                 "sqrt(((-N1)^2) %) + N2", "(1 ((-N1)^2))^0.5 + N2", "sqrt(N2 ((-N1)^2))",
+                                 "sqrt(2 (-N1) (-N1)) + N2", "sqrt(((-N1)^2) m^2) + N2"}) {
+            QString error;
+            QVERIFY2(!Ai::signsKept(line, QString::fromUtf8(back), {}, &error), back);
+            QVERIFY2(error.contains("taken back"), qPrintable(error));
+        }
+        for (const char *kept : {"-N1 + N2", "sqrt(2 ((-N1)^2 + N2^2))", "sqrt(1 (-N1) m) + N2", "(2 (-N1))^2 + N2",
+                                 "sqrt((-N1) m) + N2", "sqrt((-N1) %) + N2"}) {
+            QString error;
+            QVERIFY2(Ai::signsKept(line, QString::fromUtf8(kept), {}, &error), qPrintable(QString::fromUtf8(kept) + ": " + error));
+        }
+        for (const QString &bad : {QString("N1 EUR * N2% / (N3) year"), QString("N1 EUR * N2% * year^-1"),
+                                   QString("N1 EUR * N2% * year^(-1)"), QString("N1 EUR * N2% * Jahr^-1"),
+                                   QString("N1 EUR * N2% / (N3) Jahre"), QString("N1 EUR * N2% * (N3 year)^-1"),
+                                   QString("N1 EUR * N2% * year ^ -1 * N3")}) {
+            QString error;
+            const QStringList numbers = bad.contains("N3") ? QStringList{"12000", "3", "2"} : QStringList{"12000", "3"};
+            QVERIFY2(Ai::unmask(bad, numbers, &error).isEmpty(), qPrintable(bad + " was accepted"));
+            QVERIFY2(error.contains("time unit"), qPrintable(bad + ": " + error));
+        }
+        QCOMPARE(Ai::unmask("N1 EUR * N2% * year^-1 * N3 year", {"12000", "3", "2"}),
+                 QString("12000 EUR * 3% * year^-1 * 2 year"));
+        QCOMPARE(Ai::unmask("N1 EUR * N2% * N3 year", {"12000", "3", "2"}), QString("12000 EUR * 3% * 2 year"));
+        QCOMPARE(Ai::unmask("N1 km * year^-1", {"12000"}), QString("12000 km * year^-1"));
+    }
+
+    // F-018: an amount in parentheses that holds its own minus keeps it
+    // once: the discount comes off "(-N1 + N2)" as typed.
+    void aDiscountOffABracketedNegativeAmount() {
+        BundledRates rates;
+        const QString line = "Konto (-N1 + N2) € −N3%";
+        for (const char *right : {"(-N1 + N2) EUR * (1 - N3%)", "(-N1 EUR + N2 EUR) * (1 - N3%)",
+                                  "(N2 + (-N1)) EUR * (1 - N3%)"}) {
+            QString error;
+            QVERIFY2(Ai::signsKept(line, QString::fromUtf8(right), {}, &error), qPrintable(QString::fromUtf8(right) + ": " + error));
+        }
+        for (const char *wrong : {"(-N1 + N2) EUR * (1 + N3%)", "(-N1 + N2) EUR * N3%", "2 * (-N1 + N2) EUR * (1 - N3%)"}) {
+            QString error;
+            QVERIFY2(!Ai::signsKept(line, QString::fromUtf8(wrong), {}, &error), wrong);
+        }
+        // Without parentheses the typed minus still counts.
+        QVERIFY(Ai::signsKept("Konto -N1 € −N2%", "-N1 EUR * (1 - N2%)", {}));
+        QVERIFY(Ai::signsKept("Konto (N2 -N1) € −N3%", "(N2 + (-N1)) EUR * (1 - N3%)", {}));
+    }
 };
 
 CALC_TEST(AiTests)
