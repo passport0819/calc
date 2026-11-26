@@ -1770,12 +1770,30 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
     // none of them divided by ("(10 € / 5 €) h" is 2 h). Money divided by
     // alone is still money ("(10 / 2 €) h" is 5 h/€), and only numbers in
     // it are a plain number. The compound amounts above are parentheses too.
+    // A fraction line ends at a plus or minus between terms, or at the
+    // close of the parenthesis it is in: "(10 € / 2 + 5 €) h" is money
+    // beside a unit (re-audit F-017). A constant ("pi") is a plain number.
+    auto isConstant = [&](int at) {
+        return tokens.at(at).kind == Kind::Value && !reference.match(tokens.at(at).text).hasMatch();
+    };
     auto group = [&](int open, int close) {
         bool money = false, unit = false, divided = false, moneyBelow = false, plain = true;
+        QList<bool> outer; // divided outside each inner parenthesis open
         for (int j = open + 1; j < close; ++j) {
             const Token &t = tokens.at(j);
             if (t.space)
                 continue;
+            if (t.kind == Kind::Open) {
+                outer.append(divided);
+            } else if (t.kind == Kind::Close && !outer.isEmpty()) {
+                divided = outer.takeLast();
+            } else if (isOperator(j, "+") || isOperator(j, "-")) {
+                // A sign ("/ −2 €") belongs to what follows it.
+                const int p = previousSolid(tokens, j - 1);
+                const bool sign = p <= open || tokens.at(p).kind == Kind::Operator || tokens.at(p).kind == Kind::Open;
+                if (!sign)
+                    divided = outer.isEmpty() ? false : outer.last();
+            }
             if (isOperator(j, "/"))
                 divided = true;
             const bool m = isMoney(j), u = isPlainUnit(j);
@@ -1790,7 +1808,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             plain = plain
                     && (t.kind == Kind::Number || t.kind == Kind::Operator || t.kind == Kind::Open
                         || t.kind == Kind::Close || t.kind == Kind::Prefix || t.kind == Kind::Function
-                        || t.kind == Kind::Postfix || t.kind == Kind::Multiplier);
+                        || t.kind == Kind::Postfix || t.kind == Kind::Multiplier || isConstant(j));
         }
         if (moneyBelow)
             return Side::Money;
@@ -1870,6 +1888,9 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             }
             return Side::Other;
         }
+        // "20 € pi h": a constant is a plain number, unlike a name.
+        if (isConstant(start))
+            return Side::Number;
         if (tokens.at(start).kind == Kind::Number) {
             const int u = nextSolid(tokens, start + 1);
             if (u < 0 || tokens.at(u).kind != Kind::Unit)
@@ -1902,13 +1923,23 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             if ((right != Side::Money && right != Side::Unit) || left == right)
                 continue;
             // "(2 h) 20 €/h": an amount times its price is money. Money
-            // divided by a plain number is no price ("Monat 50 € / 2").
+            // divided by a plain number is no price ("Monat 50 € / 2"), nor
+            // is money per a unit of another kind than the one before it
+            // ("kg 50 € / h" is kg·€/h, re-audit F-017).
             if (right == Side::Money) {
                 const int slash = nextSolid(tokens, to + 1);
                 const int per = isOperator(slash, "/") ? nextSolid(tokens, slash + 1) : -1;
                 int perEnd = per;
-                if (per >= 0 && startingAt(per, perEnd) == Side::Unit)
-                    continue;
+                if (per >= 0 && startingAt(per, perEnd) == Side::Unit) {
+                    bool sameKind = false;
+                    for (int a = from; a <= i && !sameKind; ++a)
+                        for (int b = per; b <= perEnd && !sameKind; ++b)
+                            sameKind = isPlainUnit(a) && isPlainUnit(b)
+                                       && (tokens.at(a).english == tokens.at(b).english
+                                           || (unitRatio() && unitRatio()(tokens.at(a).english, tokens.at(b).english) > 0));
+                    if (sameKind)
+                        continue;
+                }
             }
             out.moneyUnit = typed(from, to);
         }

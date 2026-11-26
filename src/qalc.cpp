@@ -77,6 +77,11 @@ struct Temperatures {
     bool difference() const { return subtracted && scales < 0.999; }
     // "20 °C + 20 °C", "2 × 20 °C": more than one temperature added.
     bool several() const { return scales > 1.001; }
+    // Anything but exactly one temperature: a part of one ("20 °C / 2"),
+    // a multiple, a negative one ("−(20 °C + 5 K)"). Beside kelvins
+    // libqalculate scales the 273.15 K of the scale's zero with it, so
+    // "20 °C / 2 + 5 K in °C" would be −121.575 °C.
+    bool scaled() const { return scales != 0 && std::abs(scales - 1) > 1e-9; }
 };
 
 // What a notepad reference was typed as ("6.5 L / 100 km"), where its value
@@ -2019,9 +2024,10 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // A difference of temperatures, or more than one temperature, has
         // no place on a scale where libqalculate has it in kelvins: "30 °C
         // − 20 °C + 5 K in °C" is no −258.15 °C, "20 °C + 20 °C + 5 K in °C"
-        // no 318.15 °C. Without kelvins a difference is in the scale it was
-        // typed in and stays there: "30 °C − 20 °C" is 10 °C, but no 50 °F
-        // and no 283.15 K.
+        // no 318.15 °C, and neither has a part or a negative of one ("20 °C
+        // / 2 + 5 K in °C" no −121.575 °C). Without kelvins a difference is
+        // in the scale it was typed in and stays there: "30 °C − 20 °C" is
+        // 10 °C, but no 50 °F and no 283.15 K.
         static Unit *const kelvinUnit = CALCULATOR->getUnit("K");
         const Temperatures temperatures = temperaturesIn(parsed);
         Unit *typedScale = nullptr;
@@ -2035,12 +2041,15 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         const bool toKelvins = unitOnly.isUnit() && unitOnly.unit() == kelvinUnit;
         for (Unit *unit : targetUnits) {
             const bool toScale = isTemperatureScale(unit);
+            // With kelvins only exactly one temperature goes onto a scale
+            // (re-audit F-015: "20 °C / 2 + 5 K in °C" was −121.575 °C).
             const bool refused = temperatures.kelvins
-                                     ? toScale && (temperatures.difference() || temperatures.several())
+                                     ? toScale && (temperatures.difference() || temperatures.scaled())
                                      : temperatures.difference() && (toScale || toKelvins) && unit != typedScale;
             if (refused) {
                 result.error = (temperatures.difference() ? QStringLiteral("A temperature difference cannot be converted to %1")
-                                                          : QStringLiteral("A sum of temperatures cannot be converted to %1"))
+                                : temperatures.several()  ? QStringLiteral("A sum of temperatures cannot be converted to %1")
+                                                          : QStringLiteral("A scaled temperature cannot be converted to %1"))
                                    .arg(Private::displayNames(d->print(unitOnly, ShownPrecision, true, false, false)));
                 return d->timedOut ? tooComplex : result;
             }

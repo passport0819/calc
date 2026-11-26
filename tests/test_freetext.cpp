@@ -2986,6 +2986,20 @@ private slots:
             {"h (1/2) 20 €", "h (1/2) 20 €"},
             {"(10 / 2 €) h", "(10 / 2 €) h"},
             {"h (10 / 2 €)", "h (10 / 2 €)"},
+            // Re-audit F-017: a fraction line ends at a plus or minus, a
+            // price is per the unit before it only, and a constant is a
+            // plain number.
+            {"(10 € / 2 + 5 €) h", "(10 € / 2 + 5 €) h"},
+            {"((10 € / 2) + 5 €) h", "((10 € / 2) + 5 €) h"},
+            {"(10 h / 2 + 5 h) 20 €", "(10 h / 2 + 5 h) 20 €"},
+            {"(10 h / 2 - 5 h) 20 €", "(10 h / 2 - 5 h) 20 €"},
+            {"kg 50 € / h", "kg 50 €"},
+            {"kg 50 € / 2 h", "kg 50 €"},
+            {"h 50 € / kg", "h 50 €"},
+            {"(3 kg) 50 € / h", "(3 kg) 50 €"},
+            {"20 € pi h", "20 € pi h"},
+            {"20 € (2 pi) h", "20 € (2 pi) h"},
+            {"h pi 20 €", "h pi 20 €"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.named);
@@ -3073,6 +3087,13 @@ private slots:
             {"(10 / 2) h", "5 h"},
             {"Monat 50 €/Monat", "50 €"},
             {"(2 h) 20 €/(1 h)", "40 €"},
+            // Re-audit F-017: what stays.
+            {"(2 h) 20 €/min", "2,400 €"},
+            {"20 €/kg 3 kg", "60 €"},
+            {"(10 € / −2 €) h", "−5 h"},
+            {"(10 € / 5 € + 1) h", "3 h"},
+            {"20 € pi", "62.83 €"},
+            {"(2 pi) 20 €", "125.66 €"},
         };
         for (const auto &r : rows)
             QTest::newRow(r.input) << QString::fromUtf8(r.input) << QString::fromUtf8(r.result);
@@ -3368,7 +3389,19 @@ private slots:
             {"100 °F - 50 °F in °C", "!"},
             {"30 °C - 20 °C in K", "!"},
             {"100 °F - 50 °F in K", "!"},
+            // Re-audit F-015: with kelvins, a part or a multiple of a
+            // temperature has no place on a scale either. libqalculate
+            // halves 293.15 K: "20 °C / 2 + 5 K in °C" was −121.575 °C.
+            {"20 °C / 2 + 5 K in °C", "~"},
+            {"0.5 * 20 °C + 5 K in °C", "~"},
+            {"20 °C / 2 + 5 K in °F", "~"},
+            {"(20 °C + 5 K) / 2 in °C", "~"},
+            {"-(20 °C + 5 K) in °C", "~"},
             // No difference, or not onto a scale: as before.
+            {"20 °C / 2", "10 °C"},
+            {"20 °C / 2 in °F", "50 °F"},
+            {"20 °C * 2 / 2 + 5 K in °C", "25 °C"},
+            {"20 °C + 5 K in °F", "77 °F"},
             {"30 °C - 20 °C + 5 K", "15 K"},
             {"30 °C - 20 °C + 5 K in K", "15 K"},
             {"20 °C - 30 °C + 5 K in K", "−5 K"},
@@ -3412,18 +3445,20 @@ private slots:
         QFETCH(QString, input);
         QFETCH(QString, shown);
         const QVariantMap map = line(input);
-        if (shown != QLatin1String("!") && shown != QLatin1String("+")) {
+        if (shown != QLatin1String("!") && shown != QLatin1String("+") && shown != QLatin1String("~")) {
             QCOMPARE(map.value("result").toString(), shown);
             QCOMPARE(map.value("state").toString(), QString("ok"));
             return;
         }
         QCOMPARE(map.value("state").toString(), QString("error"));
         QCOMPARE(map.value("result").toString(), QString());
-        // "!" a difference, "+" more than one temperature.
+        // "!" a difference, "+" more than one temperature, "~" a part or a
+        // negative of one.
         const QString target = input.mid(input.lastIndexOf(QLatin1String(" in ")) + 4);
         QCOMPARE(map.value("message").toString(),
-                 QString(shown == QLatin1String("+") ? "A sum of temperatures cannot be converted to %1"
-                                                     : "A temperature difference cannot be converted to %1")
+                 QString(shown == QLatin1String("+")   ? "A sum of temperatures cannot be converted to %1"
+                         : shown == QLatin1String("~") ? "A scaled temperature cannot be converted to %1"
+                                                       : "A temperature difference cannot be converted to %1")
                      .arg(target));
     }
 
