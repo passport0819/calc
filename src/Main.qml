@@ -176,7 +176,23 @@ ApplicationWindow {
     // While the AI settings dialog is open the keyboard is its own: none of
     // the window's shortcuts acts behind it (Ctrl+V pastes into its key
     // field, not into the number).
-    readonly property bool dialogOpen: aiSettings.visible
+    readonly property bool dialogOpen: aiSettings.visible || sheetDialogOpen
+    // Renaming a sheet or the question before one is closed (G154).
+    readonly property bool sheetDialogOpen: mode === "standard" && pageLoader.item !== null
+                                            && pageLoader.item.sheetDialogOpen === true
+    // The sheets' keys work while the notepad is in view, not behind help,
+    // the navigation pane, the history sheet or a dialog.
+    readonly property bool sheetKeys: mode === "standard" && !dialogOpen && !help.visible && !navigation.visible
+                                      && !sheet.visible
+    Shortcut { sequence: "Ctrl+T"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.addSheet() }
+    Shortcut {
+        sequence: "Ctrl+W"
+        context: Qt.ApplicationShortcut
+        enabled: win.sheetKeys
+        onActivated: pageLoader.item.closeSheet(notepad.currentSheet)
+    }
+    Shortcut { sequence: "Ctrl+PgUp"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.stepSheet(-1) }
+    Shortcut { sequence: "Ctrl+PgDown"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.stepSheet(1) }
     Shortcut { sequence: "Alt+1"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("standard") }
     Shortcut { sequence: "Alt+2"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("scientific") }
     Shortcut { sequence: "Alt+3"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("programmer") }
@@ -365,7 +381,7 @@ ApplicationWindow {
             showMemoryListKey: !win.paneShown
             // Help, the navigation pane, the sheet and the AI settings cover
             // the notepad: no typing behind them.
-            blocked: help.visible || navigation.visible || sheet.visible || aiSettings.visible
+            blocked: help.visible || navigation.visible || sheet.visible || aiSettings.visible || sheetDialogOpen
             onOpenMemoryList: win.showList("memory")
             onCopyRequested: (text) => win.copyToClipboard(text)
         }

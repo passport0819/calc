@@ -80,6 +80,9 @@ class Notepad : public QObject {
     Q_PROPERTY(bool settingsSaved READ settingsSaved NOTIFY aiChanged)
     Q_PROPERTY(bool aiHasKey READ aiHasKey NOTIFY aiChanged)
     Q_PROPERTY(QString aiModel READ aiModel NOTIFY aiChanged)
+    // The sheets (G154): their titles in order, and the one shown.
+    Q_PROPERTY(QStringList sheets READ sheets NOTIFY sheetsChanged)
+    Q_PROPERTY(int currentSheet READ currentSheet NOTIFY sheetsChanged)
 
 public:
     // An empty settingsPath means $XDG_CONFIG_HOME/calc/settings.json.
@@ -202,6 +205,33 @@ public:
     static QString aiAnswerLine(const QString &expression, const Ai::Masked &masked, const QStringList &sent,
                                 const QStringList &known, QString *why = nullptr);
 
+    // Sheets (G154): several notepads in one, shown one at a time. Each has
+    // its own text, names, "this time" answers and cursor; the "always"
+    // answers, the AI cache and the settings are the same for all. Only the
+    // sheet shown is calculated: text(), lines() and the rest are its own.
+    // Switching finishes no line, so nothing goes to the AI or into the
+    // history; a line being typed is still being typed when its sheet comes
+    // back. cursorPosition is where the cursor stands in the sheet that is
+    // left, -1 for where the last change left it.
+    static constexpr int MaxSheets = 20;
+    static constexpr int MaxTitleLength = 40;
+    QStringList sheets() const;
+    int currentSheet() const { return m_currentSheet; }
+    // False for the sheet shown or one that is not there.
+    Q_INVOKABLE bool switchSheet(int index, int cursorPosition = -1);
+    // Adds an empty sheet at the end, "Sheet N" with the smallest N no sheet
+    // has, and shows it. Its index, or -1 when there are MaxSheets already.
+    Q_INVOKABLE int addSheet(int cursorPosition = -1);
+    // Line breaks and runs of spaces become one space, the ends are trimmed,
+    // and at most MaxTitleLength characters are kept; an empty title keeps
+    // the old one (false).
+    Q_INVOKABLE bool renameSheet(int index, const QString &title);
+    // The last sheet stays. Closing the sheet shown shows the next one (the
+    // one before, at the end).
+    Q_INVOKABLE bool closeSheet(int index);
+    // Nothing but spaces and empty lines in it; false for no such sheet.
+    Q_INVOKABLE bool sheetIsEmpty(int index) const;
+
 signals:
     void textChanged();
     void linesChanged();
@@ -212,6 +242,12 @@ signals:
     // Text for the cursor position, from the memory or the history.
     void insertRequested(const QString &text);
     void aiChanged();
+    // A sheet was added, renamed, closed, or another one is shown.
+    void sheetsChanged();
+    // Another sheet is shown (also after restoreState): the editor takes
+    // text() as it is, without it counting as typing, and puts its cursor
+    // at cursorPosition.
+    void sheetSwitched(int cursorPosition);
 
 private:
     struct Env {
@@ -382,4 +418,30 @@ private:
     QString m_aiAgain;                    // key a click asked again, until it is answered
     std::function<QString()> m_keyLoad;
     std::function<bool(const QString &)> m_keyStore;
+
+    // The sheets. The one shown lives in m_text, m_lineTexts, m_lineChoices,
+    // m_cursorPosition and m_edited; its entry here is written back when
+    // another one is shown.
+    struct Sheet {
+        QString title;
+        QString text;
+        QHash<QString, QMap<QString, QString>> choices;
+        int cursor = 0;
+        // The line with the cursor was being typed (for this run only).
+        bool edited = false;
+        QString editedText;
+    };
+    QList<Sheet> m_sheets;
+    int m_currentSheet = 0;
+    // Where the cursor was after the last change, for the sheet's cursor.
+    int m_cursorPosition = 0;
+    // Counted up whenever another sheet is shown: a line left before that
+    // is decided with what it was when it was left (lineLeft).
+    quint64 m_sheetSwitches = 0;
+    QString freeSheetTitle() const;
+    static QString cleanTitle(const QString &title);
+    void storeSheet(int cursorPosition);
+    void showSheet(int index);
+    static QJsonObject choicesToJson(const QHash<QString, QMap<QString, QString>> &choices, const QStringList &lines);
+    static QHash<QString, QMap<QString, QString>> choicesFromJson(const QJsonObject &choices);
 };

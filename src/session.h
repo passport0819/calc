@@ -34,7 +34,10 @@ class ProgrammerEngine;
 //
 // The Standard notepad (its text and "this time" answers) is saved too, once
 // attachNotepad() has connected it; a file from 0.3.0 has none and opens an
-// empty notepad.
+// empty notepad. Since version 2 the notepad holds every sheet; a version 1
+// file (0.9.0 and before) opens as one sheet "Sheet 1". A calc that only
+// knows version 1 moves a version 2 file aside as .broken, so no sheet is
+// ever lost by going back to an older calc.
 class Session : public QObject {
     Q_OBJECT
     // "standard", "scientific", "programmer", "date" or "converter"; QML
@@ -42,7 +45,8 @@ class Session : public QObject {
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
 
 public:
-    static constexpr int Version = 1;
+    // 2 since the notepad has sheets (G154); files of version 1 are read too.
+    static constexpr int Version = 2;
     // How long after a change the file is written, at the latest.
     static constexpr int SaveDelayMs = 400;
     static constexpr int RetryDelayMs = 5000;

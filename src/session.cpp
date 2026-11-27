@@ -176,8 +176,10 @@ void Session::load() {
     QJsonParseError error;
     const QJsonDocument document = QJsonDocument::fromJson(data, &error);
     const QJsonObject root = document.object();
-    if (error.error != QJsonParseError::NoError || !document.isObject()
-        || root.value(QStringLiteral("version")).toInt() != Version) {
+    // Version 1 (up to 0.9.0) has one notepad, which Notepad::restoreState
+    // opens as one sheet; a newer version is moved aside, never read in part.
+    const int version = root.value(QStringLiteral("version")).toInt();
+    if (error.error != QJsonParseError::NoError || !document.isObject() || version < 1 || version > Version) {
         if (m_writable)
             m_writable = moveAside();
         return;

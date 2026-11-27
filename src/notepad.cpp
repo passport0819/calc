@@ -332,6 +332,7 @@ Notepad::Notepad(const QString &settingsPath, QObject *parent)
     : QObject(parent), m_slotBase(s_nextSlotBase), m_settingsPath(defaultSettingsPath(settingsPath)),
       m_aiModel(Ai::defaultModel()), m_aiCachePath(defaultAiCachePath(settingsPath)) {
     s_nextSlotBase += SlotsPerNotepad;
+    m_sheets.append(Sheet{QStringLiteral("Sheet 1")});
     loadSettings();
     loadAiCache();
     recalculate(0);
@@ -375,6 +376,7 @@ void Notepad::setCursorLine(int line) {
 
 void Notepad::edit(const QString &text, int cursorPosition) {
     cursorPosition = qBound(0, cursorPosition, int(text.size()));
+    m_cursorPosition = cursorPosition;
     const int line = int(text.left(cursorPosition).count(QLatin1Char('\n')));
     if (text == m_text) {
         setCursorLine(line);
@@ -1575,11 +1577,21 @@ void Notepad::lineLeft(int index) {
     m_editedText.clear();
     if (!m_calc || text.trimmed().isEmpty())
         return;
+    // Another sheet may be shown before the event is over (Enter, then at
+    // once Ctrl+T): the line is then decided as it was when it was left.
+    const quint64 sheetSwitches = m_sheetSwitches;
+    const int leftAt = m_lineTexts.value(index) == text ? index : int(m_lineTexts.indexOf(text));
+    const QVariantMap leftMap = m_lines.value(leftAt).toMap();
     // Decided once the event is over: a typed key moves the editor's
     // cursor before its text changes, so for a moment the cursor seems to
     // be in the next line, and the page coming back from another mode puts
     // the cursor at the start before it goes to the end again.
-    QTimer::singleShot(0, this, [this, index, text] {
+    QTimer::singleShot(0, this, [this, index, text, sheetSwitches, leftAt, leftMap] {
+        if (sheetSwitches != m_sheetSwitches) {
+            if (leftAt >= 0 && leftMap.value("state").toString() == QLatin1String("ok"))
+                m_calc->addNotepadEntry(text, leftMap.value("result").toString(), leftMap.value("number").toString());
+            return;
+        }
         if (m_lineTexts.value(m_cursorLine) == text) {
             // Back in the line: it is still being typed.
             if (!m_edited) {
@@ -1938,33 +1950,195 @@ QVariantMap Notepad::completions(int position) const {
     return {{"start", lineStart(line) + start}, {"prefix", word}, {"items", items}};
 }
 
-QJsonObject Notepad::saveState() const {
-    QJsonObject choices;
-    for (auto it = m_lineChoices.cbegin(); it != m_lineChoices.cend(); ++it) {
-        if (it.value().isEmpty() || !m_lineTexts.contains(it.key()))
+QJsonObject Notepad::choicesToJson(const QHash<QString, QMap<QString, QString>> &choices, const QStringList &lines) {
+    QJsonObject out;
+    for (auto it = choices.cbegin(); it != choices.cend(); ++it) {
+        if (it.value().isEmpty() || !lines.contains(it.key()))
             continue;
         QJsonObject answers;
         for (auto a = it.value().cbegin(); a != it.value().cend(); ++a)
             answers.insert(a.key(), a.value());
-        choices.insert(it.key(), answers);
+        out.insert(it.key(), answers);
     }
-    return QJsonObject{{"text", m_text}, {"choices", choices}};
+    return out;
 }
 
-void Notepad::restoreState(const QJsonObject &state) {
-    m_lineChoices.clear();
-    const QJsonObject choices = state.value("choices").toObject();
+QHash<QString, QMap<QString, QString>> Notepad::choicesFromJson(const QJsonObject &choices) {
+    QHash<QString, QMap<QString, QString>> out;
     for (auto it = choices.begin(); it != choices.end(); ++it) {
         const QJsonObject answers = it.value().toObject();
         for (auto a = answers.begin(); a != answers.end(); ++a)
             if (!a.value().toString().isEmpty())
-                m_lineChoices[it.key()].insert(a.key(), a.value().toString());
+                out[it.key()].insert(a.key(), a.value().toString());
     }
-    const QString text = state.value("text").toString();
-    m_text = text;
-    m_lineTexts = text.split(QLatin1Char('\n'));
+    return out;
+}
+
+// {sheets: [{title, text, choices, cursor}], current} (since session
+// version 2). "choices" are the "this time" answers by line text.
+QJsonObject Notepad::saveState() const {
+    QJsonArray sheets;
+    for (int i = 0; i < m_sheets.size(); ++i) {
+        const Sheet &sheet = m_sheets.at(i);
+        const bool shown = i == m_currentSheet;
+        const QString text = shown ? m_text : sheet.text;
+        sheets.append(QJsonObject{
+            {"title", sheet.title},
+            {"text", text},
+            {"choices", choicesToJson(shown ? m_lineChoices : sheet.choices, text.split(QLatin1Char('\n')))},
+            {"cursor", shown ? m_cursorPosition : sheet.cursor},
+        });
+    }
+    return QJsonObject{{"sheets", sheets}, {"current", m_currentSheet}};
+}
+
+// A state without sheets ({text, choices}, from 0.9.0 and before) is one
+// sheet "Sheet 1" with the cursor at the end. A sheet that is not an object
+// is left out; a sheet without a usable title gets a free one.
+void Notepad::restoreState(const QJsonObject &state) {
+    QList<Sheet> sheets;
+    const QJsonArray saved = state.value("sheets").toArray();
+    for (const QJsonValue &value : saved) {
+        if (!value.isObject())
+            continue;
+        const QJsonObject o = value.toObject();
+        Sheet sheet;
+        sheet.title = cleanTitle(o.value("title").toString());
+        sheet.text = o.value("text").toString();
+        sheet.choices = choicesFromJson(o.value("choices").toObject());
+        sheet.cursor = qBound(0, o.value("cursor").toInt(), int(sheet.text.size()));
+        sheets << sheet;
+    }
+    int current = qBound(0, state.value("current").toInt(), qMax(0, int(sheets.size()) - 1));
+    if (sheets.isEmpty()) {
+        Sheet sheet;
+        sheet.text = state.value("text").toString();
+        sheet.choices = choicesFromJson(state.value("choices").toObject());
+        sheet.cursor = int(sheet.text.size());
+        sheets << sheet;
+        current = 0;
+    }
+    m_sheets = sheets;
+    for (Sheet &sheet : m_sheets)
+        if (sheet.title.isEmpty())
+            sheet.title = freeSheetTitle();
+    showSheet(current);
+}
+
+QStringList Notepad::sheets() const {
+    QStringList titles;
+    for (const Sheet &sheet : m_sheets)
+        titles << sheet.title;
+    return titles;
+}
+
+QString Notepad::freeSheetTitle() const {
+    const QStringList titles = sheets();
+    for (int n = 1;; ++n) {
+        const QString title = QStringLiteral("Sheet %1").arg(n);
+        if (!titles.contains(title))
+            return title;
+    }
+}
+
+QString Notepad::cleanTitle(const QString &title) {
+    QString clean = title.simplified();
+    if (clean.size() > MaxTitleLength) {
+        clean.truncate(MaxTitleLength);
+        // Never half of a character outside the BMP.
+        if (clean.at(clean.size() - 1).isHighSurrogate())
+            clean.chop(1);
+        clean = clean.trimmed();
+    }
+    return clean;
+}
+
+// The sheet shown goes back into its entry.
+void Notepad::storeSheet(int cursorPosition) {
+    Sheet &sheet = m_sheets[m_currentSheet];
+    sheet.text = m_text;
+    sheet.choices = m_lineChoices;
+    sheet.cursor = qBound(0, cursorPosition >= 0 ? cursorPosition : m_cursorPosition, int(m_text.size()));
+    sheet.edited = m_edited;
+    sheet.editedText = m_editedText;
+}
+
+// Shows a sheet: its text, answers and cursor line, every line calculated
+// anew (the cursor line first, so the line being typed there is not sent to
+// the AI). No line is left by it.
+void Notepad::showSheet(int index) {
+    m_currentSheet = index;
+    const Sheet &sheet = m_sheets.at(index);
+    m_text = sheet.text;
+    m_lineTexts = m_text.split(QLatin1Char('\n'));
+    m_lineChoices = sheet.choices;
+    m_cursorPosition = qBound(0, sheet.cursor, int(m_text.size()));
+    m_cursorLine = lineAt(m_cursorPosition);
+    m_edited = sheet.edited && m_lineTexts.value(m_cursorLine) == sheet.editedText;
+    m_editedText = m_edited ? sheet.editedText : QString();
+    // Lines of the sheet left that wait for the AI belong to that sheet.
+    m_historyWaiting.clear();
+    ++m_sheetSwitches;
+    m_lines.clear();
+    m_calculated.clear();
     emit textChanged();
+    emit cursorLineChanged();
     recalculate(0);
+    emit sheetsChanged();
+    emit sheetSwitched(m_cursorPosition);
+}
+
+bool Notepad::switchSheet(int index, int cursorPosition) {
+    if (index < 0 || index >= m_sheets.size() || index == m_currentSheet)
+        return false;
+    storeSheet(cursorPosition);
+    showSheet(index);
+    emit stateChanged();
+    return true;
+}
+
+int Notepad::addSheet(int cursorPosition) {
+    if (m_sheets.size() >= MaxSheets)
+        return -1;
+    storeSheet(cursorPosition);
+    m_sheets.append(Sheet{freeSheetTitle()});
+    showSheet(int(m_sheets.size()) - 1);
+    emit stateChanged();
+    return m_currentSheet;
+}
+
+bool Notepad::renameSheet(int index, const QString &title) {
+    const QString clean = cleanTitle(title);
+    if (index < 0 || index >= m_sheets.size() || clean.isEmpty())
+        return false;
+    if (clean != m_sheets.at(index).title) {
+        m_sheets[index].title = clean;
+        emit sheetsChanged();
+        emit stateChanged();
+    }
+    return true;
+}
+
+bool Notepad::closeSheet(int index) {
+    if (index < 0 || index >= m_sheets.size() || m_sheets.size() <= 1)
+        return false;
+    m_sheets.removeAt(index);
+    if (index == m_currentSheet) {
+        // The line being typed on it goes with it.
+        showSheet(qMin(index, int(m_sheets.size()) - 1));
+    } else {
+        if (index < m_currentSheet)
+            --m_currentSheet;
+        emit sheetsChanged();
+    }
+    emit stateChanged();
+    return true;
+}
+
+bool Notepad::sheetIsEmpty(int index) const {
+    if (index < 0 || index >= m_sheets.size())
+        return false;
+    return (index == m_currentSheet ? m_text : m_sheets.at(index).text).trimmed().isEmpty();
 }
 
 Notepad::Names Notepad::namesAbove(int line) const {

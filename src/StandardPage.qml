@@ -28,6 +28,8 @@ Item {
             suggestions.close()
             return true
         }
+        if (page.closeSheetPopups())
+            return true
         if (!sheetMenu.visible && !resultMenu.visible)
             return false
         sheetMenu.close()
@@ -124,7 +126,8 @@ Item {
         objectName: "sheetMenu"
         padding: 4
         Material.roundedScale: theme.radius
-        onClosed: editor.forceActiveFocus()
+        // Not when it opened a sheet's popup, which has the keyboard then.
+        onClosed: if (!page.sheetDialogOpen) editor.forceActiveFocus()
         background: Rectangle {
             implicitWidth: Math.round(theme.fontSize * 14)
             color: theme.surface
@@ -140,7 +143,18 @@ Item {
         MenuItem {
             objectName: "sheetMenuSave"
             text: qsTr("Save as …")
-            onTriggered: saveDialog.open()
+            onTriggered: page.openSaveDialog()
+        }
+        MenuItem {
+            objectName: "sheetMenuRename"
+            text: qsTr("Rename sheet …")
+            onTriggered: page.renameSheet(notepad.currentSheet)
+        }
+        MenuItem {
+            objectName: "sheetMenuClose"
+            text: qsTr("Close sheet")
+            enabled: notepad.sheets.length > 1
+            onTriggered: page.closeSheet(notepad.currentSheet)
         }
     }
 
@@ -210,6 +224,226 @@ Item {
         onVisibleChanged: if (!visible) editor.forceActiveFocus()
     }
 
+    // Sheets (G154): several notepads as tabs above the notepad. Switching
+    // sets the editor's text without it counting as typing (as when the
+    // page comes back from another mode), so no line is finished by it.
+    readonly property bool sheetDialogOpen: sheetRename.visible || sheetCloseConfirm.visible
+
+    function closeSheetPopups() {
+        if (sheetRename.visible) {
+            sheetRename.close()
+            return true
+        }
+        if (sheetCloseConfirm.visible) {
+            sheetCloseConfirm.close()
+            return true
+        }
+        return false
+    }
+
+    function switchSheet(index) {
+        notepad.switchSheet(index, editor.cursorPosition)
+        // A double-click on a tab opens the rename popup, which keeps the keyboard.
+        if (!page.sheetDialogOpen)
+            editor.forceActiveFocus()
+    }
+    // step 1: the next sheet, -1: the one before; round at the ends.
+    function stepSheet(step) {
+        const count = notepad.sheets.length
+        if (count > 1)
+            switchSheet((notepad.currentSheet + step + count) % count)
+    }
+    function addSheet() {
+        notepad.addSheet(editor.cursorPosition)
+        editor.forceActiveFocus()
+    }
+    function renameSheet(index) {
+        if (index < 0 || index >= notepad.sheets.length)
+            return
+        sheetRename.index = index
+        sheetRename.open()
+    }
+    // A sheet with text in it is closed only after asking; the last one stays.
+    function closeSheet(index) {
+        if (notepad.sheets.length <= 1 || index < 0 || index >= notepad.sheets.length)
+            return
+        if (notepad.sheetIsEmpty(index)) {
+            notepad.closeSheet(index)
+            editor.forceActiveFocus()
+            return
+        }
+        sheetCloseConfirm.index = index
+        sheetCloseConfirm.open()
+    }
+
+    // The name "Save as …" suggests: the sheet's title, without the
+    // characters a file name cannot have.
+    function exportFileName() {
+        const title = String(notepad.sheets[notepad.currentSheet] || "")
+        const name = title.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, "-").replace(/^[.\s]+/, "").trim()
+        return name === "" ? qsTr("Notepad") : name
+    }
+    function openSaveDialog() {
+        saveDialog.selectedFile = saveDialog.currentFolder.toString() + "/" + encodeURIComponent(page.exportFileName())
+        saveDialog.open()
+    }
+
+    function followSheet(cursor) {
+        // What was offered for the sheet that goes is not for this one.
+        suggestions.close()
+        resultMenu.close()
+        editor.restoring = true
+        editor.text = notepad.text
+        editor.cursorPosition = Math.max(0, Math.min(cursor, editor.length))
+        editor.restoring = false
+        page.exportNote = ""
+        sheetTabs.showCurrent()
+    }
+
+    Connections {
+        target: notepad
+        function onSheetSwitched(cursorPosition) { page.followSheet(cursorPosition) }
+    }
+
+    // Renames a sheet. A popup: it keeps the keyboard while it is open.
+    Popup {
+        id: sheetRename
+        objectName: "sheetRename"
+        property int index: 0
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        focus: true
+        padding: 12
+        width: Math.min(parent ? parent.width - 32 : 300, Math.round(theme.fontSize * 24))
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 3) : 0
+        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        Material.roundedScale: theme.radius
+        onAboutToShow: {
+            titleField.text = notepad.sheets[index] || ""
+            titleField.selectAll()
+            titleField.forceActiveFocus()
+        }
+        onClosed: editor.forceActiveFocus()
+        function accept() {
+            notepad.renameSheet(index, titleField.text)
+            close()
+        }
+
+        background: Rectangle {
+            objectName: "sheetRenameBox"
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                text: qsTr("Rename sheet")
+                color: theme.foreground
+                font.weight: Font.DemiBold
+            }
+            TextField {
+                id: titleField
+                objectName: "sheetRenameField"
+                Layout.fillWidth: true
+                maximumLength: 40
+                selectByMouse: true
+                onAccepted: sheetRename.accept()
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                CalcKey {
+                    command: "sheetRenameCancel"
+                    kind: "flat"
+                    text: qsTr("Cancel")
+                    textScale: 1.0
+                    implicitWidth: implicitContentWidth + 24
+                    implicitHeight: Math.round(theme.fontSize * 2.2)
+                    onClicked: sheetRename.close()
+                }
+                CalcKey {
+                    command: "sheetRenameOk"
+                    text: qsTr("Rename")
+                    textScale: 1.0
+                    // An empty title keeps the old one.
+                    enabled: titleField.text.trim().length > 0
+                    implicitWidth: implicitContentWidth + 24
+                    implicitHeight: Math.round(theme.fontSize * 2.2)
+                    onClicked: sheetRename.accept()
+                }
+            }
+        }
+    }
+
+    // Asks before a sheet with text in it is closed: its text is gone then.
+    Popup {
+        id: sheetCloseConfirm
+        objectName: "sheetCloseConfirm"
+        property int index: 0
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        focus: true
+        padding: 12
+        width: Math.min(parent ? parent.width - 32 : 300, Math.round(theme.fontSize * 26))
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 3) : 0
+        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        Material.roundedScale: theme.radius
+        onClosed: editor.forceActiveFocus()
+
+        background: Rectangle {
+            objectName: "sheetCloseBox"
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                objectName: "sheetCloseQuestion"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: theme.foreground
+                text: qsTr("Close “%1”? Its text is gone then.").arg(notepad.sheets[sheetCloseConfirm.index] || "")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                CalcKey {
+                    command: "sheetCloseKeep"
+                    kind: "flat"
+                    text: qsTr("Keep it")
+                    textScale: 1.0
+                    implicitWidth: implicitContentWidth + 24
+                    implicitHeight: Math.round(theme.fontSize * 2.2)
+                    onClicked: sheetCloseConfirm.close()
+                }
+                CalcKey {
+                    command: "sheetCloseYes"
+                    text: qsTr("Close sheet")
+                    textScale: 1.0
+                    implicitWidth: implicitContentWidth + 24
+                    implicitHeight: Math.round(theme.fontSize * 2.2)
+                    onClicked: {
+                        const index = sheetCloseConfirm.index
+                        sheetCloseConfirm.close()
+                        notepad.closeSheet(index)
+                    }
+                }
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 4
@@ -221,6 +455,116 @@ Item {
             objectName: "sheetBar"
             Layout.fillWidth: true
             Layout.preferredHeight: Math.round(theme.fontSize * 2.2)
+
+            // The sheets as tabs, from the left, then "+". Tabs that do not
+            // fit scroll sideways inside the strip; "+" and "⋯" stay in view.
+            Flickable {
+                id: sheetTabs
+                objectName: "sheetTabs"
+                anchors.left: parent.left
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                width: Math.max(0, Math.min(tabRow.width, parent.width - sheetAddKey.width - sheetMenuKey.width - 8))
+                contentWidth: tabRow.width
+                contentHeight: height
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                clip: true
+                // The wheel moves the tabs sideways.
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    onWheel: event => {
+                        const pixels = event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y
+                        const notches = (event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y) / 120
+                        const d = pixels !== 0 ? pixels * 4 : notches * theme.fontSize * 4
+                        sheetTabs.contentX = Math.max(0, Math.min(sheetTabs.contentWidth - sheetTabs.width, sheetTabs.contentX - d))
+                        event.accepted = true
+                    }
+                }
+
+                // Brings the tab shown into view.
+                function showCurrent() {
+                    const tab = tabRepeater.itemAt(notepad.currentSheet)
+                    if (!tab)
+                        return
+                    if (tab.x < contentX)
+                        contentX = tab.x
+                    else if (tab.x + tab.width > contentX + width)
+                        contentX = Math.min(Math.max(0, contentWidth - width), tab.x + tab.width - width)
+                }
+                onWidthChanged: Qt.callLater(showCurrent)
+
+                Row {
+                    id: tabRow
+                    height: sheetTabs.height
+                    spacing: 2
+                    onWidthChanged: Qt.callLater(sheetTabs.showCurrent)
+
+                    Repeater {
+                        id: tabRepeater
+                        model: notepad.sheets
+
+                        CalcKey {
+                            id: sheetTab
+                            required property string modelData
+                            required property int index
+                            readonly property bool current: index === notepad.currentSheet
+                            objectName: "sheetTab_" + index
+                            command: "sheettab"
+                            kind: "flat"
+                            height: tabRow.height
+                            width: Math.min(Math.ceil(tabLabel.implicitWidth) + 20, Math.round(theme.fontSize * 11))
+                            text: modelData
+                            Accessible.role: Accessible.PageTab
+                            Accessible.name: modelData
+                            Accessible.selected: current
+                            ToolTip.visible: hovered && tabLabel.truncated
+                            ToolTip.text: modelData
+                            contentItem: Label {
+                                id: tabLabel
+                                text: sheetTab.modelData
+                                color: sheetTab.current ? theme.foreground : theme.muted
+                                font.family: theme.fontFamily
+                                font.pixelSize: Math.round(theme.fontSize * 1.0)
+                                font.weight: sheetTab.current ? Font.DemiBold : Font.Normal
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                            // The accent line marks the sheet shown.
+                            Rectangle {
+                                visible: sheetTab.current
+                                anchors.bottom: parent.bottom
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: parent.width - 8
+                                height: 2
+                                radius: 1
+                                color: theme.accent
+                            }
+                            onClicked: page.switchSheet(index)
+                            onDoubleClicked: page.renameSheet(index)
+                        }
+                    }
+                }
+            }
+
+            CalcKey {
+                id: sheetAddKey
+                command: "sheetadd"
+                kind: "flat"
+                anchors.left: sheetTabs.right
+                anchors.leftMargin: 2
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(theme.fontSize * 2.2)
+                height: parent.height
+                text: "+"
+                textScale: 1.3
+                enabled: notepad.sheets.length < 20
+                Accessible.name: qsTr("New sheet")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("New sheet (Ctrl+T)")
+                onClicked: page.addSheet()
+            }
 
             CalcKey {
                 id: sheetMenuKey
@@ -234,7 +578,7 @@ Item {
                 textScale: 1.4
                 Accessible.name: qsTr("Notepad menu")
                 ToolTip.visible: hovered && !sheetMenu.visible
-                ToolTip.text: qsTr("Copy or save the notepad with its results")
+                ToolTip.text: qsTr("Copy or save the notepad with its results, rename or close the sheet")
                 onClicked: sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
             }
         }

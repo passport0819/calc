@@ -374,6 +374,20 @@ class UiTests : public QObject {
         }
     }
 
+    // G154: back to one empty sheet, so the next test finds the notepad as
+    // every test before the sheets did.
+    void oneSheetAgain() {
+        closePopups();
+        setMode("standard");
+        while (m_notepad->sheets().size() > 1)
+            QVERIFY(m_notepad->closeSheet(int(m_notepad->sheets().size()) - 1));
+        m_notepad->renameSheet(0, "Sheet 1");
+        settle();
+        freshNotepad();
+    }
+
+    QQuickItem *sheetTab(int index) const { return find(QString("sheetTab_%1").arg(index)); }
+
 private slots:
     void initTestCase() {
         QVERIFY(m_dir.isValid());
@@ -2585,7 +2599,301 @@ private slots:
         QFile file(m_dir.filePath("state/session.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QJsonObject saved = QJsonDocument::fromJson(file.readAll()).object();
-        QCOMPARE(saved.value("notepad").toObject().value("text").toString(), QString("Miete = 850"));
+        // Since G154 as the text of the sheet shown.
+        const QJsonObject notepad = saved.value("notepad").toObject();
+        QCOMPARE(notepad.value("sheets").toArray().at(notepad.value("current").toInt()).toObject().value("text").toString(),
+                 QString("Miete = 850"));
+    }
+
+    // G154: tabs above the notepad; "+" and Ctrl+T add a sheet, a click and
+    // Ctrl+PgUp / Ctrl+PgDn switch. Every sheet has its own lines, names and
+    // cursor, and switching finishes no line (nothing in the history).
+    void sheetsSwitchByClickAndKeys() {
+        oneSheetAgain();
+        m_calc->clearHistory();
+        QVERIFY(sheetTab(0));
+        QCOMPARE(sheetTab(0)->property("text").toString(), QString("Sheet 1"));
+        QVERIFY(!sheetTab(1));
+        type("Rent = 850");
+        press(Qt::Key_Return);
+        type("Rent * 12");
+        QCOMPARE(resultOf(1), QString("10,200"));
+        QCOMPARE(m_calc->history().size(), 1);
+        clickKey("sheetadd");
+        QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1", "Sheet 2"}));
+        QCOMPARE(m_notepad->currentSheet(), 1);
+        QVERIFY(sheetTab(1));
+        QCOMPARE(notepadText(), QString());
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        // The name of the first sheet does not exist here.
+        type("Rent * 2");
+        QVERIFY(m_notepad->lines().value(0).toMap().value("state").toString() != "ok");
+        QVERIFY(resultOf(0) != "1,700");
+        // Back: the text, the results and the cursor where it was.
+        press(Qt::Key_PageUp, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        QCOMPARE(notepadText(), QString("Rent = 850\nRent * 12"));
+        QCOMPARE(resultOf(1), QString("10,200"));
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 20);
+        type("0");
+        QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120"));
+        QCOMPARE(resultOf(1), QString("102,000"));
+        // Undo does not bring the other sheet's text back.
+        press(Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 1);
+        QCOMPARE(notepadText(), QString("Rent * 2"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("Rent * 2"));
+        QCOMPARE(m_notepad->text(), QString("Rent * 2"));
+        // Round at the ends, and by click.
+        press(Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        press(Qt::Key_PageUp, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 1);
+        click(sheetTab(0));
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        // None of it went into the history: the lines were not left.
+        QCOMPARE(m_calc->history().size(), 1);
+        // Ctrl+T adds one; Ctrl+W closes an empty sheet without asking.
+        press(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(m_notepad->sheets().size(), 3);
+        QCOMPARE(m_notepad->currentSheet(), 2);
+        QCOMPARE(notepadText(), QString());
+        press(Qt::Key_W, Qt::ControlModifier);
+        QVERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets().size(), 2);
+        QCOMPARE(m_notepad->currentSheet(), 1);
+        QCOMPARE(notepadText(), QString("Rent * 2"));
+        // A line typed to the end and left, after coming back, goes in.
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 1); // "Rent * 2" has no number here
+        click(sheetTab(0));
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 2);
+        QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("Rent * 120"));
+        // Not in other modes.
+        setMode("scientific");
+        press(Qt::Key_T, Qt::ControlModifier);
+        press(Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(m_notepad->sheets().size(), 2);
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        // Back in Standard the sheet shown is the one left.
+        setMode("standard");
+        QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120\n"));
+        m_calc->clearHistory();
+        oneSheetAgain();
+    }
+
+    // G154: rename by double-click or the menu, in a popup that keeps the
+    // keyboard; close by the menu or Ctrl+W, asking first when the sheet
+    // has text; the last sheet stays. "Save as …" suggests the title.
+    void sheetsRenameAndClose() {
+        oneSheetAgain();
+        type("1 + 1");
+        QQuickItem *tab = sheetTab(0);
+        QVERIFY(tab);
+        const QPointF centre = tab->mapToScene(QPointF(tab->width() / 2, tab->height() / 2));
+        QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
+        settle();
+        QTRY_VERIFY(find("sheetRenameBox"));
+        QQuickItem *field = find("sheetRenameField");
+        QVERIFY(field);
+        QCOMPARE(field->property("text").toString(), QString("Sheet 1"));
+        QTRY_COMPARE(focusName(), QString("sheetRenameField"));
+        // The title is chosen: typing replaces it; nothing goes into the notepad.
+        type("Holiday");
+        QCOMPARE(notepadText(), QString("1 + 1"));
+        // Not while the popup is open.
+        press(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(m_notepad->sheets().size(), 1);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets(), QStringList({"Holiday"}));
+        QCOMPARE(sheetTab(0)->property("text").toString(), QString("Holiday"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        type("0");
+        QCOMPARE(notepadText(), QString("1 + 10"));
+        // By the menu; Escape keeps the title.
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuRename"));
+        QVERIFY(find("sheetMenuClose"));
+        QVERIFY(!find("sheetMenuClose")->isEnabled());
+        click(find("sheetMenuRename"));
+        QTRY_VERIFY(find("sheetRenameField"));
+        QTRY_COMPARE(focusName(), QString("sheetRenameField"));
+        type("Other");
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets(), QStringList({"Holiday"}));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        // The window's Escape closes it too.
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "renameSheet", Q_ARG(QVariant, 0)));
+        QTRY_VERIFY(find("sheetRenameBox"));
+        closePopups();
+        QCOMPARE(m_notepad->sheets(), QStringList({"Holiday"}));
+        // The suggested file name is the title, without what a file name cannot have.
+        QVariant name;
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "exportFileName", Q_RETURN_ARG(QVariant, name)));
+        QCOMPARE(name.toString(), QString("Holiday"));
+        m_notepad->renameSheet(0, "Trip/Rome: 2026");
+        settle();
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "exportFileName", Q_RETURN_ARG(QVariant, name)));
+        QCOMPARE(name.toString(), QString("Trip-Rome- 2026"));
+        m_notepad->renameSheet(0, "Holiday");
+        settle();
+
+        // The last sheet cannot be closed.
+        press(Qt::Key_W, Qt::ControlModifier);
+        QVERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets().size(), 1);
+        // A sheet with text: asked first; Escape and "Keep it" keep it.
+        press(Qt::Key_T, Qt::ControlModifier);
+        type("2 + 2");
+        press(Qt::Key_PageUp, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuClose"));
+        QVERIFY(find("sheetMenuClose")->isEnabled());
+        click(find("sheetMenuClose"));
+        QTRY_VERIFY(find("sheetCloseBox"));
+        QVERIFY(find("sheetCloseQuestion"));
+        QVERIFY2(find("sheetCloseQuestion")->property("text").toString().contains("Holiday"),
+                 qPrintable(find("sheetCloseQuestion")->property("text").toString()));
+        type("9");
+        QCOMPARE(notepadText(), QString("1 + 10"));
+        // The window's shortcuts are off behind it.
+        press(Qt::Key_2, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        press(Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets().size(), 2);
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        press(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(find("sheetCloseBox"));
+        clickKey("sheetCloseKeep");
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets().size(), 2);
+        press(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(find("sheetCloseBox"));
+        clickKey("sheetCloseYes");
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(notepadText(), QString("2 + 2"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        type("0");
+        QCOMPARE(notepadText(), QString("2 + 20"));
+        oneSheetAgain();
+    }
+
+    // G154: at 320 × 500 nothing overlaps or is cut off: many tabs scroll
+    // inside their strip, "+" and "⋯" stay where they can be clicked, and
+    // the tab shown is brought into view.
+    void sheetsFitAt320() {
+        oneSheetAgain();
+        resize(320, 500);
+        for (int i = 0; i < 11; ++i)
+            clickKey("sheetadd");
+        QCOMPARE(m_notepad->sheets().size(), 12);
+        m_notepad->renameSheet(3, "A very long title for a sheet of notes");
+        settle();
+        checkGeometry("twelve sheets at 320 px");
+        const QRectF window(0, 0, m_window->width(), m_window->height());
+        auto rectOf = [](QQuickItem *item) { return item ? item->mapRectToScene(QRectF(0, 0, item->width(), item->height())) : QRectF(); };
+        QVERIFY(find("key_sheetadd") && find("key_sheetmenu") && sheetTab(11));
+        QQuickItem *strip = find("sheetTabs");
+        QVERIFY(strip);
+        const QRectF stripRect = rectOf(strip);
+        const QRectF add = rectOf(find("key_sheetadd"));
+        const QRectF menu = rectOf(find("key_sheetmenu"));
+        QVERIFY(window.contains(stripRect));
+        QVERIFY2(stripRect.right() <= add.left() + 0.5, "the tabs reach over +");
+        QVERIFY2(add.right() <= menu.left() + 0.5, "+ reaches over ⋯");
+        QVERIFY(window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(menu));
+        QVERIFY(strip->property("contentWidth").toReal() > strip->width());
+        // The tab shown (the last) is in view, whole.
+        auto inView = [&](int index) {
+            const QRectF r = rectOf(sheetTab(index));
+            return r.left() >= stripRect.left() - 0.5 && r.right() <= stripRect.right() + 0.5;
+        };
+        QTRY_VERIFY(inView(11));
+        press(Qt::Key_PageDown, Qt::ControlModifier);
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        QTRY_VERIFY(inView(0));
+        // A long title is shortened, not drawn over its neighbours.
+        QVERIFY(sheetTab(3)->width() <= m_theme->fontSize() * 11 + 0.5);
+        QVERIFY(rectOf(sheetTab(3)).right() <= rectOf(sheetTab(4)).left() + 0.5);
+        // The wheel moves the strip.
+        const qreal before = strip->property("contentX").toReal();
+        QWheelEvent wheel(stripRect.center(), m_window->mapToGlobal(stripRect.center()), QPoint(), QPoint(0, -120),
+                          Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(m_window, &wheel);
+        settle();
+        QVERIFY(strip->property("contentX").toReal() > before);
+        // The popups fit too.
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "renameSheet", Q_ARG(QVariant, 3)));
+        QTRY_VERIFY(find("sheetRenameField"));
+        QTest::qWait(300); // past the opening animation
+        QVERIFY(window.contains(rectOf(find("sheetRenameBox"))));
+        checkGeometry("renaming a sheet at 320 px");
+        closePopups();
+        type("1 + 1");
+        press(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(find("sheetCloseBox"));
+        QTest::qWait(300);
+        QVERIFY(window.contains(rectOf(find("sheetCloseBox"))));
+        QQuickItem *question = find("sheetCloseQuestion");
+        QVERIFY(question);
+        QVERIFY(question->property("lineCount").toInt() >= 1);
+        QVERIFY(!question->property("truncated").toBool());
+        checkGeometry("closing a sheet at 320 px");
+        closePopups();
+        // At most 20: "+" is then disabled.
+        while (m_notepad->sheets().size() < Notepad::MaxSheets)
+            m_notepad->addSheet();
+        settle();
+        QVERIFY(!find("key_sheetadd")->isEnabled());
+        press(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(m_notepad->sheets().size(), 20);
+        checkGeometry("twenty sheets at 320 px");
+        oneSheetAgain();
+    }
+
+    // G154: a sentence being typed is not sent when the sheet is left by
+    // Ctrl+T or a click, nor when it comes back; leaving the line sends it.
+    void sheetSwitchSendsNothing() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
+        AiClient client(server.url());
+        m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        m_notepad->setAi(&client);
+        oneSheetAgain();
+        m_calc->clearHistory();
+        type("Miete = 850");
+        press(Qt::Key_Return);
+        type("Rabatt 4 Prozent auf 640 Euro"); // being typed (a wording no other test asks: answers stay known for the run)
+        press(Qt::Key_T, Qt::ControlModifier);
+        type("1 + 1");
+        QTest::qWait(300);
+        QCOMPARE(server.requests, 0);
+        click(sheetTab(0));
+        QTest::qWait(300);
+        QCOMPARE(server.requests, 0);
+        QCOMPARE(m_notepad->cursorLine(), 1);
+        QVERIFY(m_notepad->lines().value(1).toMap().value("aiHint").toBool());
+        QCOMPARE(m_calc->history().size(), 1);
+        press(Qt::Key_Home, Qt::ControlModifier); // now it is left
+        QTRY_COMPARE(server.requests, 1);
+        // The answer is in before the AI goes (a request still under way
+        // would hold up the next test's).
+        QTRY_VERIFY(m_notepad->lines().value(1).toMap().value("state").toString() != "asking");
+        QCOMPARE(server.requests, 1);
+        m_notepad->setAi(nullptr);
+        QFile::remove(m_notepad->aiCachePath());
+        m_calc->clearHistory();
+        oneSheetAgain();
     }
 
     // Writes PNGs of the window for a human to look at, only when asked to:
@@ -3579,6 +3887,14 @@ private slots:
         QVERIFY(keys["Standard (notepad)"].indexOf("Tab / ↑ ↓ / Esc") == keys["Standard (notepad)"].indexOf("Enter") + 1);
         QVERIFY(keys["Scientific"].contains("Ctrl+M P Q R L"));
         QVERIFY(keys["Programmer"].contains("Ctrl+M P Q R L"));
+        // G154: the sheets' keys in Standard, and only there.
+        QVERIFY(keys["Standard (notepad)"].contains("Ctrl+T / Ctrl+W"));
+        QVERIFY(keys["Standard (notepad)"].contains("Ctrl+PgUp / Ctrl+PgDn"));
+        for (const QString &title : std::as_const(titles))
+            if (title != "Standard (notepad)")
+                QVERIFY2(!all[title].contains("Ctrl+T") && !all[title].contains("Ctrl+W")
+                             && !all[title].contains("Ctrl+PgUp"),
+                         qPrintable(title));
         // Every Scientific key the engine takes.
         for (const char *k : {"S O T", "U I J", "L / Shift+L", "R / Shift+R", "[ ]", "%", "Ctrl+H / Ctrl+Shift+D"})
             QVERIFY2(keys["Scientific"].contains(k), k);
@@ -3610,6 +3926,11 @@ private slots:
             setMode(m);
             press(Qt::Key_H, Qt::ControlModifier);
             QVERIFY2(!overlayBusy(), qPrintable(m));
+            // Nor the sheets' keys.
+            const int sheets = int(m_notepad->sheets().size());
+            press(Qt::Key_T, Qt::ControlModifier);
+            press(Qt::Key_PageDown, Qt::ControlModifier);
+            QCOMPARE(int(m_notepad->sheets().size()), sheets);
             // F1 and Esc work everywhere.
             press(Qt::Key_F1);
             QTRY_VERIFY2(find("helpContent"), qPrintable(m));

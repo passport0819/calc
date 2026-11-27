@@ -1,0 +1,438 @@
+#include <QtTest>
+
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+
+#include "aihelper.h"
+#include "calcengine.h"
+#include "fakeserver.h"
+#include "notepad.h"
+#include "qalc.h"
+#include "testregistry.h"
+
+// G154: several sheets in the notepad. Each sheet has its own text, its own
+// names, its own "this time" answers and its own cursor; switching sheets
+// finishes no line, so nothing goes to the AI or into the history.
+class SheetTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    QString settings() const { return m_dir.filePath("settings.json"); }
+
+    static QVariantMap line(const Notepad &pad, int i) { return pad.lines().value(i).toMap(); }
+    static QString result(const Notepad &pad, int i) { return line(pad, i).value("result").toString(); }
+    static QString state(const Notepad &pad, int i) { return line(pad, i).value("state").toString(); }
+
+    // Lets the notepad's "decided once the event is over" checks run.
+    static void settle() {
+        for (int i = 0; i < 3; ++i)
+            QCoreApplication::processEvents();
+    }
+
+    static QByteArray says(const QString &expression) {
+        return completion(QStringLiteral(R"({"understood": true, "expression": "%1"})").arg(expression));
+    }
+
+private slots:
+    // As in the AI tests: calc's calculator (with its currencies) is up
+    // before the first line is read.
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        Qalc::instance();
+    }
+    void init() { QFile::remove(m_dir.filePath("ai-cache.json")); }
+
+    void startsWithOneSheet() {
+        Notepad pad(settings());
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(pad.currentSheet(), 0);
+        QVERIFY(pad.sheetIsEmpty(0));
+        QVERIFY(!pad.sheetIsEmpty(1));
+        QVERIFY(!pad.sheetIsEmpty(-1));
+    }
+
+    // A new sheet comes after the others, is empty and is the one shown; it
+    // is named "Sheet N" with the smallest N no sheet has.
+    void addSheetNamesTheSmallestFreeNumber() {
+        Notepad pad(settings());
+        pad.setText("1 + 1");
+        QSignalSpy sheets(&pad, &Notepad::sheetsChanged);
+        QSignalSpy saved(&pad, &Notepad::stateChanged);
+        QCOMPARE(pad.addSheet(), 1);
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1", "Sheet 2"}));
+        QCOMPARE(pad.currentSheet(), 1);
+        QCOMPARE(pad.text(), QString());
+        QCOMPARE(pad.lines().size(), 1);
+        QVERIFY(!sheets.isEmpty());
+        QVERIFY(!saved.isEmpty());
+        QVERIFY(pad.renameSheet(0, "Rent"));
+        QCOMPARE(pad.addSheet(), 2);
+        QCOMPARE(pad.sheets(), QStringList({"Rent", "Sheet 2", "Sheet 1"}));
+        QCOMPARE(pad.addSheet(), 3);
+        QCOMPARE(pad.sheets().last(), QString("Sheet 3"));
+        // At most 20.
+        while (pad.sheets().size() < Notepad::MaxSheets)
+            QVERIFY(pad.addSheet() > 0);
+        QCOMPARE(pad.sheets().size(), 20);
+        const int current = pad.currentSheet();
+        QCOMPARE(pad.addSheet(), -1);
+        QCOMPARE(pad.sheets().size(), 20);
+        QCOMPARE(pad.currentSheet(), current);
+    }
+
+    void eachSheetHasItsOwnText() {
+        Notepad pad(settings());
+        pad.setText("Miete = 850\nMiete × 12");
+        QCOMPARE(result(pad, 1), QString("10,200"));
+        pad.addSheet();
+        pad.setText("2 + 3");
+        QCOMPARE(result(pad, 0), QString("5"));
+        QSignalSpy textChanged(&pad, &Notepad::textChanged);
+        QVERIFY(pad.switchSheet(0));
+        QCOMPARE(pad.text(), QString("Miete = 850\nMiete × 12"));
+        QCOMPARE(pad.lines().size(), 2);
+        QCOMPARE(result(pad, 1), QString("10,200"));
+        QVERIFY(!textChanged.isEmpty());
+        QVERIFY(pad.switchSheet(1));
+        QCOMPARE(pad.text(), QString("2 + 3"));
+        QCOMPARE(pad.lines().size(), 1);
+        QCOMPARE(result(pad, 0), QString("5"));
+        // The sheet shown already, or one that is not there: nothing.
+        QVERIFY(!pad.switchSheet(1));
+        QVERIFY(!pad.switchSheet(2));
+        QVERIFY(!pad.switchSheet(-1));
+        QCOMPARE(pad.currentSheet(), 1);
+        // The export takes the sheet shown.
+        QCOMPARE(pad.exportText("text"), QString("2 + 3  5\n"));
+        pad.switchSheet(0);
+        QVERIFY(pad.exportText("text").startsWith("Miete = 850"));
+    }
+
+    // A name defined on one sheet does not exist on another.
+    void namesStayOnTheirSheet() {
+        Notepad pad(settings());
+        pad.setText("Miete = 850");
+        pad.addSheet();
+        pad.setText("Miete × 12");
+        QVERIFY2(state(pad, 0) != "ok", qPrintable(state(pad, 0)));
+        QVERIFY(result(pad, 0) != "10,200");
+        pad.setText("Miete = 900\nMiete × 12");
+        QCOMPARE(result(pad, 1), QString("10,800"));
+        pad.switchSheet(0);
+        pad.setText("Miete = 850\nMiete × 12");
+        QCOMPARE(result(pad, 1), QString("10,200"));
+        pad.switchSheet(1);
+        QCOMPARE(result(pad, 1), QString("10,800"));
+    }
+
+    // "This time" answers belong to their sheet; "always" answers to all.
+    void answersStayOnTheirSheet() {
+        QFile::remove(settings());
+        Notepad pad(settings());
+        pad.setText("1,000 + 1");
+        QCOMPARE(state(pad, 0), QString("question"));
+        pad.answer(0, "comma3", "thousands", false);
+        QCOMPARE(result(pad, 0), QString("1,001"));
+        pad.addSheet();
+        pad.setText("1,000 + 1");
+        QCOMPARE(state(pad, 0), QString("question"));
+        pad.switchSheet(0);
+        QCOMPARE(result(pad, 0), QString("1,001"));
+        pad.switchSheet(1);
+        QCOMPARE(state(pad, 0), QString("question"));
+        pad.answer(0, "comma3", "thousands", true);
+        QCOMPARE(result(pad, 0), QString("1,001"));
+        pad.addSheet();
+        pad.setText("2,000 + 1");
+        QCOMPARE(result(pad, 0), QString("2,001"));
+        pad.forget("comma3");
+        QFile::remove(settings());
+    }
+
+    // The cursor of the sheet left is kept; the sheet shown says where its
+    // own cursor goes (sheetSwitched), and its line is the cursor line.
+    void eachSheetKeepsItsCursor() {
+        Notepad pad(settings());
+        pad.edit("1 + 1\n2 + 2\n3 + 3", 9);
+        QCOMPARE(pad.cursorLine(), 1);
+        QSignalSpy switched(&pad, &Notepad::sheetSwitched);
+        QCOMPARE(pad.addSheet(9), 1);
+        QCOMPARE(switched.size(), 1);
+        QCOMPARE(switched.last().at(0).toInt(), 0);
+        QCOMPARE(pad.cursorLine(), 0);
+        pad.edit("4 + 4\n5 + 5", 11);
+        QCOMPARE(pad.cursorLine(), 1);
+        QVERIFY(pad.switchSheet(0, 3));
+        QCOMPARE(switched.last().at(0).toInt(), 9);
+        QCOMPARE(pad.cursorLine(), 1);
+        QVERIFY(pad.switchSheet(1, 2));
+        QCOMPARE(switched.last().at(0).toInt(), 3);
+        QCOMPARE(pad.cursorLine(), 0);
+        // Without a position, the one of the last change is kept.
+        pad.edit("4 + 4\n5 + 5\n", 12);
+        QVERIFY(pad.switchSheet(0));
+        QVERIFY(pad.switchSheet(1, 0));
+        QCOMPARE(switched.last().at(0).toInt(), 12);
+        QCOMPARE(pad.cursorLine(), 2);
+        // A position past the end of the text is the end.
+        QVERIFY(pad.switchSheet(0, 999));
+        QVERIFY(pad.switchSheet(1));
+        QCOMPARE(switched.last().at(0).toInt(), 12);
+    }
+
+    void renameRules() {
+        Notepad pad(settings());
+        QSignalSpy saved(&pad, &Notepad::stateChanged);
+        QVERIFY(pad.renameSheet(0, "  Holiday  "));
+        QCOMPARE(pad.sheets(), QStringList({"Holiday"}));
+        QVERIFY(!saved.isEmpty());
+        // An empty title keeps the old one.
+        QVERIFY(!pad.renameSheet(0, "   "));
+        QVERIFY(!pad.renameSheet(0, ""));
+        QCOMPARE(pad.sheets(), QStringList({"Holiday"}));
+        // Line breaks and tabs become spaces; at most 40 characters.
+        QVERIFY(pad.renameSheet(0, "Trip\nto\tRome"));
+        QCOMPARE(pad.sheets().first(), QString("Trip to Rome"));
+        QVERIFY(pad.renameSheet(0, QString(60, 'x')));
+        QCOMPARE(pad.sheets().first(), QString(40, 'x'));
+        // A character outside the BMP is not cut in half.
+        QVERIFY(pad.renameSheet(0, QString(39, 'a') + QString::fromUtf8("😀")));
+        QCOMPARE(pad.sheets().first(), QString(39, 'a'));
+        QVERIFY(!pad.renameSheet(1, "None"));
+        QVERIFY(!pad.renameSheet(-1, "None"));
+        QCOMPARE(pad.sheets().size(), 1);
+    }
+
+    void closeRules() {
+        Notepad pad(settings());
+        // The last sheet cannot be closed.
+        QVERIFY(!pad.closeSheet(0));
+        pad.setText("1 + 1");
+        pad.addSheet();
+        pad.setText("2 + 2");
+        pad.addSheet();
+        pad.setText("3 + 3");
+        QVERIFY(!pad.sheetIsEmpty(0));
+        pad.addSheet();
+        QVERIFY(pad.sheetIsEmpty(3));
+        pad.setText("  \n ");
+        QVERIFY(pad.sheetIsEmpty(3));
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1", "Sheet 2", "Sheet 3", "Sheet 4"}));
+        // Closing one that is not shown keeps the one shown.
+        QVERIFY(pad.switchSheet(2));
+        QVERIFY(pad.closeSheet(0));
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 2", "Sheet 3", "Sheet 4"}));
+        QCOMPARE(pad.currentSheet(), 1);
+        QCOMPARE(pad.text(), QString("3 + 3"));
+        // Closing the one shown shows the next one, or the one before at the end.
+        QSignalSpy switched(&pad, &Notepad::sheetSwitched);
+        QVERIFY(pad.closeSheet(1));
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 2", "Sheet 4"}));
+        QCOMPARE(pad.currentSheet(), 1);
+        QCOMPARE(pad.text(), QString("  \n "));
+        QCOMPARE(switched.size(), 1);
+        QVERIFY(pad.closeSheet(1));
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 2"}));
+        QCOMPARE(pad.currentSheet(), 0);
+        QCOMPARE(pad.text(), QString("2 + 2"));
+        QCOMPARE(result(pad, 0), QString("4"));
+        QVERIFY(!pad.closeSheet(0));
+        QVERIFY(!pad.closeSheet(5));
+        // The freed number is given again.
+        QCOMPARE(pad.addSheet(), 1);
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 2", "Sheet 1"}));
+    }
+
+    // Leaving a sheet does not leave the line being typed: it does not go
+    // into the history, and it is still being typed when the sheet comes
+    // back (leaving it then puts it in, as on a single sheet).
+    void switchPutsNothingIntoTheHistory() {
+        CalcEngine calc;
+        Notepad pad(settings());
+        pad.setCalculator(&calc);
+        pad.edit("2 + 3", 5);
+        settle();
+        QCOMPARE(calc.history().size(), 0);
+        pad.addSheet(5);
+        settle();
+        QCOMPARE(calc.history().size(), 0);
+        pad.edit("7 * 6", 5);
+        pad.switchSheet(0, 5);
+        settle();
+        QCOMPARE(calc.history().size(), 0);
+        QCOMPARE(pad.cursorLine(), 0);
+        pad.edit("2 + 3\n", 6);
+        settle();
+        QCOMPARE(calc.history().size(), 1);
+        QCOMPARE(calc.history().value(0).toMap().value("expression").toString(), QString("2 + 3"));
+        // The other sheet's line is still being typed there.
+        pad.switchSheet(1, 0);
+        settle();
+        QCOMPARE(calc.history().size(), 1);
+        pad.setCursorLine(0);
+        pad.edit("7 * 6\n", 6);
+        settle();
+        QCOMPARE(calc.history().size(), 2);
+        QCOMPARE(calc.history().value(0).toMap().value("result").toString(), QString("42"));
+        // A line finished by Enter right before a switch still goes in, once.
+        pad.edit("7 * 6\n9 - 1", 11);
+        pad.edit("7 * 6\n9 - 1\n", 12);
+        pad.switchSheet(0, 6);
+        settle();
+        QCOMPARE(calc.history().size(), 3);
+        QCOMPARE(calc.history().value(0).toMap().value("result").toString(), QString("8"));
+        // Moving between sheets adds nothing more.
+        for (int i = 0; i < 4; ++i) {
+            pad.switchSheet(1, 12);
+            pad.switchSheet(0, 6);
+        }
+        settle();
+        QCOMPARE(calc.history().size(), 3);
+        // A closed sheet's line being typed goes nowhere.
+        pad.switchSheet(1, 12);
+        pad.edit("7 * 6\n9 - 1\n5 * 5", 17);
+        pad.closeSheet(1);
+        settle();
+        QCOMPARE(calc.history().size(), 3);
+    }
+
+    // A sentence being typed is not sent when the sheet is left, nor when
+    // it comes back; it is once the line is left.
+    void switchSendsNothingToTheAi() {
+        FakeServer server(200, says("N2 * N1%"));
+        AiClient client(server.url());
+        Notepad pad(settings());
+        pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        pad.setAi(&client);
+        const QString sentence = "19 Prozent Mehrwertsteuer auf 240";
+        pad.edit(sentence, int(sentence.size()));
+        QVERIFY(line(pad, 0).value("aiHint").toBool());
+        pad.addSheet(int(sentence.size()));
+        pad.edit("1 + 1", 5);
+        QTest::qWait(200);
+        QCOMPARE(server.requests, 0);
+        pad.switchSheet(0, 0);
+        QTest::qWait(200);
+        QCOMPARE(server.requests, 0);
+        QCOMPARE(state(pad, 0), QString("error"));
+        QVERIFY(line(pad, 0).value("aiHint").toBool());
+        pad.edit(sentence + "\n", int(sentence.size()) + 1);
+        QTRY_COMPARE(result(pad, 0), QString("45.6"));
+        QCOMPARE(server.requests, 1);
+        // The answer is kept for every sheet: back and forth, nothing goes out.
+        pad.switchSheet(1, 5);
+        pad.switchSheet(0, 0);
+        QCOMPARE(result(pad, 0), QString("45.6"));
+        QTest::qWait(200);
+        QCOMPARE(server.requests, 1);
+        pad.setAi(nullptr);
+    }
+
+    // Every sheet in the saved state; a state without sheets (0.9.0) is one
+    // sheet called "Sheet 1".
+    void stateHoldsEverySheet() {
+        QFile::remove(settings());
+        QJsonObject saved;
+        {
+            Notepad pad(settings());
+            pad.setText("1,000 + 1\nMiete = 850");
+            pad.answer(0, "comma3", "thousands", false);
+            QVERIFY(pad.renameSheet(0, "Budget"));
+            pad.addSheet(5);
+            pad.edit("2 + 2\n3 + 3", 7);
+            pad.addSheet(7);
+            pad.switchSheet(1, 9);
+            saved = pad.saveState();
+        }
+        const QJsonArray sheets = saved.value("sheets").toArray();
+        QCOMPARE(sheets.size(), 3);
+        QCOMPARE(saved.value("current").toInt(), 1);
+        QCOMPARE(sheets.at(0).toObject().value("title").toString(), QString("Budget"));
+        QCOMPARE(sheets.at(0).toObject().value("text").toString(), QString("1,000 + 1\nMiete = 850"));
+        QCOMPARE(sheets.at(0).toObject().value("cursor").toInt(), 5);
+        QCOMPARE(sheets.at(0).toObject().value("choices").toObject().value("1,000 + 1").toObject().value("comma3").toString(),
+                 QString("thousands"));
+        QCOMPARE(sheets.at(1).toObject().value("title").toString(), QString("Sheet 1"));
+        QCOMPARE(sheets.at(1).toObject().value("text").toString(), QString("2 + 2\n3 + 3"));
+        QCOMPARE(sheets.at(2).toObject().value("text").toString(), QString());
+
+        Notepad again(settings());
+        again.restoreState(saved);
+        QCOMPARE(again.sheets(), QStringList({"Budget", "Sheet 1", "Sheet 2"}));
+        QCOMPARE(again.currentSheet(), 1);
+        QCOMPARE(again.text(), QString("2 + 2\n3 + 3"));
+        QCOMPARE(result(again, 1), QString("6"));
+        QCOMPARE(again.cursorLine(), 1);
+        QSignalSpy switched(&again, &Notepad::sheetSwitched);
+        again.switchSheet(0, 0);
+        QCOMPARE(switched.last().at(0).toInt(), 5);
+        QCOMPARE(result(again, 0), QString("1,001"));
+        QCOMPARE(again.saveState(), [&] {
+            QJsonObject s = saved;
+            s["current"] = 0;
+            QJsonArray a = s["sheets"].toArray();
+            QJsonObject second = a.at(1).toObject();
+            second["cursor"] = 0;
+            a[1] = second;
+            s["sheets"] = a;
+            return s;
+        }());
+    }
+
+    void stateOf090OpensAsOneSheet() {
+        QFile::remove(settings());
+        Notepad pad(settings());
+        pad.restoreState(QJsonObject{{"text", "1,000 + 1\nMiete = 850\nMiete × 2"},
+                                     {"choices", QJsonObject{{"1,000 + 1", QJsonObject{{"comma3", "thousands"}}}}}});
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(pad.currentSheet(), 0);
+        QCOMPARE(pad.text(), QString("1,000 + 1\nMiete = 850\nMiete × 2"));
+        QCOMPARE(result(pad, 0), QString("1,001"));
+        QCOMPARE(result(pad, 2), QString("1,700"));
+        const QJsonArray sheets = pad.saveState().value("sheets").toArray();
+        QCOMPARE(sheets.size(), 1);
+        QCOMPARE(sheets.at(0).toObject().value("title").toString(), QString("Sheet 1"));
+        QCOMPARE(sheets.at(0).toObject().value("text").toString(), pad.text());
+        // An empty state (no notepad saved yet) is one empty sheet.
+        Notepad empty(settings());
+        empty.restoreState(QJsonObject());
+        QCOMPARE(empty.sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(empty.text(), QString());
+    }
+
+    // What a hand-edited or damaged state holds is taken as far as it can
+    // be: no sheet is dropped for a bad title or cursor.
+    void stateWithOddValues() {
+        Notepad pad(settings());
+        pad.restoreState(QJsonObject{
+            {"sheets", QJsonArray{QJsonObject{{"title", ""}, {"text", "1 + 1"}, {"cursor", -4}},
+                                  7,
+                                  QJsonObject{{"title", "  Long " + QString(50, 'y')}, {"text", "2 + 2"}, {"cursor", 99}},
+                                  QJsonObject{{"title", "Sheet 1"}}}},
+            {"current", 12}});
+        QCOMPARE(pad.sheets().size(), 3);
+        QCOMPARE(pad.sheets().at(0), QString("Sheet 2"));
+        QCOMPARE(pad.sheets().at(1), ("Long " + QString(50, 'y')).left(40));
+        QCOMPARE(pad.sheets().at(2), QString("Sheet 1"));
+        QCOMPARE(pad.currentSheet(), 2);
+        QCOMPARE(pad.text(), QString());
+        QSignalSpy switched(&pad, &Notepad::sheetSwitched);
+        pad.switchSheet(1, 0);
+        QCOMPARE(switched.last().at(0).toInt(), 5);
+        QCOMPARE(result(pad, 0), QString("4"));
+        pad.switchSheet(0, 0);
+        QCOMPARE(switched.last().at(0).toInt(), 0);
+        // An empty list of sheets: the text beside it, as from 0.9.0.
+        Notepad old(settings());
+        old.restoreState(QJsonObject{{"sheets", QJsonArray{}}, {"text", "3 + 3"}});
+        QCOMPARE(old.sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(old.text(), QString("3 + 3"));
+    }
+};
+
+CALC_TEST(SheetTests)
+#include "test_sheets.moc"

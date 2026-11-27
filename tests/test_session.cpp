@@ -438,10 +438,10 @@ private slots:
 
         // A file from a newer calc is not overwritten either, and the first
         // .broken file stays.
-        writeFile(file(), R"({"version": 2, "calculator": {"history": []}})");
+        writeFile(file(), R"({"version": 3, "calculator": {"history": []}})");
         App app(m_state, rates());
         QVERIFY(app.session.brokenFilePath().startsWith(file() + ".broken-"));
-        QVERIFY(readFile(app.session.brokenFilePath()).contains("\"version\": 2"));
+        QVERIFY(readFile(app.session.brokenFilePath()).contains("\"version\": 3"));
         QCOMPARE(readFile(file() + ".broken"), QByteArray("{ this is not json"));
     }
 
@@ -544,6 +544,93 @@ private slots:
             QVERIFY(app.session.flush());
         }
         QVERIFY(readFile(file()).contains("2 + 2"));
+    }
+
+    // G154: every sheet survives a restart, with the one shown; the file
+    // says version 2.
+    void sheetsSurviveRestart() {
+        const QString settings = m_dir.filePath("settings-none.json");
+        {
+            App app(m_state, rates());
+            Notepad notepad(settings);
+            app.session.attachNotepad(&notepad);
+            notepad.setText("Miete = 850\nMiete × 12");
+            QVERIFY(notepad.renameSheet(0, "Rent"));
+            notepad.addSheet(4);
+            notepad.setText("1,000 + 1");
+            notepad.answer(0, "comma3", "thousands", false);
+            notepad.addSheet(0);
+            notepad.setText("2 + 2");
+            QVERIFY(notepad.switchSheet(1, 3));
+            QVERIFY(app.session.flush());
+            const QJsonObject root = readJson(file());
+            QCOMPARE(root.value("version").toInt(), 2);
+            const QJsonObject saved = root.value("notepad").toObject();
+            QCOMPARE(saved.value("current").toInt(), 1);
+            QCOMPARE(saved.value("sheets").toArray().size(), 3);
+            QCOMPARE(saved.value("sheets").toArray().at(0).toObject().value("title").toString(), QString("Rent"));
+        }
+        App again(m_state, rates());
+        Notepad notepad(settings);
+        again.session.attachNotepad(&notepad);
+        QCOMPARE(notepad.sheets(), QStringList({"Rent", "Sheet 1", "Sheet 2"}));
+        QCOMPARE(notepad.currentSheet(), 1);
+        QCOMPARE(notepad.text(), QString("1,000 + 1"));
+        QCOMPARE(notepad.lines().at(0).toMap().value("result").toString(), QString("1,001"));
+        QVERIFY(notepad.switchSheet(0));
+        QCOMPARE(notepad.lines().at(1).toMap().value("result").toString(), QString("10,200"));
+        QVERIFY(notepad.switchSheet(2));
+        QCOMPARE(notepad.text(), QString("2 + 2"));
+        // A switch alone is saved too.
+        QVERIFY(again.session.flush());
+        QCOMPARE(readJson(file()).value("notepad").toObject().value("current").toInt(), 2);
+    }
+
+    // G154: a file of 0.9.0 (version 1, one notepad) opens as one sheet
+    // "Sheet 1" with its text and answers, and is written back as version 2.
+    void version1NotepadOpensAsOneSheet() {
+        writeFile(file(), R"({"version": 1, "mode": "standard", "calculator": {"history": [], "memory": []},
+                              "notepad": {"text": "1,000 + 1\nMiete = 850\nMiete × 2",
+                                          "choices": {"1,000 + 1": {"comma3": "thousands"}}}})");
+        App app(m_state, rates());
+        QCOMPARE(app.session.brokenFilePath(), QString());
+        Notepad notepad(m_dir.filePath("settings-none.json"));
+        app.session.attachNotepad(&notepad);
+        QCOMPARE(notepad.sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(notepad.text(), QString("1,000 + 1\nMiete = 850\nMiete × 2"));
+        QCOMPARE(notepad.lines().at(0).toMap().value("result").toString(), QString("1,001"));
+        QCOMPARE(notepad.lines().at(2).toMap().value("result").toString(), QString("1,700"));
+        notepad.addSheet();
+        QVERIFY(app.session.flush());
+        const QJsonObject root = readJson(file());
+        QCOMPARE(root.value("version").toInt(), 2);
+        const QJsonArray sheets = root.value("notepad").toObject().value("sheets").toArray();
+        QCOMPARE(sheets.size(), 2);
+        QCOMPARE(sheets.at(0).toObject().value("text").toString(), QString("1,000 + 1\nMiete = 850\nMiete × 2"));
+        QCOMPARE(sheets.at(0).toObject().value("choices").toObject().value("1,000 + 1").toObject().value("comma3").toString(),
+                 QString("thousands"));
+    }
+
+    // G154: a file from a newer calc is moved aside with all its sheets,
+    // never read in part or overwritten.
+    void newerFileKeepsItsSheets() {
+        const QByteArray newer = R"({"version": 3, "mode": "standard", "notepad": {"sheets": [{"title": "A", "text": "1 + 1"},)"
+                                 R"( {"title": "B", "text": "2 + 2"}], "current": 1}})";
+        writeFile(file(), newer);
+        {
+            App app(m_state, rates());
+            QVERIFY(!app.session.brokenFilePath().isEmpty());
+            Notepad notepad(m_dir.filePath("settings-none.json"));
+            app.session.attachNotepad(&notepad);
+            QCOMPARE(notepad.sheets(), QStringList({"Sheet 1"}));
+            QCOMPARE(notepad.text(), QString());
+            notepad.setText("3 + 3");
+            QVERIFY(app.session.flush());
+            QCOMPARE(readFile(app.session.brokenFilePath()), newer);
+        }
+        QVERIFY(readFile(file()).contains("3 + 3"));
+        QVERIFY(QFileInfo::exists(file() + ".broken"));
+        QCOMPARE(readFile(file() + ".broken"), newer);
     }
 
     // G55: a second calc finds the first one and asks it to come forward.

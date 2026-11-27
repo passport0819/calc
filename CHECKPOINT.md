@@ -30,3 +30,20 @@
 - Next step: review (CodeRabbit on the unpushed commits).
 - Resume: `bin/test` (one class: `CALC_ONLY=CompletionTests bin/test`,
   the UI tests: `CALC_ONLY=UiTests bin/test notepadSuggestsWhileTyping`).
+
+## G154 Notepad sheets
+
+- Done: sheets in `src/notepad.{h,cpp}` (one Notepad, `struct Sheet`,
+  `switchSheet`, `addSheet`, `renameSheet`, `closeSheet`, `sheetIsEmpty`,
+  `sheetSwitched`), session version 2 in `src/session.{h,cpp}` (reads 1 and
+  2), tabs, "+", rename and close popups in `src/StandardPage.qml`, Ctrl+T,
+  Ctrl+W, Ctrl+PgUp, Ctrl+PgDn in `src/Main.qml`, help rows in
+  `src/HelpOverlay.qml`; tests in `tests/test_sheets.cpp`, four UI tests and
+  an extended help test in `tests/test_ui.cpp`, three session tests in
+  `tests/test_session.cpp`; spec section "Sheets".
+- Whole suite green twice in a row: 20 classes, 3572 passed, 0 failed,
+  5 skipped each time.
+- Next step: review (CodeRabbit on the unpushed commits), then merge with
+  the parallel notepad branches.
+- Resume: `bin/test` (one class: `CALC_ONLY=SheetTests bin/test`,
+  `CALC_ONLY=UiTests bin/test sheetsFitAt320`).

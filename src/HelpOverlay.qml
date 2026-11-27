@@ -44,6 +44,8 @@ Popup {
             ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
             ["⋯", qsTr("Above the notepad: copy it with its results, or save it as text, Markdown or CSV")],
+            ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has text); double-click a tab to rename it")],
+            ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; each sheet has its own lines and names")],
             [qsTr("Sentence"), qsTr("Not understood? Leave the line and an AI rewrites it; its reading shows beside the result (Settings → AI for sentences)")],
             ["Enter", qsTr("New line")],
             ["Tab / ↑ ↓ / Esc", qsTr("While typing a word: Tab takes the suggestion, the arrows choose one (then Enter takes it), Esc closes the list")],

@@ -141,7 +141,9 @@ as main-row keys. Both Return and Enter mean `=`.
   Exact numbers are written and read with the C numeric locale.
   Since 0.4.0 the file also holds `notepad`: `{text, choices}` (the Standard
   notepad's text and its "this time" answers by line text). A file without it
-  (0.3.0) opens an empty notepad; the version number stays 1. A restored
+  (0.3.0) opens an empty notepad; the version number stays 1. Since the
+  sheets (G154) the file is version 2 and `notepad` holds every sheet (see
+  "Sheets"); version 1 files are still read. A restored
   value is the stored value exactly, and Scientific's rules depend on that
   value alone (see "Scientific mode"), so nothing changes with a restart.
 - One calc only (0.4.0): a second start finds `session.json.lock` held, writes
@@ -964,6 +966,71 @@ Above the notepad a bar holds the notepad's menu ("⋯", at the right):
 - Under the notepad a line says what happened ("Copied with results",
   "Saved as notes.csv", or "Could not save “notes.txt”: …" in the error
   colour) until the notepad is typed in again.
+
+### Sheets (G154, since 0.10.0)
+
+The notepad holds several sheets, shown one at a time; one Notepad object
+keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
+`addSheet`, `renameSheet`, `closeSheet`, `sheetIsEmpty`).
+
+- Tabs at the left of the bar above the notepad, one per sheet, then "+".
+  The tab of the sheet shown is bold with an accent line under it. Tabs
+  that do not fit scroll sideways inside their strip (drag or wheel); "+"
+  and "⋯" stay in view, and the tab shown is brought into view. A long title
+  is shortened on its tab (in full on hover). Down to 320 × 500 nothing
+  overlaps.
+- "+" or Ctrl+T adds an empty sheet at the end and shows it, titled
+  "Sheet N" with the smallest N no sheet has. At most 20 sheets ("+" is then
+  disabled).
+- A click on a tab, Ctrl+PgUp (the sheet before) and Ctrl+PgDn (the next
+  one) switch; the keys go round at the ends.
+- Rename: double-click on the tab, or "⋯" → "Rename sheet …". A small popup
+  with the title chosen; Enter or "Rename" takes it, Escape or "Cancel"
+  keeps the old one. Line breaks and runs of spaces become one space, the
+  ends are trimmed, at most 40 characters are kept; an empty title keeps the
+  old one.
+- Close: "⋯" → "Close sheet" or Ctrl+W. A sheet with text in it is closed
+  only after a popup asked ("Close “…”? Its text is gone then.", "Keep it" /
+  "Close sheet", Escape keeps it); an empty one (spaces and empty lines
+  only) closes at once. The last sheet cannot be closed (the menu item is
+  disabled, Ctrl+W does nothing). Closing the sheet shown shows the next
+  one, or the one before at the end.
+- The popups keep the keyboard while open: nothing is typed into the
+  notepad behind them, Escape closes them, and the window's shortcuts
+  (Alt+1 …, F1, Ctrl+H, the sheet keys) are off meanwhile. The sheet keys
+  work in Standard mode only, and not behind help, the navigation pane or
+  the history sheet.
+- Every sheet has its own text, names (a name defined on one sheet does not
+  exist on another), "this time" answers and cursor position. The "always"
+  answers, the AI cache and the settings are the same for every sheet. Only
+  the sheet shown is calculated; a sheet shown again is calculated anew.
+- A switch finishes no line: the line being typed on the sheet left does not
+  go to the AI or into the history, and is still being typed when its sheet
+  comes back (the cursor stands in it again). Leaving it then counts as on a
+  single sheet. A line finished just before a switch (Enter, then Ctrl+T at
+  once) still goes into the history. A line of the sheet left that waits
+  for the AI's answer does not go into the history when the answer comes.
+  Undo does not reach across a switch (the editor's text is set anew).
+- A finished line that never got an answer in this run (a sheet restored
+  from the session file and shown for the first time) is asked about when
+  its sheet is shown, as the lines of the sheet shown are at start.
+- Coming back from another mode or starting calc puts the cursor at the end
+  of the sheet shown, as before sheets; a switch puts it where it was on
+  that sheet.
+- "Copy with results" and "Save as …" take the sheet shown; "Save as …"
+  suggests the sheet's title as the file name (`/ \ : * ? " < > |` and
+  control characters become "-", leading dots go).
+- Session file (version 2): `notepad` is
+  `{sheets: [{title, text, choices, cursor}], current}`; `choices` are the
+  "this time" answers by line text, `cursor` a position in `text`. Read
+  leniently: an entry that is not an object is left out, an empty title gets
+  a free "Sheet N", a cursor is kept within the text, `current` within the
+  sheets. A version 1 file (0.9.0 and before, `notepad: {text, choices}`)
+  opens as one sheet "Sheet 1" with nothing lost, and is written back as
+  version 2. A file of a newer version is moved aside to
+  `session.json.broken` as before; so is a version 2 file opened by a calc
+  that knows only version 1, so going back to an older calc loses no sheet
+  (it starts with an empty notepad, the sheets stay in the .broken file).
 
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
 is still built and tested but no longer shown.
