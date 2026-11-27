@@ -35,6 +35,8 @@ src/aikey.{h,cpp}        The OpenRouter key in the desktop keyring (libsecret).
 src/aibench.{h,cpp}      calc --ai-verify-list / --ai-bench: test list check and model measurement.
 src/AiSettings.qml       Settings dialog of the AI fallback (navigation pane → Settings).
 src/datecalc.{h,cpp}     Date calculation.
+src/finance.{h,cpp}      Finance: compound interest, loan payment, savings plan,
+                         straight-line depreciation (FinancePage.qml, FinanceField.qml).
 src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
                          (lines, names, questions, what the keys do).
 src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV (0.10.0).
@@ -44,8 +46,9 @@ src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later
 src/session.{h,cpp}      What survives closing calc; the single-window lock.
 src/keepontop.{h,cpp}    "Keep on top" (0.8.0): hyprctl on Hyprland, the window hint on X11.
 src/main.cpp             Wiring: context properties theme, translator, calc,
-                         programmer, converter, datecalc, session, notepad,
-                         keepOnTop; the version (`Version`), `--version`, signals.
+                         programmer, converter, datecalc, finance, session,
+                         notepad, keepOnTop; the version (`Version`), `--version`,
+                         signals.
 src/*.qml                The window (UI agent).
 tests/test_<module>.cpp  One Qt Test class per module, registered with CALC_TEST.
 tests/test_ui.cpp        Drives the real QML offscreen (UI agent).
@@ -1234,11 +1237,82 @@ dates are picked with the mouse or, since 0.8.0, with the keyboard through
 the page's tab stops (see "Keyboard map"). Ctrl+C copies the difference
 text ("1 week, 3 days") or the result date; Ctrl+V does nothing here.
 
+## Finance (Finance)
+
+calc's own mode (Windows has none), gate G159: one page with a list of four
+calculations; the user fills in fields and reads the result. Entry "Finance"
+in the navigation pane under "Calculator" right after "Date calculation";
+Alt+5. `Session::modes()` holds "finance", so calc opens in it again; the
+fields themselves are not saved.
+
+`Finance` (src/finance.*) has static, QObject-free functions on `Real` (never
+double) and a model the page binds to (`calculation`, `fields`, `inputs`,
+`compounding`, `ok`, `reason`, `mainLabel`, `mainValue`, `rows`,
+`assumption`; `setInput(key, text)`, `clear()`, `copyText()`). Nothing is
+rounded until it is shown.
+
+- Compound interest: Starting amount, Annual rate (%), Years, Compounding
+  (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount
+  P·(1 + r/m)^(m·n) and Interest earned. m·n must be a whole number of
+  periods ("With yearly compounding the years must be whole"; "The years
+  must come out in whole quarters (2.1 years are 8.4 quarters)").
+- Loan payment: Loan amount, Annual rate (%), Term (years). Monthly payment
+  L·i / (1 − (1 + i)^−N), i = r/12, N = 12 · years (L/N at 0 %; the power
+  is worked out as exp(N·ln(1 + i)) − 1 through log1p and expm1, here and in
+  the savings plan, so a rate however small keeps its digits), Total paid
+  and Total interest. The totals use the payment before rounding to cents
+  (200000 at 3.5 % over 20 years: 1,159.92 a month, 278,380.66 in all, not
+  240 × 1,159.92).
+- Savings plan: Monthly deposit, Annual rate (%), Years, Starting amount
+  (empty = 0). Deposits at the end of each month, interest monthly at r/12:
+  S·(1 + i)^N + D·((1 + i)^N − 1)/i (S + D·N at 0 %), Total deposited (the
+  starting amount counts as deposited) and Interest earned.
+- Straight-line depreciation: Purchase cost, Residual value (empty = 0),
+  Useful life (years), Book value after (years, optional). Depreciation per
+  year (cost − residual)/life, Per month (a twelfth of it), and, when the
+  last field is filled, "Book value after 3 years".
+
+Each calculation shows one muted line of its assumptions under the result
+("Monthly payments, interest charged monthly at one twelfth of the annual
+rate; totals use the payment before rounding to cents.").
+
+Fields read what a user types or pastes through `NumberText::plain`
+(decimal comma or point, grouping, a currency sign at either end; a rate may
+end in %). One rule more than elsewhere: a single `.` or `,` before exactly
+three digits ("200.000", "1,250") is thousands in one convention and a
+decimal in the other, and a wrong guess here is a wrong loan, so it is
+refused: "“200.000” is unclear: type 200000 or 200" (what it says to type
+is always read: "1.234" gets "type 1234 or 1.2340"). Only an amount can be
+unclear: a rate and years are at most 100, so there the separator can only
+be a decimal ("3.125" % and "7,250" years are read as such). Limits: amounts 0 …
+1e15, rate 0 … 100 %, years more than 0 and at most 100, a term, savings
+period, useful life and "after" in whole months (7.5 and 7.25 years are
+fine, 7.3 is "The term must be a whole number of months (7.3 years are 87.6
+months)"); the residual value at most the cost, "after" at most the useful
+life. Never a number where calc cannot be sure of it: a field that is
+empty, unreadable or out of range shows no result at all, the main line
+"—" and the first problem in field order ("Enter the loan amount", "The
+annual rate can be at most 100 %"), never 0 or the last number.
+
+Money is shown with two decimals and digit grouping like the rest of calc
+("16,288.95", "0.00"): the value in cents is read through `Real::denoised`
+(a typed 1.005 is 100.5 cents) and rounded half away from zero, then every
+digit is written out, up to the 58 digits the limits allow; a long result
+wraps and the page scrolls. Ctrl+C copies the main result without grouping
+("1159.92"), also from a field without a selection; with a selection it
+copies that. There is nothing to copy without a result. Ctrl+V pastes into
+the focused field; outside a field it does nothing.
+
+Keyboard: Tab and Shift+Tab reach the menu button, the calculation list,
+each field and the compounding list (the stop has an accent frame, like the
+date page); typing goes into the field that has the keyboard, and
+`Finance::handleKey` takes no key. Esc closes an open list.
+
 ## Keyboard map (Windows Calculator)
 
 Window (every mode): Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer,
 Alt+4 Date calculation (Windows has Graphing on Alt+3 — we skip graphing, so
-Programmer = Alt+3, Date = Alt+4). The Converter has no key; it is opened
+Programmer = Alt+3, Date = Alt+4), Alt+5 Finance (calc's own mode). The Converter has no key; it is opened
 from the navigation pane. F1, or `?` outside the notepad, shows the shortcut
 overlay; Esc closes the topmost menu, list or dialog first. Ctrl+H shows the
 history in Standard and Scientific (the side pane's History tab when the
@@ -1248,7 +1322,8 @@ Q-to-quit (Q is x² in Windows); Omarchy closes windows with Super+W.
 Since 0.8.0 the navigation pane, once open, takes the arrow keys, Enter
 and Space (Enter alone, before an arrow, changes nothing).
 
-Tab stops (since 0.8.0, Converter and Date calculation only): Tab and
+Tab stops (since 0.8.0, Converter and Date calculation only; Finance too,
+see "Finance"): Tab and
 Shift+Tab reach the menu button (it opens the navigation pane at the
 current entry), the converter's unit lists, and on the date page the date
 fields, the calculation choice, Add/Subtract and the Years/Months/Days
@@ -1345,10 +1420,10 @@ to do it: there the entry is disabled, with the tooltip "Only on Hyprland
 keep its window on top".
 
 Help (F1, `HelpOverlay.qml`): lists the keys per mode, each list only keys
-that work in it: Everywhere (Alt+1 … Alt+4, F1, Esc), Standard (notepad),
-Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab)
-and Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
-PgUp/PgDn, Home/End). It ends with the line "Calc <version>" (Qt's
+that work in it: Everywhere (Alt+1 … Alt+5, F1, Esc), Standard (notepad),
+Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab),
+Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
+PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C). It ends with the line "Calc <version>" (Qt's
 application version, "Calc 0.8.1").
 
 ## Corrections (13 Nov 2026)

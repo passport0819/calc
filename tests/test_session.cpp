@@ -263,6 +263,18 @@ private slots:
         QCOMPARE(app.converter.category(), 5);
     }
 
+    // G159: Finance is a mode the session keeps (its fields are not saved).
+    void financeModeSurvives() {
+        QVERIFY(Session::modes().contains("finance"));
+        {
+            App app(m_state, rates());
+            app.session.setMode("finance");
+            QCOMPARE(app.session.mode(), QString("finance"));
+        }
+        App app(m_state, rates());
+        QCOMPARE(app.session.mode(), QString("finance"));
+    }
+
     // G36: what is deleted stays deleted, also in the file.
     void deletionsStayDeleted() {
         {

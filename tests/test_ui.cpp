@@ -3179,9 +3179,9 @@ private slots:
             }
         }
         QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Scientific", "Programmer", "Converter",
-                                      "Date calculation"}));
+                                      "Date calculation", "Finance"}));
         // Everywhere: only what works in every mode.
-        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+4", "F1", "Esc"}));
+        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+5", "F1", "Esc"}));
         QVERIFY(!all["Everywhere"].contains("clear"));
         // History where there is one, the memory keys where they work.
         for (const char *mode : {"Standard (notepad)", "Scientific"})
@@ -3400,6 +3400,8 @@ private slots:
         setMode("converter", Converter::Currency);
         press(Qt::Key_Return);
         QTRY_VERIFY(find("nav_date"));
+        press(Qt::Key_Up);
+        QVERIFY(ringOf(find("nav_finance")));
         press(Qt::Key_Up);
         QVERIFY(ringOf(find("nav_date")));
         press(Qt::Key_Up);

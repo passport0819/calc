@@ -31,7 +31,7 @@ Popup {
     // only what works in every mode.
     readonly property var sections: [
         {title: qsTr("Everywhere"), rows: [
-            ["Alt+1 … Alt+4", qsTr("Standard, Scientific, Programmer, Date calculation")],
+            ["Alt+1 … Alt+5", qsTr("Standard, Scientific, Programmer, Date calculation, Finance")],
             ["F1", qsTr("This list (? too, except in the notepad, where it is typed)")],
             ["Esc", qsTr("Close a menu or this list")]
         ]},
@@ -105,6 +105,10 @@ Popup {
             ["← → ↑ ↓", qsTr("In the calendar: another day")],
             ["PgUp / PgDn", qsTr("In the calendar: another month, with Shift another year (Home/End: its first or last day)")],
             ["Ctrl+C", qsTr("Copy the result")]
+        ]},
+        {title: qsTr("Finance"), rows: [
+            ["Tab / Shift+Tab", qsTr("To the calculation list and the fields; type or paste the numbers there (decimal comma or point)")],
+            ["Ctrl+C", qsTr("Copy the main result (in a field: the selected text)")]
         ]}
     ]
 

@@ -7,6 +7,8 @@
         <file alias="DateField.qml">DateField.qml</file>
         <file alias="DatePage.qml">DatePage.qml</file>
         <file alias="FastWheel.qml">FastWheel.qml</file>
+        <file alias="FinanceField.qml">FinanceField.qml</file>
+        <file alias="FinancePage.qml">FinancePage.qml</file>
         <file alias="Flyout.qml">Flyout.qml</file>
         <file alias="Glyph.qml">Glyph.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>

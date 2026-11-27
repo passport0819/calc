@@ -1,5 +1,6 @@
 // calc — a calculator for Omarchy modelled on the Windows 11 Calculator:
-// standard, scientific, programmer, date calculation and unit conversion.
+// standard, scientific, programmer, date calculation, finance and unit
+// conversion.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -24,6 +25,7 @@
 #include "calcengine.h"
 #include "converter.h"
 #include "datecalc.h"
+#include "finance.h"
 #include "keepontop.h"
 #include "notepad.h"
 #include "programmer.h"
@@ -141,6 +143,7 @@ int main(int argc, char *argv[]) {
     RateTable rates({}, {}, {}, QStringLiteral("/usr/share/qalculate"), RateTable::StartLater);
     Converter converter(&rates);
     DateCalc datecalc;
+    Finance finance;
     // Before the session, which saves it when it is destroyed.
     Notepad notepad;
     notepad.setCalculator(&calc);
@@ -173,6 +176,7 @@ int main(int argc, char *argv[]) {
     context->setContextProperty("programmer", &programmer);
     context->setContextProperty("converter", &converter);
     context->setContextProperty("datecalc", &datecalc);
+    context->setContextProperty("finance", &finance);
     context->setContextProperty("session", &session);
     context->setContextProperty("notepad", &notepad);
     context->setContextProperty("keepOnTop", &keepOnTop);

@@ -146,7 +146,7 @@ Session::~Session() {
 
 QStringList Session::modes() {
     return {QStringLiteral("standard"), QStringLiteral("scientific"), QStringLiteral("programmer"),
-            QStringLiteral("date"), QStringLiteral("converter")};
+            QStringLiteral("date"), QStringLiteral("converter"), QStringLiteral("finance")};
 }
 
 void Session::setMode(const QString &mode) {

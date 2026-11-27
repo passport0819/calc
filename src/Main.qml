@@ -22,7 +22,7 @@ ApplicationWindow {
     Material.foreground: theme.foreground
     Material.roundedScale: theme.radius
 
-    // "standard", "scientific", "programmer", "date" or "converter". Calc
+    // "standard", "scientific", "programmer", "date", "finance" or "converter". Calc
     // opens in the mode it was closed in (the session keeps it, and the
     // converter category with it).
     property string mode: "standard"
@@ -36,13 +36,15 @@ ApplicationWindow {
     readonly property bool paneShown: wide && (calculatorMode || mode === "programmer")
     readonly property var activeEngine: calculatorMode ? calc
                                       : mode === "programmer" ? programmer
-                                      : mode === "converter" ? converter : datecalc
+                                      : mode === "converter" ? converter
+                                      : mode === "finance" ? finance : datecalc
     readonly property string modeTitle: {
         switch (mode) {
         case "standard": return qsTr("Standard")
         case "scientific": return qsTr("Scientific")
         case "programmer": return qsTr("Programmer")
         case "date": return qsTr("Date calculation")
+        case "finance": return qsTr("Finance")
         default: return converter.categories[converter.category] || ""
         }
     }
@@ -53,7 +55,7 @@ ApplicationWindow {
         if (newMode === "converter" && category !== undefined)
             converter.category = category
         // A tab stop that goes must not be where the keyboard is.
-        if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date")
+        if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date" && newMode !== "finance")
             keyHandler.forceActiveFocus()
         calc.scientific = newMode === "scientific"
         mode = newMode
@@ -119,8 +121,8 @@ ApplicationWindow {
     // The keys of a tab stop go through here first (CalcKey, UnitPicker).
     readonly property alias typingTarget: keyHandler
 
-    // The converter and date calculation have stops for Tab.
-    readonly property bool tabMode: mode === "converter" || mode === "date"
+    // The converter, date calculation and finance have stops for Tab.
+    readonly property bool tabMode: mode === "converter" || mode === "date" || mode === "finance"
 
     // The keyboard always belongs to the calculator: whenever focus ends up
     // nowhere, on the window itself, or somewhere outside an open popup or a
@@ -160,7 +162,8 @@ ApplicationWindow {
     }
 
     function pasteNumber() {
-        if (mode === "date")
+        // A finance field pastes into itself; outside one there is no number.
+        if (mode === "date" || mode === "finance")
             return
         clipboard.text = ""
         clipboard.paste()
@@ -178,6 +181,7 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+2"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("scientific") }
     Shortcut { sequence: "Alt+3"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("programmer") }
     Shortcut { sequence: "Alt+4"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("date") }
+    Shortcut { sequence: "Alt+5"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("finance") }
     Shortcut {
         sequence: "Ctrl+H"
         context: Qt.ApplicationShortcut
@@ -332,6 +336,7 @@ ApplicationWindow {
                     case "scientific": return scientificPage
                     case "programmer": return programmerPage
                     case "date": return datePage
+                    case "finance": return financePage
                     case "converter": return converterPage
                     default: return standardPage
                     }
@@ -381,6 +386,7 @@ ApplicationWindow {
         }
     }
     Component { id: datePage; DatePage {} }
+    Component { id: financePage; FinancePage {} }
     Component {
         id: converterPage
         ConverterPage {
@@ -475,6 +481,7 @@ ApplicationWindow {
                     {mode: "scientific", t: qsTr("Scientific")},
                     {mode: "programmer", t: qsTr("Programmer")},
                     {mode: "date", t: qsTr("Date calculation")},
+                    {mode: "finance", t: qsTr("Finance")},
                     {header: qsTr("Converter")}
                 ]
                 const names = converter.categories
