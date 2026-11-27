@@ -457,7 +457,10 @@ private slots:
         converter.press(".");
         converter.press("2");
         QCOMPARE(converter.toValue(), QString("2.40"));
-        QCOMPARE(converter.ratesStatus(), QString());
+        // Both sources answered. (The answers carry fixed dates, so by now
+        // they may be called outdated; that has its own test.)
+        QVERIFY2(!converter.ratesStatus().startsWith("Offline") && !converter.ratesStatus().startsWith("Updating"),
+                 qPrintable(converter.ratesStatus()));
         // CHF and the others went away with the new answers.
         QVERIFY(!rates.find("CHF"));
         QCOMPARE(converter.units(Converter::Currency).size(), 7); // EUR USD GBP JPY AFN BTC KWD
@@ -651,7 +654,8 @@ private slots:
         Converter converter(&rates);
         QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
         QVERIFY(rates.offline());
-        QCOMPARE(converter.ratesStatus(), QString()); // EUR → USD: fresh ECB rates
+        // EUR → USD: the ECB's cache is fresh, so it was not asked and did not fail.
+        QVERIFY2(!converter.ratesStatus().startsWith("Offline"), qPrintable(converter.ratesStatus()));
         const QVariantList units = converter.units(Converter::Currency);
         for (int i = 0; i < units.size(); ++i)
             if (units.at(i).toMap().value("abbreviation") == "AFN")
@@ -947,6 +951,142 @@ private slots:
         const double median = times.at(times.size() / 2);
         qInfo("currency line: median %.3f ms, slowest %.3f ms", median, times.last());
         QVERIFY(median < 5.0);
+    }
+
+    // G161: "outdated" means three or more working days went by without
+    // new rates. The ECB publishes on working days only, so a weekend, a
+    // bank holiday beside one, or Easter never count.
+    void outdatedCountsWorkingDays_data() {
+        QTest::addColumn<QDate>("rates");
+        QTest::addColumn<QDate>("today");
+        QTest::addColumn<bool>("outdated");
+        QTest::newRow("same day") << QDate(2026, 11, 26) << QDate(2026, 11, 26) << false;
+        QTest::newRow("yesterday") << QDate(2026, 11, 25) << QDate(2026, 11, 26) << false;
+        QTest::newRow("Friday's on Monday") << QDate(2026, 11, 20) << QDate(2026, 11, 23) << false;
+        QTest::newRow("Friday's on Wednesday") << QDate(2026, 11, 20) << QDate(2026, 11, 25) << false;
+        QTest::newRow("Friday's on Thursday") << QDate(2026, 11, 20) << QDate(2026, 11, 26) << true;
+        // Easter 2026: Thursday's rates hold until Tuesday afternoon.
+        QTest::newRow("Easter Tuesday") << QDate(2026, 4, 2) << QDate(2026, 4, 7) << false;
+        QTest::newRow("after Easter week") << QDate(2026, 4, 2) << QDate(2026, 4, 9) << true;
+        QTest::newRow("Monday's on Thursday") << QDate(2026, 11, 23) << QDate(2026, 11, 26) << false;
+        QTest::newRow("Monday's on Friday") << QDate(2026, 11, 23) << QDate(2026, 11, 27) << true;
+        QTest::newRow("weeks old") << QDate(2026, 10, 1) << QDate(2026, 11, 26) << true;
+        QTest::newRow("a year old") << QDate(2025, 11, 26) << QDate(2026, 11, 26) << true;
+        QTest::newRow("date ahead of the clock") << QDate(2026, 11, 28) << QDate(2026, 11, 26) << false;
+        QTest::newRow("no date") << QDate() << QDate(2026, 11, 26) << false;
+    }
+    void outdatedCountsWorkingDays() {
+        QFETCH(QDate, rates);
+        QFETCH(QDate, today);
+        QFETCH(bool, outdated);
+        QCOMPARE(RateTable::outdated(rates, today), outdated);
+    }
+
+    // G161: fresh rates carry no note, the date stays where it was.
+    void freshRatesCarryNoNote() {
+        QTemporaryDir dir;
+        const QString today = RateTable::today().toString(Qt::ISODate);
+        QScopedPointer<RateTable> t(table(dir.path(), QDateTime::currentDateTimeUtc(), today, today));
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setText("100 € in $\n100 AFN in EUR\n100 €");
+        for (int i = 0; i < 2; ++i) {
+            const QVariantMap map = pad.lines().at(i).toMap();
+            QCOMPARE(map.value("state").toString(), QString("ok"));
+            QCOMPARE(map.value("ratesState").toString(), QString());
+            QVERIFY(!map.value("ratesShort").toString().isEmpty());
+        }
+        QVERIFY(!pad.lines().at(2).toMap().contains("ratesState"));
+    }
+
+    // G161: rates nobody renewed for days say so beside every result that
+    // used them; the result itself and the date stay.
+    void oldRatesSayOutdated() {
+        QTemporaryDir dir;
+        const QDate old = RateTable::today().addDays(-10);
+        QScopedPointer<RateTable> t(table(dir.path(), QDateTime::currentDateTimeUtc(), old.toString(Qt::ISODate),
+                                          old.toString(Qt::ISODate)));
+        QVERIFY(!t->offline());
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setText("100 € in $\n100 AFN in EUR\n100 DEM in EUR\n100 $ + 19 %");
+        const QVariantMap ecb = pad.lines().at(0).toMap();
+        QCOMPARE(ecb.value("state").toString(), QString("ok"));
+        QCOMPARE(ecb.value("result").toString(), QString("125 $"));
+        QCOMPARE(ecb.value("ratesState").toString(), QString("outdated"));
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        QVERIFY(ecb.value("rates").toString().startsWith("ECB rates of " + english.toString(old, "MMM d")));
+        QCOMPARE(pad.lines().at(1).toMap().value("ratesState").toString(), QString("outdated"));
+        // A fixed euro rate never ages, and a line without a rate has no note.
+        QCOMPARE(pad.lines().at(2).toMap().value("ratesState").toString(), QString());
+        QVERIFY(!pad.lines().at(3).toMap().contains("ratesState"));
+    }
+
+    // G161: a source that could not be reached says "offline" beside the
+    // results that used its rates, and only beside those.
+    void unreachableSourceSaysOffline() {
+        QTemporaryDir dir, server;
+        const QString today = RateTable::today().toString(Qt::ISODate);
+        // The market cache is two days old, so it is asked for and fails.
+        writeFile(dir.filePath("rates.json"), ecbJson(today, QDateTime::currentDateTimeUtc(), ecbRates()));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson(today, QDateTime::currentDateTimeUtc().addDays(-2), marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(server.filePath("none.json")),
+                        QUrl::fromLocalFile(server.filePath("none.json")), QString());
+        Notepad pad(dir.filePath("settings.json"));
+        connect(&rates, &RateTable::ratesChanged, &pad, &Notepad::ratesChanged);
+        pad.setText("100 AFN in EUR\n100 € in $");
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(rates.offline("AFN"));
+        QVERIFY(!rates.offline("USD"));
+        // The notepad heard of it without being asked.
+        QTRY_COMPARE(pad.lines().at(0).toMap().value("ratesState").toString(), QString("offline"));
+        QCOMPARE(pad.lines().at(0).toMap().value("state").toString(), QString("ok"));
+        QCOMPARE(pad.lines().at(1).toMap().value("ratesState").toString(), QString());
+    }
+
+    // G161: offline wins over outdated (it is the reason), and the rates
+    // that ship with libqalculate count as offline too.
+    void offlineWinsOverOutdated() {
+        QTemporaryDir dir, server;
+        const QDate old = RateTable::today().addDays(-30);
+        writeFile(dir.filePath("rates.json"),
+                  ecbJson(old.toString(Qt::ISODate), QDateTime::currentDateTimeUtc().addDays(-30), ecbRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(server.filePath("none.json")),
+                        QUrl::fromLocalFile(server.filePath("none.json")), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        Notepad pad(dir.filePath("settings.json"));
+        pad.setText("100 € in $");
+        QCOMPARE(pad.lines().constFirst().toMap().value("ratesState").toString(), QString("offline"));
+    }
+
+    // G161: the converter says the same about rates nobody renewed.
+    void converterSaysOutdated() {
+        QTemporaryDir dir;
+        const QDate old = RateTable::today().addDays(-10);
+        const QString fresh = RateTable::today().toString(Qt::ISODate);
+        // The ECB's rates are a little older than the market's and still win.
+        QScopedPointer<RateTable> t(table(dir.path(), QDateTime::currentDateTimeUtc(), old.toString(Qt::ISODate),
+                                          old.addDays(1).toString(Qt::ISODate)));
+        Converter converter(t.data());
+        converter.setCategory(Converter::Currency);
+        const QVariantList units = converter.units(Converter::Currency);
+        auto indexOf = [&units](const QString &code) {
+            for (int i = 0; i < units.size(); ++i)
+                if (units.at(i).toMap().value("abbreviation") == code)
+                    return i;
+            return -1;
+        };
+        converter.setFromUnit(indexOf("EUR"));
+        converter.setToUnit(indexOf("USD"));
+        QCOMPARE(converter.ratesStatus(),
+                 QString("Outdated — no newer rates since %1").arg(RateTable::englishDate(old)));
+        // With today's rates there is nothing to say.
+        QTemporaryDir freshDir;
+        QScopedPointer<RateTable> today(table(freshDir.path(), QDateTime::currentDateTimeUtc(), fresh, fresh));
+        Converter other(today.data());
+        other.setCategory(Converter::Currency);
+        other.setFromUnit(indexOf("EUR"));
+        other.setToUnit(indexOf("USD"));
+        QCOMPARE(other.ratesStatus(), QString());
     }
 };
 

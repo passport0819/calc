@@ -57,11 +57,15 @@ public:
         QDate ratesDate;
         QString ratesSource;
         bool fixedRate = false;
+        // A source of one of those rates could not be reached the last time
+        // (or only the rates that ship with libqalculate are there).
+        bool ratesOffline = false;
     };
 
     struct RateInfo {
         QString source; // "ECB" or "market"
         QDate date;
+        bool offline = false; // the source failed the last time, or never answered
     };
 
     static Qalc &instance();

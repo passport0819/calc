@@ -522,6 +522,10 @@ QString Converter::ratesStatus() const {
     if (m_rates->offline(m_currencyFrom) || m_rates->offline(m_currencyTo)
         || (m_currencyFrom == QLatin1String("EUR") && m_currencyTo == QLatin1String("EUR") && m_rates->offline()))
         return tr("Offline — showing rates from %1").arg(englishDate(pairDate(*m_rates, m_currencyFrom, m_currencyTo)));
+    // The source answers, but with rates that should have been renewed.
+    if (const QDate date = pairDate(*m_rates, m_currencyFrom, m_currencyTo);
+        m_currencyFrom != m_currencyTo && RateTable::outdated(date))
+        return tr("Outdated — no newer rates since %1").arg(englishDate(date));
     return {};
 }
 

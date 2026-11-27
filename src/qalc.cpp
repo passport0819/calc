@@ -2855,6 +2855,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 result.ratesDate = info.date;
             if (!sources.contains(info.source))
                 sources << info.source;
+            result.ratesOffline = result.ratesOffline || info.offline;
         }
         std::sort(result.currencies.begin(), result.currencies.end());
         std::sort(sources.begin(), sources.end());

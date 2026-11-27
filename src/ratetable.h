@@ -88,6 +88,17 @@ public:
 
     // "Nov 13, 2026".
     static QString englishDate(const QDate &date);
+    // True when rates of that date are older than they should be: three or
+    // more working days (Monday to Friday) lie between the date and today.
+    // The ECB publishes on working days only, in the afternoon, so rates
+    // from Friday are the newest there are until Monday afternoon, and
+    // Thursday's over Easter until Tuesday; none of that is "outdated".
+    static bool outdated(const QDate &rates, const QDate &today = RateTable::today());
+    // The day it is, for everything that judges the age of rates. The tests
+    // fix it (setToday), so rates written into them with a date do not grow
+    // old with the calendar; an invalid date means the real one again.
+    static QDate today();
+    static void setToday(const QDate &day);
 
 signals:
     void ratesChanged();

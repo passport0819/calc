@@ -18,7 +18,9 @@
 
 #include "calcengine.h"
 #include "freetext.h"
+#include "notepadexport.h"
 #include "qalc.h"
+#include "ratetable.h"
 
 namespace {
 
@@ -656,8 +658,9 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names, bo
     QTextStream out(&key);
     // The unit separator between the parts, a character nobody types.
     const QChar sep(0x1f);
+    // The day too: a currency result says whether its rates are outdated.
     out << line << sep << (index == m_cursorLine) << sep << (m_ai && m_aiEnabled) << sep << Qalc::generation() << sep
-        << FreeText::generation() << sep;
+        << FreeText::generation() << sep << RateTable::today().toJulianDay() << sep;
     // A line with a name stores its value in the slot of its own place, as
     // does a line that one below uses ("+ 20 %", "Summe").
     if (!parts.name.isEmpty() || stored)
@@ -1010,9 +1013,15 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         map["rates"] = QStringLiteral("%1 rates of %2")
                            .arg(source, english.toString(r.ratesDate, QStringLiteral("MMM d, yyyy")));
         // With the year when it is not this year's, so old rates stand out.
-        map["ratesShort"] = english.toString(r.ratesDate, r.ratesDate.year() == QDate::currentDate().year()
+        map["ratesShort"] = english.toString(r.ratesDate, r.ratesDate.year() == RateTable::today().year()
                                                               ? QStringLiteral("MMM d")
                                                               : QStringLiteral("MMM d, yyyy"));
+        // Whether the rates are as new as they can be: "offline" when their
+        // source could not be reached (the reason, so it comes first),
+        // "outdated" when working days went by without new ones.
+        map["ratesState"] = r.ratesOffline                     ? QStringLiteral("offline")
+                            : RateTable::outdated(r.ratesDate) ? QStringLiteral("outdated")
+                                                               : QString();
     } else if (r.fixedRate) {
         map["rates"] = QStringLiteral("fixed euro rate");
         map["ratesShort"] = QStringLiteral("fixed");
@@ -1650,6 +1659,25 @@ void Notepad::saveAiCache() {
     file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     file.write(QJsonDocument(QJsonObject{{"version", 1}, {"model", m_aiModel}, {"entries", entries}}).toJson(QJsonDocument::Indented));
     file.commit();
+}
+
+QString Notepad::exportText(const QString &format) const {
+    return NotepadExport::render(NotepadExport::rows(m_lineTexts, m_lines), NotepadExport::formatOf(format));
+}
+
+QString Notepad::saveExport(const QUrl &file) const {
+    if (!file.isLocalFile() || file.toLocalFile().isEmpty())
+        return QStringLiteral("Could not save: choose a file on this computer");
+    const QString path = file.toLocalFile();
+    const QString name = QFileInfo(path).fileName();
+    const QString text = NotepadExport::render(NotepadExport::rows(m_lineTexts, m_lines), NotepadExport::formatForFile(name));
+    // Whole or not at all: a file that was there stays until the new one
+    // is written.
+    QSaveFile out(path);
+    const QByteArray data = text.toUtf8();
+    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit())
+        return QStringLiteral("Could not save “%1”: %2").arg(name, out.errorString());
+    return {};
 }
 
 QJsonObject Notepad::saveState() const {

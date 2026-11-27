@@ -37,6 +37,7 @@ src/AiSettings.qml       Settings dialog of the AI fallback (navigation pane →
 src/datecalc.{h,cpp}     Date calculation.
 src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
                          (lines, names, questions, what the keys do).
+src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV (0.10.0).
 src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
 src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later).
@@ -639,6 +640,18 @@ fit.
   …" when both sources are involved, then the older date); the old fixed
   euro currencies ("100 DEM in EUR") say "fixed euro rate". libqalculate's
   warning about old rates refuses nothing; the age is in the date.
+  Since 0.10.0 rates that are not as new as they could be say so (the
+  line's map has `ratesState`): "offline" when the source of one of the
+  rates could not be reached the last time, or only the rates that ship
+  with libqalculate are there; otherwise "outdated" when three or more
+  working days (Monday to Friday) lie between the date of the rates and
+  today (`RateTable::outdated`: the ECB publishes on working days only, so
+  Friday's rates on a Monday, or Thursday's on the Tuesday after Easter,
+  are not outdated). The word then stands beside the result in place of
+  the date, in the error colour ("108 $ · offline"), and the reading under
+  the notepad has both ("… · ECB rates of Nov 11, 2026 · outdated"). The
+  result is the same either way; nothing is refused. A change of a source
+  from reachable to not, or back, recalculates the notepad at once.
 
 ### Names
 
@@ -777,6 +790,36 @@ the exact value: 1/3 from memory is 0.3333333333333333.
 The keyboard belongs to the notepad's text in this mode; Ctrl+C/V copy and
 paste text; F1 opens help ("?" is typed); Ctrl+H shows the history.
 
+### Copy and save with results (since 0.10.0)
+
+Above the notepad a bar holds the notepad's menu ("⋯", at the right):
+
+- "Copy with results" puts the notepad on the clipboard as text: every line
+  as typed and, in a second column, its result.
+- "Save as …" opens the system's file dialog with three kinds of file: Text
+  (*.txt, the same two columns), Markdown table (*.md: "Line | Result", the
+  line as code so nothing typed turns into formatting) and CSV for
+  spreadsheets (*.csv: RFC 4180 with a header row, comma, CRLF). The ending
+  of the file name decides the kind; a name typed without an ending gets the
+  one of the kind chosen in the dialog. Files are UTF-8 without a byte order
+  mark and are written whole or not at all (`Notepad::saveExport`).
+- Only a finished result is in the result column (state `ok`). A line that
+  is an error, a question, being asked about or half typed (`partial`) has
+  none, so a file never holds a number the notepad did not show as final.
+  Notes, comments and empty lines stay; empty lines at the end are left out.
+- A result the AI fallback read and a result calculated with exchange rates
+  carry a note ("AI read as: …", "ECB rates of Nov 11, 2026", with
+  ", offline" or ", outdated"): in parentheses behind the result in text,
+  and as a third column "Note" in Markdown and CSV, which is only there
+  when a row has a note.
+- In CSV a field that starts with `=`, `+`, `-`, `@`, a tab or a carriage
+  return gets an apostrophe in front, so a spreadsheet shows "+ 20 %" as
+  text instead of running it as a formula. Calc's own minus sign "−" is not
+  affected.
+- Under the notepad a line says what happened ("Copied with results",
+  "Saved as notes.csv", or "Could not save “notes.txt”: …" in the error
+  colour) until the notepad is typed in again.
+
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
 is still built and tested but no longer shown.
 
@@ -911,7 +954,10 @@ amounts rounded to ISO 4217 minor units (JPY 0, KWD 3, else 2), Bitcoin 8,
 precious metals 6. Properties `ratesDate` ("Updated Nov 11, 2026", the older
 date of the two currencies shown), `ratesStatus` ("" or a short note like
 "Offline — showing rates from Nov 11, 2026" or "No exchange rates yet — check
-the connection"). Never silently show nothing. Default pair EUR → USD.
+the connection"; since 0.10.0 also "Outdated — no newer rates since Nov 11,
+2026" when the sources answer but the rates of the pair shown are outdated,
+see "Currencies" under FreeText). Never silently show nothing. Default pair
+EUR → USD.
 
 ## Exchange rates (RateTable; since 0.5.0)
 

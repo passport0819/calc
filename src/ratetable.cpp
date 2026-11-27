@@ -43,6 +43,8 @@ constexpr int MinEcbRates = 20;
 constexpr int MinMarketRates = 100;
 // How many days the ECB rates may be older than the market's and still win.
 constexpr qint64 EcbGraceDays = 4;
+// Working days without new rates before they are called outdated.
+constexpr qint64 OutdatedWorkingDays = 3;
 // Rates outside this range are no currency per euro.
 constexpr double MinRate = 1e-9;
 constexpr double MaxRate = 1e12;
@@ -106,6 +108,33 @@ QString stateDir() {
 
 QString RateTable::englishDate(const QDate &date) {
     return QLocale(QLocale::English, QLocale::UnitedStates).toString(date, QStringLiteral("MMM d, yyyy"));
+}
+
+namespace {
+QDate &fixedToday() {
+    static QDate day;
+    return day;
+}
+} // namespace
+
+QDate RateTable::today() {
+    return fixedToday().isValid() ? fixedToday() : QDate::currentDate();
+}
+
+void RateTable::setToday(const QDate &day) {
+    fixedToday() = day;
+}
+
+bool RateTable::outdated(const QDate &rates, const QDate &today) {
+    if (!rates.isValid() || !today.isValid() || rates >= today)
+        return false;
+    // Whole weeks first, so rates of years ago cost nothing.
+    const qint64 between = rates.daysTo(today) - 1; // the days strictly between the two
+    qint64 working = between / 7 * 5;
+    QDate day = rates.addDays(1 + between / 7 * 7);
+    for (; day < today && working < OutdatedWorkingDays; day = day.addDays(1))
+        working += day.dayOfWeek() <= 5 ? 1 : 0;
+    return working >= OutdatedWorkingDays;
 }
 
 RateTable::RateTable(const QString &cacheDir, const QUrl &ecbUrl, const QUrl &marketUrl, const QString &bundledDir,
@@ -376,6 +405,7 @@ void RateTable::onReply(Feed &feed, QNetworkReply *reply) {
               older ? "older than the cache"
               : ok  ? "ok"
                     : qPrintable(reply->errorString().isEmpty() ? QStringLiteral("unreadable") : reply->errorString()));
+    const bool wasFailed = feed.failed;
     feed.failed = !ok;
     if (older) {
         feed.fetchedAt = QDateTime::currentDateTimeUtc();
@@ -394,6 +424,10 @@ void RateTable::onReply(Feed &feed, QNetworkReply *reply) {
             file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
             file.commit();
         }
+        rebuild();
+    } else if (wasFailed != feed.failed && !feed.rates.isEmpty()) {
+        // The same rates, but whether their source can be reached changed:
+        // the notepad says "offline" beside the results that use them.
         rebuild();
     }
     emit statusChanged();
@@ -438,8 +472,9 @@ void RateTable::rebuild() {
     for (const Rate &rate : std::as_const(m_rates)) {
         if (rate.code == QLatin1String("EUR"))
             continue;
+        const Feed &feed = rate.source == Ecb ? m_ecb : m_market;
         info.insert(rate.code, {rate.source == Ecb ? QStringLiteral("ECB") : QStringLiteral("market"),
-                                date(rate.source)});
+                                date(rate.source), feed.failed || feed.bundled});
     }
     // Currencies libqalculate does not know would be unknown words in the
     // notepad, so the table keeps only those it took on.

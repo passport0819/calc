@@ -1,5 +1,8 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Dialogs
 import QtQuick.Layouts
 
 // Standard mode: a notepad of calculations above the memory row and
@@ -9,15 +12,52 @@ import QtQuick.Layouts
 // cursor shows how calc read it, why it was not understood, or a question.
 Item {
     id: page
+    objectName: "standardPage"
 
     property bool showMemoryListKey: true
     property bool blocked: false
     signal openMemoryList()
+    // Text for the clipboard (the window owns it).
+    signal copyRequested(string text)
 
     // The keyboard goes here in Standard mode (Main.qml's restoreKeyFocus).
     readonly property alias editor: editor
 
-    function closePopups() { return false }
+    function closePopups() {
+        if (!sheetMenu.visible)
+            return false
+        sheetMenu.close()
+        return true
+    }
+
+    // What became of the last "Copy with results" or "Save as …", shown
+    // above the reading until the notepad is typed in again.
+    property string exportNote: ""
+    property bool exportFailed: false
+
+    function copyWithResults() {
+        page.copyRequested(notepad.exportText("text"))
+        exportFailed = false
+        exportNote = qsTr("Copied with results")
+    }
+
+    // The ending the chosen kind of file has, for a name typed without one.
+    readonly property var exportSuffixes: ["txt", "md", "csv"]
+    function exportTarget(file, filterIndex) {
+        const text = file.toString()
+        const name = text.substring(text.lastIndexOf("/") + 1)
+        if (name.indexOf(".") > 0)
+            return file
+        return Qt.url(text + "." + exportSuffixes[Math.max(0, Math.min(2, filterIndex))])
+    }
+
+    function saveWithResults(file, filterIndex) {
+        const target = exportTarget(file, filterIndex)
+        const error = notepad.saveExport(target)
+        exportFailed = error !== ""
+        const text = target.toString()
+        exportNote = exportFailed ? error : qsTr("Saved as %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
+    }
 
     // Applies a calculator key to the text. A key that rewrites part of a
     // line (x², √, 1/x, ±, typing over a selection) takes two Ctrl+Z steps:
@@ -53,10 +93,72 @@ Item {
         function onInsertRequested(text) { page.insertAtCursor(text) }
     }
 
+    // The notepad's own menu: what goes out of calc with the results.
+    Menu {
+        id: sheetMenu
+        objectName: "sheetMenu"
+        padding: 4
+        Material.roundedScale: theme.radius
+        onClosed: editor.forceActiveFocus()
+        background: Rectangle {
+            implicitWidth: Math.round(theme.fontSize * 14)
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+        MenuItem {
+            objectName: "sheetMenuCopy"
+            text: qsTr("Copy with results")
+            onTriggered: page.copyWithResults()
+        }
+        MenuItem {
+            objectName: "sheetMenuSave"
+            text: qsTr("Save as …")
+            onTriggered: saveDialog.open()
+        }
+    }
+
+    FileDialog {
+        id: saveDialog
+        objectName: "saveDialog"
+        title: qsTr("Save the notepad with its results")
+        fileMode: FileDialog.SaveFile
+        nameFilters: [qsTr("Text (*.txt)"), qsTr("Markdown table (*.md)"), qsTr("CSV for spreadsheets (*.csv)")]
+        defaultSuffix: page.exportSuffixes[Math.max(0, selectedNameFilter.index)]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: page.saveWithResults(selectedFile, selectedNameFilter.index)
+        onVisibleChanged: if (!visible) editor.forceActiveFocus()
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 4
         spacing: 4
+
+        // Above the notepad: its menu at the right.
+        Item {
+            id: sheetBar
+            objectName: "sheetBar"
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.round(theme.fontSize * 2.2)
+
+            CalcKey {
+                id: sheetMenuKey
+                command: "sheetmenu"
+                kind: "flat"
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.round(theme.fontSize * 2.6)
+                height: parent.height
+                text: "⋯"
+                textScale: 1.4
+                Accessible.name: qsTr("Notepad menu")
+                ToolTip.visible: hovered && !sheetMenu.visible
+                ToolTip.text: qsTr("Copy or save the notepad with its results")
+                onClicked: sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
+            }
+        }
 
         Rectangle {
             id: sheet
@@ -173,7 +275,12 @@ Item {
                     }
                     // Text and cursor together: the line being typed is
                     // known while the lines are calculated.
-                    onTextChanged: if (!restoring) notepad.edit(text, cursorPosition)
+                    onTextChanged: {
+                        if (restoring)
+                            return
+                        page.exportNote = ""
+                        notepad.edit(text, cursorPosition)
+                    }
                     onCursorPositionChanged: if (!restoring) notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
                     onCaretRectChanged: {
@@ -213,11 +320,17 @@ Item {
                             }
                             height: Math.round(editor.font.pixelSize * 1.4)
                             // A currency result carries the date of its rates, pale.
+                            // Rates that are not as new as they could be say so
+                            // in place of the date ("offline", "outdated"); the
+                            // date is then in the reading under the notepad.
                             readonly property string ratesShort: modelData.ratesShort || ""
+                            readonly property string ratesState: modelData.ratesState || ""
                             textFormat: Text.StyledText
                             text: {
                                 if (lineState === "ok" || lineState === "partial") {
                                     const value = String(modelData.result).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                    if (ratesState !== "")
+                                        return value + "<font color=\"" + theme.error + "\"> · " + ratesState + "</font>"
                                     return ratesShort === "" ? value
                                          : value + "<font color=\"" + theme.muted + "\"> · " + ratesShort + "</font>"
                                 }
@@ -241,6 +354,7 @@ Item {
                             Accessible.name: lineState === "ok" || lineState === "partial"
                                              ? qsTr("Line %1 is %2").arg(index + 1).arg(modelData.result)
                                                + (modelData.rates ? ", " + modelData.rates : "")
+                                               + (ratesState !== "" ? ", " + ratesState : "")
                                              : text
 
                             // What the AI made of the line, left of the result and
@@ -308,6 +422,20 @@ Item {
             text: qsTr("The settings could not be saved: after a restart your choices may be as they were before.")
         }
 
+        // "Copied with results", "Saved as …", or why saving failed.
+        Label {
+            objectName: "exportNote"
+            Layout.fillWidth: true
+            Layout.leftMargin: 6
+            Layout.rightMargin: 6
+            visible: page.exportNote !== ""
+            wrapMode: Text.WordWrap
+            color: page.exportFailed ? theme.error : theme.muted
+            font.pixelSize: Math.round(theme.fontSize * 1.0)
+            text: page.exportNote
+            Accessible.name: text
+        }
+
         // How the line with the cursor was read, or what calc asks about it.
         // Nothing in it lies over anything else, down to 320 px: buttons
         // that do not fit beside each other wrap onto another row, and the
@@ -348,6 +476,7 @@ Item {
                     if ((l.state === "ok" || l.state === "partial") && l.readAs)
                         return (l.ai ? qsTr("AI read as: %1") : qsTr("read as: %1")).arg(l.readAs)
                                + (l.rates ? " · " + l.rates : "")
+                               + (l.ratesState ? " · " + l.ratesState : "")
                     return ""
                 }
                 color: infoBar.line.state === "error" ? theme.error

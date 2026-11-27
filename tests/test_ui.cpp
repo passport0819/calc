@@ -227,6 +227,26 @@ class UiTests : public QObject {
             && QQmlProperty::read(background, "border.color").value<QColor>() == m_theme->accent();
     }
 
+    // Whether the sources of the test's rates answer. A refresh from
+    // sources that do not exist (any click on "Update rates") leaves the
+    // table offline, and the notepad says so beside every currency result.
+    void ratesSources(bool reachable) {
+        const QString ecb = m_dir.filePath("rates/none.json");
+        const QString market = m_dir.filePath("rates/none-market.json");
+        QFile::remove(ecb);
+        QFile::remove(market);
+        if (reachable) {
+            QVERIFY(QFile::copy(m_dir.filePath("rates/rates.json"), ecb));
+            QVERIFY(QFile::copy(m_dir.filePath("rates/rates-market.json"), market));
+        }
+        m_converter->rateTable()->refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!m_converter->rateTable()->loading(), 5000);
+        QFile::remove(ecb);
+        QFile::remove(market);
+        QCOMPARE(m_converter->rateTable()->offline(), !reachable);
+        settle();
+    }
+
     void rightClick(QQuickItem *item) {
         const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
         QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre.toPoint());
@@ -1499,6 +1519,7 @@ private slots:
     // G64: every currency result shows the date of its rates, pale beside
     // it and in full under the notepad.
     void notepadShowsRatesDate() {
+        ratesSources(true);
         freshNotepad();
         type("100 € in $");
         QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
@@ -1521,6 +1542,141 @@ private slots:
         type("5 Franken in Euro");
         QVERIFY2(resultOf(4).startsWith("5.32 €"), qPrintable(resultOf(4))); // 5 / 0.94
         QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // G161: rates whose source could not be reached say "offline" in place
+    // of their date; the date is in the reading under the notepad.
+    void notepadSaysOffline() {
+        ratesSources(false);
+        const auto online = qScopeGuard([this] { ratesSources(true); });
+        freshNotepad();
+        type("100 € in $");
+        QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
+        QVERIFY2(resultOf(0).contains("· offline"), qPrintable(resultOf(0)));
+        QVERIFY2(!resultOf(0).contains("Nov 11"), qPrintable(resultOf(0)));
+        QCOMPARE(find("readAs")->property("text").toString(),
+                 QString("read as: 100 euro → dollar · ECB rates of Nov 11, 2026 · offline"));
+        press(Qt::Key_Return);
+        type("100 DEM in €");
+        QVERIFY2(resultOf(1).contains("· fixed"), qPrintable(resultOf(1))); // a fixed rate has no source
+        QVERIFY2(!resultOf(1).contains("offline"), qPrintable(resultOf(1)));
+        resize(320, 500);
+        checkGeometry("offline rates at 320 px");
+        resize(400, 640);
+        // Back online the date is back, without typing anything.
+        ratesSources(true);
+        QTRY_VERIFY2(resultOf(0).contains("· Nov 11"), qPrintable(resultOf(0)));
+        QVERIFY2(!resultOf(0).contains("offline"), qPrintable(resultOf(0)));
+    }
+
+    // G161: rates nobody renewed for working days say "outdated", in the
+    // notepad and in the converter.
+    void notepadAndConverterSayOutdated() {
+        ratesSources(true);
+        freshNotepad();
+        type("100 € in $");
+        QVERIFY2(resultOf(0).contains("· Nov 11"), qPrintable(resultOf(0)));
+        const auto reset = qScopeGuard([this] {
+            RateTable::setToday(QDate(2026, 11, 13));
+            m_notepad->ratesChanged();
+        });
+        // The same rates, seen two and a half weeks later.
+        RateTable::setToday(QDate(2026, 11, 30));
+        m_notepad->ratesChanged();
+        settle();
+        QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
+        QVERIFY2(resultOf(0).contains("· outdated"), qPrintable(resultOf(0)));
+        QCOMPARE(find("readAs")->property("text").toString(),
+                 QString("read as: 100 euro → dollar · ECB rates of Nov 11, 2026 · outdated"));
+        setMode("converter", Converter::Currency);
+        setUnits("EUR", "USD");
+        QQuickItem *status = find("ratesStatus");
+        QVERIFY(status);
+        QCOMPARE(m_converter->ratesStatus(), QString("Outdated — no newer rates since Nov 11, 2026"));
+        resize(320, 500);
+        setMode("standard");
+        setMode("converter", Converter::Currency);
+        status = find("ratesStatus");
+        QVERIFY(status);
+        QCOMPARE(status->property("text").toString(), QString("Outdated — no newer rates since Nov 11, 2026"));
+        QVERIFY2(!status->property("truncated").toBool(), "the outdated note is cut off at 320 px");
+    }
+
+    // G160: the notepad's menu copies the lines with their results.
+    void notepadMenuCopiesWithResults() {
+        freshNotepad();
+        type("Rent = 850");
+        press(Qt::Key_Return);
+        type("Rent * 12");
+        QVERIFY(find("sheetBar"));
+        QGuiApplication::clipboard()->setText("before");
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuCopy"));
+        QVERIFY(find("sheetMenuSave"));
+        click(find("sheetMenuCopy"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("Rent = 850  850\nRent * 12   10,200\n"));
+        QQuickItem *note = find("exportNote");
+        QVERIFY(note);
+        QCOMPARE(note->property("text").toString(), QString("Copied with results"));
+        // The keyboard is back in the notepad, and the note goes with the
+        // next thing typed.
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        type("0");
+        QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120"));
+        QVERIFY(!find("exportNote"));
+        // Escape closes the menu and nothing else.
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuCopy"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        resize(320, 500);
+        checkGeometry("notepad with its menu key at 320 px");
+    }
+
+    // G160: saving writes the kind of file that was chosen and says so; a
+    // file that cannot be written says why.
+    void notepadSavesWithResults() {
+        freshNotepad();
+        type("2 + 3");
+        QQuickItem *page = find("standardPage");
+        QVERIFY(page);
+        QVERIFY(QDir(m_dir.path()).mkpath("out"));
+        // A name without an ending gets the one of the kind chosen (CSV).
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/my notes"))),
+                                          Q_ARG(QVariant, 2)));
+        settle();
+        QFile csv(m_dir.filePath("out/my notes.csv"));
+        QVERIFY(csv.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(csv.readAll()), QString("Line,Result\r\n2 + 3,5\r\n"));
+        QQuickItem *note = find("exportNote");
+        QVERIFY(note);
+        QCOMPARE(note->property("text").toString(), QString("Saved as my notes.csv"));
+        QVERIFY(note->property("color").value<QColor>() != m_theme->error());
+        // A typed ending decides, whatever kind was chosen.
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/table.md"))),
+                                          Q_ARG(QVariant, 0)));
+        settle();
+        QFile md(m_dir.filePath("out/table.md"));
+        QVERIFY(md.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(md.readAll()), QString("| Line | Result |\n| --- | ---: |\n| `2 + 3` | 5 |\n"));
+        // A folder that is not there.
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("gone/notes.txt"))),
+                                          Q_ARG(QVariant, 0)));
+        settle();
+        note = find("exportNote");
+        QVERIFY(note);
+        QVERIFY2(note->property("text").toString().startsWith("Could not save “notes.txt”"),
+                 qPrintable(note->property("text").toString()));
+        QCOMPARE(note->property("color").value<QColor>(), m_theme->error());
+        QVERIFY(!QFile::exists(m_dir.filePath("gone/notes.txt")));
+        resize(320, 500);
+        checkGeometry("notepad with a save error at 320 px");
     }
 
     // G62: the converter lists every currency; the long list opens and scrolls.
@@ -2166,6 +2322,10 @@ private slots:
         QTRY_VERIFY(find("askAgain")); // rejected again
         QCOMPARE(server.requests, 2);
         QCOMPARE(notepadText(), QString("19 Prozent Aufschlag zu 241 gesucht\n"));
+        // The button is back, but the row it sits in places it a moment
+        // later (a Flow lays out when it is polished): a click right away
+        // can land where the button is not yet, on a busy machine.
+        settle();
         click(find("askAgain"));
         QTRY_COMPARE(resultOf(0), QString("45.79"));
         QCOMPARE(server.requests, 3);

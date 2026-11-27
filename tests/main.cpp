@@ -2,6 +2,7 @@
 #include <QtTest>
 
 #include "qalc.h"
+#include "ratetable.h"
 #include "testregistry.h"
 
 // Runs every registered test class and fails if any of them fails. Arguments
@@ -13,6 +14,10 @@ int main(int argc, char *argv[]) {
     // to the real ~/.local/state/calc.
     QTemporaryDir rates;
     Qalc::setRatesDir(rates.filePath("qalculate"));
+    // The rates in the tests carry fixed dates (Nov 11 to 14, 2026); the day
+    // they are judged from is fixed with them, so none of them is ever
+    // called outdated only because the calendar moved on.
+    RateTable::setToday(QDate(2026, 11, 13));
     const QByteArray only = qgetenv("CALC_ONLY");
     int failed = 0;
     for (const TestFactory &factory : testRegistry()) {

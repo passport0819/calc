@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QUrl>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -130,6 +131,14 @@ public:
     Q_INVOKABLE bool memoryKey(const QString &command, int index = -1);
     // Puts the result of a history entry at the cursor.
     Q_INVOKABLE bool insertHistory(int index);
+
+    // The notepad with its results for other programs (NotepadExport):
+    // format is "text", "markdown" or "csv". Only finished results are in it.
+    Q_INVOKABLE QString exportText(const QString &format) const;
+    // Writes that to a local file, in the format its name asks for (".md",
+    // ".csv", otherwise text), as UTF-8 and whole or not at all. Returns
+    // nothing, or why it could not be saved.
+    Q_INVOKABLE QString saveExport(const QUrl &file) const;
 
     QJsonObject saveState() const;
     void restoreState(const QJsonObject &state);

@@ -362,6 +362,7 @@ ApplicationWindow {
             // the notepad: no typing behind them.
             blocked: help.visible || navigation.visible || sheet.visible || aiSettings.visible
             onOpenMemoryList: win.showList("memory")
+            onCopyRequested: (text) => win.copyToClipboard(text)
         }
     }
     Component {
