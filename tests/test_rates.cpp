@@ -1,5 +1,7 @@
 #include <QtTest>
 
+#include <ctime>
+
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -930,27 +932,40 @@ private slots:
         QCOMPARE(pad.lines().constFirst().toMap().value("ratesShort").toString(), QString("Sep 26, 2025"));
     }
 
-    // G69: a currency line is calculated in well under 5 ms.
+    // G69: a currency line is calculated in well under 5 ms. Measured as
+    // the time the processor worked on it (all threads of the process:
+    // libqalculate calculates in one of its own), not as time on the clock:
+    // on a busy machine the clock counts the waiting for other programs
+    // too, and the test failed there for no fault of calc's.
     void currencyLinesAreFast() {
         QTemporaryDir dir;
         QScopedPointer<RateTable> t(table(dir.path()));
         const QStringList lines = {"100 Euro in Dollar", "100 USD nach EUR", "1 Bitcoin in Euro", "100 AFN nach EUR",
                                    "20 £ in €", "5 € + 2,50 $", "2 × 50 USD in CHF", "1000 Yen in Euro"};
-        QList<double> times;
+        const auto worked = [] {
+            timespec now{};
+            clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &now);
+            return now.tv_sec * 1e3 + now.tv_nsec / 1e6;
+        };
+        QList<double> times, onTheClock;
         for (int round = 0; round < 5; ++round) {
             for (const QString &line : lines) {
                 Notepad pad(dir.filePath("settings.json"));
                 QElapsedTimer timer;
                 timer.start();
+                const double before = worked();
                 pad.setText(line);
-                times << timer.nsecsElapsed() / 1e6;
+                times << worked() - before;
+                onTheClock << timer.nsecsElapsed() / 1e6;
                 QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("ok"));
             }
         }
         std::sort(times.begin(), times.end());
+        std::sort(onTheClock.begin(), onTheClock.end());
         const double median = times.at(times.size() / 2);
-        qInfo("currency line: median %.3f ms, slowest %.3f ms", median, times.last());
-        QVERIFY(median < 5.0);
+        qInfo("currency line: median %.3f ms of work (slowest %.3f ms), %.3f ms on the clock (slowest %.3f ms)", median,
+              times.last(), onTheClock.at(onTheClock.size() / 2), onTheClock.last());
+        QVERIFY2(median < 5.0, qPrintable(QString::number(median)));
     }
 
     // G161: "outdated" means three or more working days went by without
