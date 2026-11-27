@@ -15,3 +15,18 @@
   a load of about 15 to 19; those classes passed alone every time.
 - Next step: review (CodeRabbit on the unpushed commits).
 - Resume: `bin/test` (one class: `CALC_ONLY=FinanceUiTests bin/test`).
+
+## G157 Suggestions while typing in the notepad
+
+- Done: `Notepad::completions(position)` and `Notepad::completionWords()`
+  in `src/notepad.{h,cpp}` (lookup only, no calculation); the list under
+  the cursor in `src/StandardPage.qml` (an Item, not a Popup; keys in the
+  editor's `Keys.onPressed`, closed by `closePopups()` too); one row in
+  `src/HelpOverlay.qml`; spec section "Suggestions while typing"; tests in
+  `tests/test_completions.cpp` (CompletionTests) and four UI tests in
+  `tests/test_ui.cpp` (`notepadSuggests…`), help list test extended.
+- Whole suite green twice in a row: 20 classes, 3568 passed, 0 failed,
+  5 skipped each time (machine load about 20 in run 1, about 12 in run 2).
+- Next step: review (CodeRabbit on the unpushed commits).
+- Resume: `bin/test` (one class: `CALC_ONLY=CompletionTests bin/test`,
+  the UI tests: `CALC_ONLY=UiTests bin/test notepadSuggestsWhileTyping`).

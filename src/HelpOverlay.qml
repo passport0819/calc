@@ -44,6 +44,7 @@ Popup {
             ["⋯", qsTr("Above the notepad: copy it with its results, or save it as text, Markdown or CSV")],
             [qsTr("Sentence"), qsTr("Not understood? Leave the line and an AI rewrites it; its reading shows beside the result (Settings → AI for sentences)")],
             ["Enter", qsTr("New line")],
+            ["Tab / ↑ ↓ / Esc", qsTr("While typing a word: Tab takes the suggestion, the arrows choose one (then Enter takes it), Esc closes the list")],
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
             ["Ctrl+H", qsTr("History")]

@@ -1680,6 +1680,232 @@ QString Notepad::saveExport(const QUrl &file) const {
     return {};
 }
 
+namespace {
+
+// The words the suggestions offer besides the notepad's names (G157), in
+// the order they are offered: picked by hand from what FreeText reads, the
+// usual German and English forms, no abbreviations ("km" is too short to be
+// worth a list). CompletionTests checks that calc reads every one of them.
+enum class Offer { Unit, Function, Sum, Previous };
+
+struct Suggestion {
+    const char *text;
+    Offer offer;
+};
+
+const QList<Suggestion> &suggestionList() {
+    static const QList<Suggestion> list = [] {
+        QList<Suggestion> l;
+        // Currencies, time, length, mass, volume and area, energy,
+        // temperature, data, amounts in words; German before English.
+        for (const char *unit :
+             {"Euro", "Cent", "Dollar", "Franken", "Pfund Sterling", "Yen", "Yuan", "Bitcoin", "Rubel", "Zloty",
+              "Stunden", "Stunde", "Minuten", "Minute", "Sekunden", "Sekunde", "Tage", "Tag", "Wochen", "Woche",
+              "Monate", "Monat", "Jahre", "Jahr", "Kilometer", "Meter", "Zentimeter", "Millimeter", "Meilen",
+              "Meile", "Seemeilen", "Zoll", "Fuß", "Kilogramm", "Kilo", "Gramm", "Milligramm", "Tonnen", "Tonne",
+              "Unzen", "Liter", "Milliliter", "Kubikmeter", "Quadratmeter", "Quadratkilometer", "Hektar",
+              "Kilowattstunden", "Kilowattstunde", "Kilowatt", "Watt", "Kilokalorien", "Kalorien", "Joule", "Volt",
+              "Ampere", "Celsius", "Fahrenheit", "Kelvin", "Grad", "Gigabyte", "Megabyte", "Kilobyte", "Terabyte",
+              "Byte", "Prozent", "Promille", "Tausend", "Millionen", "Million", "Milliarden", "Milliarde",
+              "euros", "dollars", "cents", "hours", "minutes", "seconds", "days", "weeks", "months", "years",
+              "kilometers", "meters", "miles", "feet", "inches", "yards", "kilograms", "grams", "pounds",
+              "ounces", "liters", "gallons", "acres", "hectares", "calories", "degrees", "bytes", "percent",
+              "thousand"})
+            l.append({unit, Offer::Unit});
+        // Functions; one written in lower case is offered only for a
+        // prefix typed in lower case.
+        for (const char *function : {"sqrt", "Wurzel aus", "Kubikwurzel aus", "cbrt", "sin", "cos", "tan", "asin",
+                                     "acos", "atan", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "log",
+                                     "log2", "abs", "Betrag", "exp", "round", "runden", "floor", "ceil"})
+            l.append({function, Offer::Function});
+        // Calc's own words for the lines above (aboveUse).
+        for (const char *word : {"Summe", "Mittel", "Mittelwert", "Durchschnitt", "Gesamt", "Insgesamt", "total",
+                                 "average", "mean"})
+            l.append({word, Offer::Sum});
+        for (const char *word : {"prev", "vorher"})
+            l.append({word, Offer::Previous});
+        return l;
+    }();
+    return list;
+}
+
+QString offerKind(Offer offer) {
+    switch (offer) {
+    case Offer::Unit:
+        return QStringLiteral("unit");
+    case Offer::Function:
+        return QStringLiteral("function");
+    default:
+        return QStringLiteral("word");
+    }
+}
+
+// What the place before the word asks for.
+enum class Expect { Start, Operand, Unit, Other };
+
+// From the calculated part in front of the word (before, with the spaces
+// at its end).
+Expect expectAfter(const QString &before) {
+    int end = int(before.size());
+    while (end > 0 && before.at(end - 1).isSpace())
+        --end;
+    if (end == 0)
+        return Expect::Start;
+    const QChar c = before.at(end - 1);
+    if (c.isDigit() || QStringLiteral(")%‰²³€$£¥").contains(c))
+        return Expect::Unit;
+    // "20 €/St": a rate per unit; "100 / St" divides.
+    if (c == QLatin1Char('/'))
+        return end >= 2 && !before.at(end - 2).isSpace() ? Expect::Unit : Expect::Operand;
+    if (QStringLiteral("+-−–×*÷^(=√,;").contains(c))
+        return Expect::Operand;
+    if (!c.isLetter())
+        return Expect::Other;
+    int start = end;
+    while (start > 0 && before.at(start - 1).isLetter())
+        --start;
+    const QString word = before.mid(start, end - start).toLower();
+    static const QSet<QString> units{"in", "to", "nach", "als", "zu", "into", "as", "pro", "per"};
+    static const QSet<QString> operands{"plus", "und", "minus", "weniger", "mal", "times", "durch", "geteilt",
+                                        "dividiert", "divided", "multipliziert", "multiplied", "hoch", "von", "of",
+                                        "aus", "mod", "modulo"};
+    if (units.contains(word))
+        return Expect::Unit;
+    if (operands.contains(word))
+        return Expect::Operand;
+    return FreeText::endsWithAmount(before.left(end)) ? Expect::Unit : Expect::Other;
+}
+
+bool nameChar(QChar c) {
+    return c.isLetterOrNumber() || c == QLatin1Char('_');
+}
+
+// At most this many suggestions are offered.
+constexpr int MaxSuggestions = 6;
+
+} // namespace
+
+QVariantList Notepad::completionWords() {
+    QVariantList out;
+    for (const Suggestion &s : suggestionList())
+        out << QVariantMap{{"text", QString::fromUtf8(s.text)}, {"kind", offerKind(s.offer)}};
+    return out;
+}
+
+QVariantMap Notepad::completions(int position) const {
+    if (position < 0 || position > m_text.size())
+        return {};
+    const int line = lineAt(position);
+    const QString text = m_lineTexts.value(line);
+    const int column = position - lineStart(line);
+    if (column < 0 || column > text.size() || text.size() > MaxExpressionLength)
+        return {};
+    // The cursor at the end of a word; digits in front of it ("5km") are
+    // the number, not the word.
+    if (column < text.size() && nameChar(text.at(column)))
+        return {};
+    int start = column;
+    while (start > 0 && nameChar(text.at(start - 1)))
+        --start;
+    while (start < column && text.at(start).isDigit())
+        ++start;
+    const QString word = text.mid(start, column - start);
+    if (word.isEmpty() || !word.at(0).isLetter()
+        || std::count_if(word.cbegin(), word.cend(), [](QChar c) { return c.isLetter(); }) < 2)
+        return {};
+    // Not in a comment, not in the name or label in front of the calculation.
+    int comment = int(text.size());
+    const int hash = text.indexOf(QLatin1Char('#'));
+    const int slashes = text.indexOf(QStringLiteral("//"));
+    if (hash >= 0)
+        comment = hash;
+    if (slashes >= 0 && slashes < comment)
+        comment = slashes;
+    if (start >= comment)
+        return {};
+    const LineParts parts = split(text);
+    if (start < parts.exprStart)
+        return {};
+    // A note gets no list: only a line with a digit outside a word, an
+    // operator or a name of its own is a calculation. In any other line
+    // the first word, while it is the whole line, gets the sheet's names.
+    const QString expr = text.mid(parts.exprStart, parts.exprEnd - parts.exprStart);
+    static const QRegularExpression operatorSign(QStringLiteral("[-+−–×*/÷^()%‰√=]"));
+    const bool calculation = !parts.name.isEmpty() || FreeText::hasNumber(expr) || expr.contains(operatorSign);
+    const bool alone = start == parts.exprStart && column >= parts.exprEnd;
+    if (!calculation && !alone)
+        return {};
+
+    const QString lowerWord = word.toLower();
+    const bool lowerCase = word == lowerWord;
+    QVariantList items;
+    QSet<QString> taken;
+    auto offer = [&](const QString &candidate, const QString &kind) {
+        if (items.size() >= MaxSuggestions || !candidate.startsWith(word, Qt::CaseInsensitive))
+            return;
+        const QString key = candidate.toLower();
+        if (taken.contains(key))
+            return;
+        taken.insert(key);
+        items << QVariantMap{{"text", candidate}, {"kind", kind}};
+    };
+    auto names = [&] {
+        for (int i = 0; i < m_lineTexts.size(); ++i) {
+            const QString &other = m_lineTexts.at(i);
+            if (i == line || other.size() > MaxExpressionLength || !other.contains(QLatin1Char('=')))
+                continue;
+            const QString name = split(other).name;
+            if (!name.isEmpty())
+                offer(name, QStringLiteral("name"));
+        }
+    };
+    auto words = [&](Offer kind) {
+        for (const Suggestion &s : suggestionList()) {
+            if (s.offer != kind && !(kind == Offer::Sum && s.offer == Offer::Previous))
+                continue;
+            const QString candidate = QString::fromUtf8(s.text);
+            // "sin" not for "Si…", a German noun.
+            if (s.offer == Offer::Function && !lowerCase && candidate == candidate.toLower())
+                continue;
+            // "Summe" and "Mittel" only as the whole calculation.
+            if (s.offer == Offer::Sum && !alone)
+                continue;
+            offer(candidate, offerKind(s.offer));
+        }
+    };
+    if (!calculation) {
+        names();
+    } else {
+        switch (expectAfter(text.mid(parts.exprStart, start - parts.exprStart))) {
+        case Expect::Unit:
+            words(Offer::Unit);
+            names();
+            words(Offer::Function);
+            words(Offer::Sum);
+            break;
+        case Expect::Start:
+        case Expect::Operand:
+            names();
+            words(Offer::Function);
+            words(Offer::Sum);
+            words(Offer::Unit);
+            break;
+        case Expect::Other:
+            names();
+            words(Offer::Unit);
+            words(Offer::Function);
+            words(Offer::Sum);
+            break;
+        }
+    }
+    if (items.isEmpty())
+        return {};
+    // Nothing to offer when the only suggestion is what stands there.
+    if (items.size() == 1 && items.constFirst().toMap().value("text").toString().compare(word, Qt::CaseInsensitive) == 0)
+        return {};
+    return {{"start", lineStart(line) + start}, {"prefix", word}, {"items", items}};
+}
+
 QJsonObject Notepad::saveState() const {
     QJsonObject choices;
     for (auto it = m_lineChoices.cbegin(); it != m_lineChoices.cend(); ++it) {

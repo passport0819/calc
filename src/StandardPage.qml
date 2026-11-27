@@ -24,6 +24,10 @@ Item {
     readonly property alias editor: editor
 
     function closePopups() {
+        if (suggestions.visible) {
+            suggestions.close()
+            return true
+        }
         if (!sheetMenu.visible)
             return false
         sheetMenu.close()
@@ -258,6 +262,8 @@ Item {
                     // Escape and F1 still reach the window.
                     Keys.onPressed: (event) => {
                         if (page.blocked && event.key !== Qt.Key_Escape && event.key !== Qt.Key_F1)
+                            event.accepted = true
+                        else if (suggestions.visible && suggestions.handleKey(event))
                             event.accepted = true
                     }
 
@@ -667,6 +673,206 @@ Item {
                 {c: ".", t: ".", n: qsTr("Decimal separator"), k: "digit"},
                 {c: "=", t: "=", n: qsTr("Equals, new line"), k: "accent"}
             ]
+        }
+    }
+
+    // Suggestions for the word being typed, under the cursor (G157): the
+    // sheet's names, units and currencies, functions and calc's own words
+    // (Notepad::completions). Not a Popup: it never takes the keyboard and
+    // is none of the window's overlays. While it is shown the notepad's keys
+    // steer it: Tab takes the marked entry (the first before an arrow), the
+    // arrows choose, Enter takes one only after an arrow (else it is a new
+    // line as always), Esc closes only the list. It never changes the text
+    // by itself and closes when the cursor leaves the word, the notepad
+    // loses the keyboard (a menu opens) or the page is covered.
+    Rectangle {
+        id: suggestions
+        objectName: "suggestions"
+        visible: false
+        z: 10
+        property var items: []
+        property int start: -1
+        // Chosen with the arrows; -1: none yet, Tab takes the first.
+        property int marked: -1
+        // The text changed since the list was last looked up.
+        property bool typed: false
+
+        function close() {
+            visible = false
+            items = []
+            start = -1
+            marked = -1
+        }
+
+        // Called after a change, once the notepad has the new text.
+        function refresh() {
+            const wasTyped = typed
+            typed = false
+            if (page.blocked || !editor.activeFocus || editor.selectionStart !== editor.selectionEnd
+                    || notepad.text !== editor.text) {
+                close()
+                return
+            }
+            if (!wasTyped && !visible)
+                return
+            const found = notepad.completions(editor.cursorPosition)
+            // Moving the cursor never opens the list, and leaving the word closes it.
+            if (!found.items || found.items.length === 0 || (!wasTyped && found.start !== start)) {
+                close()
+                return
+            }
+            marked = -1
+            start = found.start
+            items = found.items
+            visible = true
+        }
+
+        function take(index) {
+            const item = items[index]
+            const from = start
+            const to = editor.cursorPosition
+            close()
+            page.replaceText(from, to, item.text, from + item.text.length)
+            // Taken: the word is complete, the list stays closed.
+            typed = false
+        }
+
+        // The notepad's keys while the list is shown; true when the key was
+        // the list's. Any other key types as always.
+        function handleKey(event) {
+            if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier))
+                return false
+            switch (event.key) {
+            case Qt.Key_Tab:
+                take(marked >= 0 ? marked : 0)
+                return true
+            case Qt.Key_Down:
+                marked = (marked + 1) % items.length
+                return true
+            case Qt.Key_Up:
+                marked = marked <= 0 ? items.length - 1 : marked - 1
+                return true
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+                if (marked < 0) {
+                    close()
+                    return false
+                }
+                take(marked)
+                return true
+            case Qt.Key_Escape:
+                close()
+                return true
+            }
+            return false
+        }
+
+        Connections {
+            target: editor
+            function onTextChanged() {
+                if (editor.restoring)
+                    return
+                suggestions.typed = true
+                Qt.callLater(suggestions.refresh)
+            }
+            function onCursorPositionChanged() {
+                if (suggestions.visible)
+                    Qt.callLater(suggestions.refresh)
+            }
+            function onSelectionStartChanged() {
+                if (suggestions.visible)
+                    Qt.callLater(suggestions.refresh)
+            }
+            function onActiveFocusChanged() {
+                if (!editor.activeFocus)
+                    suggestions.close()
+            }
+        }
+        Connections {
+            target: page
+            function onBlockedChanged() {
+                if (page.blocked)
+                    suggestions.close()
+            }
+        }
+
+        // The cursor in the page's coordinates.
+        readonly property rect caret: {
+            editor.caretRect; flick.contentY; flick.contentX; flick.height; sheet.y; page.width; page.height
+            const r = editor.caretRect
+            const p = editor.mapToItem(page, r.x, r.y)
+            return Qt.rect(p.x, p.y, r.width, r.height)
+        }
+        readonly property real rowHeight: Math.round(theme.fontSize * 2)
+        width: Math.min(page.width - 8, Math.round(theme.fontSize * 18))
+        height: items.length * rowHeight + 2 * border.width + 4
+        // Under the cursor; above it when there is no room below; always
+        // inside the page.
+        x: Math.max(4, Math.min(caret.x - 8, page.width - width - 4))
+        y: caret.y + caret.height + 2 + height <= page.height - 4 ? caret.y + caret.height + 2
+                                                                   : Math.max(4, caret.y - height - 2)
+        color: theme.surface
+        radius: Math.min(6, theme.radius)
+        border.width: Math.max(1, theme.borderWidth)
+        border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.hoverBorderAlpha)
+        Accessible.role: Accessible.List
+        Accessible.name: qsTr("Suggestions: Tab takes one")
+
+        Column {
+            x: suggestions.border.width
+            y: suggestions.border.width + 2
+            width: suggestions.width - 2 * suggestions.border.width
+
+            Repeater {
+                model: suggestions.items
+
+                Rectangle {
+                    id: entry
+                    required property var modelData
+                    required property int index
+                    objectName: "suggestion_" + index
+                    readonly property string text: modelData.text
+                    readonly property string kind: modelData.kind
+                    readonly property bool marked: index === Math.max(0, suggestions.marked)
+                    readonly property string kindName: kind === "name" ? qsTr("name")
+                                                     : kind === "unit" ? qsTr("unit")
+                                                     : kind === "function" ? qsTr("function")
+                                                     : qsTr("calc")
+                    width: parent.width
+                    height: suggestions.rowHeight
+                    color: marked ? theme.selection : "transparent"
+
+                    Label {
+                        anchors.left: parent.left
+                        anchors.right: kindLabel.left
+                        anchors.leftMargin: 8
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: entry.text
+                        color: theme.foreground
+                        font.family: theme.fontFamily
+                        font.pixelSize: Math.round(theme.fontSize * 1.15)
+                        font.weight: entry.marked ? Font.DemiBold : Font.Normal
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        id: kindLabel
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: entry.kindName
+                        color: theme.muted
+                        font.pixelSize: Math.round(theme.fontSize * 0.85)
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: suggestions.take(entry.index)
+                    }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: qsTr("%1, %2").arg(entry.text).arg(entry.kindName)
+                    Accessible.selected: entry.marked
+                }
+            }
         }
     }
 }

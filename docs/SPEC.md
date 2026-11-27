@@ -775,6 +775,68 @@ line is calculated, so an "in" inside a name ("Gewicht in kg") is never
 taken for one. On a line ending in "=" they work on the calculation before
 the "=". A key that would leave a line calc cannot read does nothing.
 
+### Suggestions while typing (since 0.10.0, gate G157)
+
+While a word is typed, a small list under the cursor offers ways to finish
+it (`Notepad::completions`, the list in `StandardPage.qml`):
+
+- When: the word before the cursor has at least two letters and the cursor
+  stands at its end (a word glued to a number, "5Kilom", starts at its
+  first letter). There is no list in a comment (after "#" or "//"), in the
+  name or label in front of the calculation ("Miete = …", "Rent: …"), and
+  when the only suggestion is the word as it stands (in any case).
+- Notes get none. A line is a calculation when its calculated part (without
+  name, label and comment, the whole line and not only what is before the
+  cursor) has a digit outside a word, one of `+ - − – × * / ÷ ^ ( ) % ‰ √ =`,
+  or the line names its result ("x = …"). In any other line only its first
+  word, while it is the whole calculated part, gets a list, and that list
+  holds only the names of the notepad ("Mi" → "Miete" for "Miete × 12").
+  So "Einkaufen mit Mi", "Groceries" or a lone "Su" sprout nothing, and an
+  operator word ("Strom mal Ki") does not make a line a calculation.
+- What: the names of every other line of the notepad, as they were typed;
+  then a fixed list of words calc reads (`Notepad::completionWords`):
+  German and English units and currencies ("Kilometer", "Stunden", "miles",
+  "Euro", "Dollar"), percent and amounts in words ("Prozent", "Millionen"),
+  functions ("sqrt", "Wurzel aus", "sin") and calc's own words ("Summe",
+  "Mittel" and their other forms, "prev", "vorher"). No abbreviations such
+  as "km": too short to be worth a list. A test checks every word against
+  FreeText ("5 <unit>", "<function>(16)", "Wurzel aus 16") and the words in
+  notepad lines ("Summe" under two lines).
+- Order: behind a number, ")", "%", a currency sign, a unit, a conversion
+  word ("in", "to", "nach", "als", …), "pro"/"per" or "/" right after an
+  amount ("20 €/St") the units come first, then names, functions, calc's
+  words. At the start of the calculation, behind an operator, "(" or an
+  operator word ("mal", "durch", "von", …) the names come first, then
+  functions, calc's words, units. Anywhere else: names, units, functions,
+  calc's words. Within a group the order of the list; at most 6 entries, no
+  word twice (a name "Stunden" hides the unit of that spelling).
+- The word is matched by its beginning in any case ("mie" → "Miete"); a name
+  keeps its spelling. A function written in lower case ("sin", "sqrt") is
+  offered only for a word typed in lower case, so a German noun ("Si…")
+  does not bring up "sin"; "Wurzel aus" and "Betrag" match in any case.
+  "Summe", "Mittel" and their forms only where they work: as the whole
+  calculation of a line that names its result ("Alles = Su"); "prev" and
+  "vorher" in any calculation.
+- Keys, only while the list is shown: Tab takes the marked entry (the first
+  until an arrow was pressed); ↓ and ↑ choose (round the list, ↑ first goes
+  to the last); Enter takes the chosen entry only after an arrow, otherwise
+  it closes the list and makes a new line as always (so the list never
+  swallows the line break after "5 km"); Esc closes only the list and leaves
+  text and cursor as they are. A key with Ctrl, Alt, Meta or Shift and every
+  other key types as always; typing on filters the list. A click on an entry
+  takes it. Taking one replaces the word by the entry (two Ctrl+Z steps, as
+  with the keys that rewrite part of a line).
+- The list is not a popup: it never takes the keyboard and is none of the
+  window's overlays; Esc through the window (`closeTopPopup`) closes it too.
+  It closes when the cursor leaves the word (moving the cursor never opens
+  it), the notepad loses the keyboard (a menu opens), help, the navigation
+  pane or a sheet cover the page, or the mode changes. It lies under the
+  cursor, above it when there is no room below, and always inside the page
+  (checked at 320 × 500).
+- The lookup only reads the text (no calculation; it runs on every key) and
+  the list never changes the text by itself, so how the notepad calculates
+  is the same with or without it.
+
 ### Memory and history
 
 Preliminary, to be revisited after the user tried it:

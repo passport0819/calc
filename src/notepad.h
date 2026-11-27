@@ -140,6 +140,18 @@ public:
     // nothing, or why it could not be saved.
     Q_INVOKABLE QString saveExport(const QUrl &file) const;
 
+    // The suggestions for the word that ends at position (the list under
+    // the cursor while typing): {start, prefix, items: [{text, kind}]},
+    // kind "name", "unit", "function" or "word"; an empty map for none.
+    // At least two letters, the cursor at the end of the word, not in a
+    // name, label or comment; a line that is a note gets none (see
+    // docs/SPEC.md, "Suggestions while typing"). Taking one replaces
+    // [start, position) by its text. Reads only the text: no calculation.
+    Q_INVOKABLE QVariantMap completions(int position) const;
+    // The words completions() offers besides the names, [{text, kind}], in
+    // their order (for the test that calc reads every one of them).
+    static QVariantList completionWords();
+
     QJsonObject saveState() const;
     void restoreState(const QJsonObject &state);
     QString settingsPath() const { return m_settingsPath; }

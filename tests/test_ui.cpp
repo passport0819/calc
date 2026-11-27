@@ -2013,6 +2013,229 @@ private slots:
         QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
     }
 
+    // G157: a list of suggestions under the cursor while a word is typed.
+    // Tab takes the first (or the one chosen with the arrows), Enter takes
+    // one only after an arrow, Esc closes only the list.
+    void notepadSuggestsWhileTyping() {
+        freshNotepad();
+        QQuickItem *editor = find("notepad");
+        auto entry = [&](int i, const char *property) {
+            QQuickItem *item = find(QString("suggestion_%1").arg(i));
+            return item ? item->property(property) : QVariant();
+        };
+        auto cursor = [&] { return editor->property("cursorPosition").toInt(); };
+        type("Miete = 850");
+        QVERIFY(!find("suggestions"));
+        press(Qt::Key_Return);
+        type("5 + Mi");
+        QTRY_VERIFY(find("suggestions"));
+        QCOMPARE(entry(0, "text").toString(), QString("Miete"));
+        QCOMPARE(entry(0, "kind").toString(), QString("name"));
+        QVERIFY(entry(0, "marked").toBool());
+        QVERIFY(find("suggestion_5"));
+        QVERIFY(!find("suggestion_6"));
+        // Typing on filters.
+        type("e");
+        QVERIFY(find("suggestions"));
+        QCOMPARE(entry(0, "text").toString(), QString("Miete"));
+        QVERIFY(!find("suggestion_1"));
+        press(Qt::Key_Tab);
+        QCOMPARE(notepadText(), QString("Miete = 850\n5 + Miete"));
+        QVERIFY(!find("suggestions"));
+        QCOMPARE(cursor(), int(notepadText().size()));
+        QCOMPARE(focusName(), QString("notepad"));
+        QTRY_COMPARE(resultOf(1), QString("855"));
+
+        // Enter without an arrow is a new line as always.
+        press(Qt::Key_Return);
+        type("5 Kilom");
+        QTRY_VERIFY(find("suggestions"));
+        press(Qt::Key_Return);
+        QCOMPARE(notepadText(), QString("Miete = 850\n5 + Miete\n5 Kilom\n"));
+        QVERIFY(!find("suggestions"));
+
+        // The arrows choose, Enter takes the chosen one.
+        type("3 km in Mei");
+        QTRY_VERIFY(find("suggestions"));
+        QCOMPARE(entry(0, "text").toString(), QString("Meilen"));
+        QCOMPARE(entry(1, "text").toString(), QString("Meile"));
+        press(Qt::Key_Down);
+        QVERIFY(entry(0, "marked").toBool());
+        press(Qt::Key_Down);
+        QVERIFY(!entry(0, "marked").toBool());
+        QVERIFY(entry(1, "marked").toBool());
+        press(Qt::Key_Return);
+        QCOMPARE(notepadText(), QString("Miete = 850\n5 + Miete\n5 Kilom\n3 km in Meile"));
+        QVERIFY(!find("suggestions"));
+        QTRY_VERIFY2(resultOf(3).endsWith(" mi"), qPrintable(resultOf(3)));
+
+        // Up before any arrow goes to the last; Tab takes the chosen one.
+        press(Qt::Key_Return);
+        type("2 Stu");
+        QTRY_VERIFY(find("suggestions"));
+        QCOMPARE(entry(0, "text").toString(), QString("Stunden"));
+        QCOMPARE(entry(1, "text").toString(), QString("Stunde"));
+        QVERIFY(!find("suggestion_2"));
+        press(Qt::Key_Up);
+        QVERIFY(entry(1, "marked").toBool());
+        // Esc closes only the list: text and cursor stay, nothing else closes.
+        const QString before = notepadText();
+        const int at = cursor();
+        press(Qt::Key_Escape);
+        QVERIFY(!find("suggestions"));
+        QCOMPARE(notepadText(), before);
+        QCOMPARE(cursor(), at);
+        QCOMPARE(mode(), QString("standard"));
+        QCOMPARE(focusName(), QString("notepad"));
+        // A second Esc without the list changes nothing in the notepad.
+        press(Qt::Key_Escape);
+        QCOMPARE(notepadText(), before);
+        // Typing on brings it back; Tab takes the chosen one.
+        type("n");
+        QTRY_VERIFY(find("suggestions"));
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        QVERIFY(entry(0, "marked").toBool()); // round again
+        press(Qt::Key_Up);
+        press(Qt::Key_Tab);
+        QCOMPARE(notepadText().section('\n', -1), QString("2 Stunde"));
+
+        // Moving the cursor away closes the list; coming back does not open it.
+        type(" + 3 Stu");
+        QTRY_VERIFY(find("suggestions"));
+        press(Qt::Key_Left);
+        QVERIFY(!find("suggestions"));
+        press(Qt::Key_Right);
+        QVERIFY(!find("suggestions"));
+        // The arrows move the cursor again without the list.
+        press(Qt::Key_Up);
+        QCOMPARE(m_notepad->cursorLine(), 3);
+        clickKey("C");
+    }
+
+    // No list in a note, a comment, for one letter or for what stands
+    // there already; a click on an entry takes it.
+    void notepadSuggestionsOnlyInCalculations() {
+        freshNotepad();
+        type("Einkaufen mit Mi");
+        QVERIFY(!find("suggestions"));
+        press(Qt::Key_Return);
+        type("5 + 3 # Mi");
+        QVERIFY(!find("suggestions"));
+        press(Qt::Key_Return);
+        type("5 K");
+        QVERIFY(!find("suggestions"));
+        type("ilometer");
+        QTRY_VERIFY(find("suggestions")); // "kilometers" is more than what stands there
+        press(Qt::Key_Return);
+        QCOMPARE(notepadText(), QString("Einkaufen mit Mi\n5 + 3 # Mi\n5 Kilometer\n"));
+        type("7 + 5 Kilom");
+        QTRY_VERIFY(find("suggestion_1"));
+        QCOMPARE(find("suggestion_1")->property("text").toString(), QString("kilometers"));
+        click(find("suggestion_1"));
+        QCOMPARE(notepadText(), QString("Einkaufen mit Mi\n5 + 3 # Mi\n5 Kilometer\n7 + 5 kilometers"));
+        QVERIFY(!find("suggestions"));
+        QCOMPARE(focusName(), QString("notepad"));
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), int(notepadText().size()));
+        clickKey("C");
+    }
+
+    // The list closes behind help, a menu, another mode and the window's
+    // Escape (closeTopPopup); it never opens from text that is put back.
+    void notepadSuggestionsClose() {
+        freshNotepad();
+        type("5 Kilo");
+        QTRY_VERIFY(find("suggestions"));
+        press(Qt::Key_F1);
+        QTRY_VERIFY(find("helpContent"));
+        QVERIFY(!find("suggestions"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("helpContent"));
+        QVERIFY(!find("suggestions"));
+        QCOMPARE(notepadText(), QString("5 Kilo"));
+
+        type("m");
+        QTRY_VERIFY(find("suggestions"));
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuCopy"));
+        QVERIFY(!find("suggestions"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QVERIFY(!find("suggestions"));
+
+        type("e");
+        QTRY_VERIFY(find("suggestions"));
+        QVariant closed;
+        QMetaObject::invokeMethod(root(), "closeTopPopup", Q_RETURN_ARG(QVariant, closed));
+        QVERIFY(closed.toBool());
+        QVERIFY(!find("suggestions"));
+        QCOMPARE(notepadText(), QString("5 Kilome"));
+        QCOMPARE(focusName(), QString("notepad"));
+
+        type("t");
+        QTRY_VERIFY(find("suggestions"));
+        setMode("scientific");
+        QVERIFY(!find("suggestions"));
+        setMode("standard");
+        settle();
+        QVERIFY(!find("suggestions"));
+        QCOMPARE(notepadText(), QString("5 Kilomet"));
+        clickKey("C");
+    }
+
+    // At 320 × 500 the list lies inside the window and the page, under the
+    // cursor without covering it, and its entries do not overlap.
+    void notepadSuggestionsFit() {
+        resize(320, 500);
+        freshNotepad();
+        QQuickItem *editor = find("notepad");
+        QQuickItem *page = find("standardPage");
+        QVERIFY(editor && page);
+        auto check = [&](const QString &label) {
+            QQuickItem *list = find("suggestions");
+            QVERIFY2(list, qPrintable(label));
+            const QRectF r = list->mapRectToScene(QRectF(0, 0, list->width(), list->height()));
+            const QRectF window(0, 0, m_window->width(), m_window->height());
+            const QRectF inPage = page->mapRectToScene(QRectF(0, 0, page->width(), page->height()));
+            QVERIFY2(window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r), qPrintable(label + ": outside the window"));
+            QVERIFY2(inPage.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r), qPrintable(label + ": outside the page"));
+            QRectF caret;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, caret),
+                                      Q_ARG(int, editor->property("cursorPosition").toInt()));
+            const QRectF drawn = editor->mapRectToScene(caret);
+            const QRectF overlap = r.intersected(drawn);
+            QVERIFY2(overlap.width() < 0.5 || overlap.height() < 0.5, qPrintable(label + ": covers the cursor"));
+            QVERIFY2(r.top() >= drawn.bottom() - 0.5, qPrintable(label + ": not under the cursor"));
+            QList<QRectF> rows;
+            for (int i = 0; QQuickItem *row = find(QString("suggestion_%1").arg(i)); ++i) {
+                const QRectF e = row->mapRectToScene(QRectF(0, 0, row->width(), row->height()));
+                QVERIFY2(r.adjusted(-0.5, -0.5, 0.5, 0.5).contains(e), qPrintable(label + ": an entry outside the list"));
+                for (const QRectF &other : std::as_const(rows)) {
+                    const QRectF o = e.intersected(other);
+                    QVERIFY2(o.width() < 0.5 || o.height() < 0.5, qPrintable(label + ": entries overlap"));
+                }
+                rows << e;
+            }
+            QCOMPARE(rows.size(), 6);
+            checkGeometry(label);
+        };
+        type("5 Mi");
+        check("320x500, first line");
+        // A long line: the cursor at the right edge of the text.
+        press(Qt::Key_Return);
+        type("12345 + 67890 + 5 Mi");
+        check("320x500, a wrapped line");
+        // The last line of a full notepad.
+        for (int i = 0; i < 12; ++i) {
+            press(Qt::Key_Return);
+            type("1");
+        }
+        type(" Mi");
+        check("320x500, last line");
+        clickKey("C");
+    }
+
     // G50 by click: a question, "this time", "always", taking it back.
     void notepadAsksByClick() {
         const QString settings = m_notepad->settingsPath();
@@ -3188,6 +3411,10 @@ private slots:
             QVERIFY2(keys[mode].join('|').contains("Ctrl+H"), mode);
         for (const char *mode : {"Programmer", "Converter", "Date calculation"})
             QVERIFY2(!all[mode].contains("Ctrl+H"), mode);
+        // G157: the keys of the suggestions in the notepad.
+        QVERIFY(keys["Standard (notepad)"].contains("Tab / ↑ ↓ / Esc"));
+        QVERIFY(all["Standard (notepad)"].contains("suggestion"));
+        QVERIFY(keys["Standard (notepad)"].indexOf("Tab / ↑ ↓ / Esc") == keys["Standard (notepad)"].indexOf("Enter") + 1);
         QVERIFY(keys["Scientific"].contains("Ctrl+M P Q R L"));
         QVERIFY(keys["Programmer"].contains("Ctrl+M P Q R L"));
         // Every Scientific key the engine takes.
