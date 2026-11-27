@@ -18,13 +18,22 @@ current Omarchy theme and following theme changes live.
   how it read the line, says "not understood" instead of guessing, says why
   when a line cannot be calculated ("Cannot add 5 kg and 3 m"; cents next
   to dollars; money right beside a unit, as in `45 € Bar`), and asks
-  when something can mean two things (`1,000`, `Pfund`, `kb`), for this line
-  or always. Prices and rates keep the units you typed (`6,5 l/100 km` is
+  when something can mean two things (`1,000`, `Pfund`, `kb`, `5 in cm`,
+  `1/2/2026`), for this line or always. Prices and rates keep the units you typed (`6,5 l/100 km` is
   `0.065 L/km`), watts times hours come out in watt-hours (`2 kW × 3 h` is
   `6 kWh`), single units get a fitting prefix (`0.5 m` is `500 mm`, while
   `5000 g` stays grams), cents from a euro on are shown in euros (`5 ct ×
   30` is `1.50 €`), and `100 km/h in mi` converts only the kilometres
   (`62.1371192237334 mi/h`). The keys write into the line with the cursor.
+  A result can be shown another way: `0,75 as fraction` is `3/4`,
+  `255 in hex` is `0xFF`, `5 in binary` is `0b101`, `1,5 h as duration` is
+  `1 h 30 min`; a right-click on a result offers these and the other units
+  of its kind and writes the choice into the line. While a word is typed, a
+  small list offers your names, units and functions (Tab takes one). Several
+  sheets as tabs above the notepad (`Ctrl+T` new, `Ctrl+W` close,
+  `Ctrl+PgUp`/`PgDn` switch, double-click renames), each with its own lines
+  and names. The menu `⋯` copies the notepad with its results or saves it
+  as text, a Markdown table or CSV.
   Calculation by [libqalculate](https://qalculate.github.io/), linked in,
   with 40 significant digits; results show 16.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
@@ -35,6 +44,10 @@ current Omarchy theme and following theme changes live.
   bit-toggling keypad.
 - **Date calculation**: the difference between two dates, or a date plus or
   minus years, months and days, with the mouse or the keyboard (Tab).
+- **Finance**: compound interest, loan payment, savings plan and
+  straight-line depreciation. Fill in the fields and read the result; the
+  assumptions stand on the page, and a field that is empty or out of range
+  gives a reason, never a number.
 - **Converter**: currency (about 150 currencies, Bitcoin and precious
   metals), volume, length, weight and mass, temperature, energy, area, speed,
   time, power, data, pressure and angle. `Ctrl+Shift+C` copies the
@@ -67,7 +80,8 @@ each, with plain requests that carry no cookies or identifiers:
 
 Both answers are cached in `~/.local/state/calc/` for offline use; before the
 first download Calc uses the rates that ship with libqalculate. Every currency
-result shows the date of its rates. libqalculate itself never goes online and
+result shows the date of its rates, or "offline" when their source could not
+be reached and "outdated" when working days went by without new ones. libqalculate itself never goes online and
 never reads Qalculate!'s own rate files.
 
 ## AI for sentences
@@ -110,7 +124,7 @@ of the sentence.
   sentences. It is stored in the desktop keyring, never in a file. The same
   dialog switches the feature off.
 
-Calc keeps the notepad, the history, the memory (Standard/Scientific and
+Calc keeps the notepad with all its sheets, the history, the memory (Standard/Scientific and
 Programmer), the last mode and the converter category when it is closed, in
 `~/.local/state/calc/session.json` (`$XDG_STATE_HOME/calc/`), readable by your
 user only. Clearing the history or the memory removes it from that file too
@@ -121,7 +135,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.9.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.10.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -136,7 +150,7 @@ are open they have the keyboard.
 
 | Keys | Action |
 |---|---|
-| `Alt+1` … `Alt+4` | Standard, Scientific, Programmer, Date calculation |
+| `Alt+1` … `Alt+5` | Standard, Scientific, Programmer, Date calculation, Finance |
 | `0`–`9`, `.` or `,` | Digits and decimal point (numpad too; in Programmer `.` is NAND) |
 | `+` `-` `*` `/`, `Enter` or `=` | Operators and equals (Scientific, Programmer) |
 | `Esc` / `Delete` / `Backspace` | Clear (closes an open menu first) / clear entry / delete last digit; in the Converter `Esc` and `Delete` clear the entry |
@@ -148,7 +162,8 @@ are open they have the keyboard.
 | `Ctrl+Shift+D` | Clear the history (Scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Scientific, Programmer, Converter) |
 | `Ctrl+Shift+C` | Copy the converted value (Converter) |
-| `Tab`, `Shift+Tab` | To the menu button and the unit lists (Converter; arrows choose, Space or Enter opens) and through the date page |
+| `Tab`, `Shift+Tab` | To the menu button and the unit lists (Converter; arrows choose, Space or Enter opens) and through the date and finance pages |
+| `Ctrl+T`, `Ctrl+W`, `Ctrl+PgUp`, `Ctrl+PgDn` | New sheet, close the sheet, the sheet before, the next sheet (Standard) |
 | `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |

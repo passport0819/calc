@@ -1,7 +1,7 @@
 pkgname=calc-omarchy
-pkgver=0.9.0
+pkgver=0.10.0
 pkgrel=1
-pkgdesc='Calculator with a notepad, scientific, programmer, date and unit conversion modes'
+pkgdesc='Calculator with a notepad, scientific, programmer, date, finance and unit conversion modes'
 url='https://github.com/passport0819/calc'
 arch=('x86_64' 'aarch64')
 # calc's own code is MIT (LICENSE). libqalculate (GPL-2.0-or-later) is linked
