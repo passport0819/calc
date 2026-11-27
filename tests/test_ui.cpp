@@ -1636,6 +1636,116 @@ private slots:
         checkGeometry("notepad with its menu key at 320 px");
     }
 
+    // The entry of the open result menu with this label, or nullptr.
+    QQuickItem *resultMenuEntry(const QString &label) const {
+        for (QQuickItem *item : allItems())
+            if (item->isVisible() && item->objectName().startsWith("resultMenuEntry_")
+                && item->property("modelData").toMap().value("label").toString() == label)
+                return item;
+        return nullptr;
+    }
+
+    // G156: a right-click on a result offers the result for the clipboard
+    // and the other ways to show it; one click writes the conversion into
+    // the line, and calc reads the line like any typed one.
+    void resultMenuShowsAs() {
+        freshNotepad();
+        type("5 km");
+        press(Qt::Key_Return);
+        type("0,75");
+        press(Qt::Key_Return);
+        type("hallo");
+        QVERIFY(find("result_0"));
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(resultMenuEntry("m"));
+        QVERIFY(!resultMenuEntry("km"));
+        QVERIFY(!resultMenuEntry("kg"));
+        QVERIFY(!resultMenuEntry("Fraction"));
+        QQuickItem *miles = resultMenuEntry("mi");
+        QVERIFY(miles);
+        QCOMPARE(miles->property("modelData").toMap().value("result").toString(), QString("3.10685596118667 mi"));
+        click(miles);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km in mi\n0,75\nhallo"));
+        QVERIFY2(resultOf(0).startsWith("3.10685596118667 mi"), qPrintable(resultOf(0)));
+        // The keyboard is back in the notepad, the cursor behind what was
+        // written, and one Ctrl+Z takes it away again.
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 10);
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km\n0,75\nhallo"));
+
+        // A number: as a fraction, and "Copy result" copies what is shown.
+        rightClick(find("result_1"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(!resultMenuEntry("m"));
+        QQuickItem *fraction = resultMenuEntry("Fraction");
+        QVERIFY(fraction);
+        click(fraction);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km\n0,75 as fraction\nhallo"));
+        QCOMPARE(resultOf(1), QString("3/4"));
+        QGuiApplication::clipboard()->setText("before");
+        rightClick(find("result_1"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        // Back to the plain number is offered where a way to show it is typed.
+        QVERIFY(resultMenuEntry("Decimal"));
+        click(find("resultMenuCopy"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(QGuiApplication::clipboard()->text(), QString("3/4"));
+        QCOMPARE(notepadText(), QString("5 km\n0,75 as fraction\nhallo"));
+
+        // Escape closes the menu and nothing else; a line without a result
+        // has no menu.
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km\n0,75 as fraction\nhallo"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        rightClick(find("result_2"));
+        settle();
+        QVERIFY(!find("resultMenuCopy"));
+        QVERIFY(!overlayBusy());
+
+        // At 320 px the menu stays inside the window.
+        resize(320, 500);
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QQuickItem *menu = layerOf(find("resultMenuCopy"));
+        QVERIFY(menu);
+        // Measured once it is fully open: it grows into place while it opens.
+        QObject *popup = root()->findChild<QObject *>("resultMenu");
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        settle();
+        const QRectF frame = menu->mapRectToScene(QRectF(0, 0, menu->width(), menu->height()));
+        QVERIFY2(frame.left() >= 0 && frame.right() <= 320 && frame.top() >= 0 && frame.bottom() <= 500,
+                 qPrintable(QString("%1,%2 %3x%4").arg(frame.x()).arg(frame.y()).arg(frame.width()).arg(frame.height())));
+        closePopups();
+        // Asked for at the bottom of a full notepad, it moves up into the window.
+        freshNotepad();
+        for (int i = 0; i < 14; ++i) {
+            type("5 km");
+            press(Qt::Key_Return);
+        }
+        type("5 km");
+        QQuickItem *last = find("result_14");
+        QVERIFY(last);
+        rightClick(last);
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QTRY_VERIFY(popup->property("opened").toBool());
+        settle();
+        menu = layerOf(find("resultMenuCopy"));
+        QVERIFY(menu);
+        const QRectF low = menu->mapRectToScene(QRectF(0, 0, menu->width(), menu->height()));
+        QVERIFY2(low.left() >= 0 && low.right() <= 320 && low.top() >= 0 && low.bottom() <= 500,
+                 qPrintable(QString("%1,%2 %3x%4").arg(low.x()).arg(low.y()).arg(low.width()).arg(low.height())));
+        closePopups();
+        clickKey("C");
+    }
+
     // G160: saving writes the kind of file that was chosen and says so; a
     // file that cannot be written says why.
     void notepadSavesWithResults() {
@@ -2263,6 +2373,54 @@ private slots:
         QCOMPARE(resultOf(1), QString("?"));
         QCOMPARE(resultOf(0), QString("1,001")); // its own answer stays
         QCOMPARE(focusName(), QString("notepad"));
+    }
+
+    // G155 by click: "5 in cm" and "1/2/2026" ask, and each answer does
+    // what its button says; the buttons fit the bar at 320 px.
+    void otherReadingsByClick() {
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        resize(320, 500);
+        freshNotepad();
+        type("5 in cm");
+        QCOMPARE(resultOf(0), QString("?"));
+        QQuickItem *inches = find("key_answer_inches");
+        QQuickItem *number = find("key_answer_number");
+        QVERIFY(inches && number);
+        QCOMPARE(inches->property("text").toString(), QString("5 inches"));
+        QCOMPARE(number->property("text").toString(), QString("5 without a unit"));
+        const QRectF bar = scene(find("infoBar")).adjusted(-0.5, -0.5, 0.5, 0.5);
+        QVERIFY(bar.contains(scene(inches)) && bar.contains(scene(number)));
+        QVERIFY(!scene(inches).intersects(scene(number)));
+        checkGeometry("320x500 inch question");
+        clickKey("answer_inches");
+        QCOMPARE(resultOf(0), QString("12.7 cm"));
+        QVERIFY(!find("key_answer_inches"));
+        QCOMPARE(focusName(), QString("notepad"));
+
+        press(Qt::Key_Return);
+        type("1/2/2026");
+        QCOMPARE(resultOf(1), QString("?"));
+        QVERIFY(find("key_answer_calculation"));
+        QCOMPARE(find("key_answer_calculation")->property("text").toString(), QString("1 ÷ 2 ÷ 2026"));
+        QCOMPARE(find("key_answer_date")->property("text").toString(), QString("a date"));
+        checkGeometry("320x500 date question");
+        clickKey("answer_date");
+        // A date is no number: the line says where dates are calculated.
+        QCOMPARE(resultOf(1), QString());
+        QCOMPARE(find("readAs")->property("text").toString(),
+                 QString("“1/2/2026” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        press(Qt::Key_Return);
+        type("2026-02-01");
+        QCOMPARE(resultOf(2), QString("?"));
+        QCOMPARE(find("key_answer_calculation")->property("text").toString(), QString("2026 − 02 − 01"));
+        clickKey("answer_calculation");
+        QCOMPARE(resultOf(2), QString("2,023"));
+        QVERIFY(!QFile::exists(m_notepad->settingsPath()));
+        clickKey("C");
+        resize(400, 640);
     }
 
     // G53: memory keys with the line's result, MR and history into the text.
@@ -3412,6 +3570,10 @@ private slots:
         for (const char *mode : {"Programmer", "Converter", "Date calculation"})
             QVERIFY2(!all[mode].contains("Ctrl+H"), mode);
         // G157: the keys of the suggestions in the notepad.
+        // G156: the other ways to show a result, typed and by right-click.
+        QVERIFY(keys["Standard (notepad)"].contains("0,75 as fraction"));
+        QVERIFY(keys["Standard (notepad)"].contains("Right-click"));
+        QVERIFY(all["Standard (notepad)"].contains("as duration"));
         QVERIFY(keys["Standard (notepad)"].contains("Tab / ↑ ↓ / Esc"));
         QVERIFY(all["Standard (notepad)"].contains("suggestion"));
         QVERIFY(keys["Standard (notepad)"].indexOf("Tab / ↑ ↓ / Esc") == keys["Standard (notepad)"].indexOf("Enter") + 1);

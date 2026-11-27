@@ -41,6 +41,8 @@ Popup {
             ["+ 20 %", qsTr("At the start of a line: carries on from the result above (prev × 2 too)")],
             ["Summe", qsTr("Adds up the results above, back to the last empty line; Mittel averages them")],
             ["100 € in $", qsTr("Currencies with the converter's rates; the date of the rates shows beside the result, or “offline” or “outdated”")],
+            ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
+            [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
             ["⋯", qsTr("Above the notepad: copy it with its results, or save it as text, Markdown or CSV")],
             [qsTr("Sentence"), qsTr("Not understood? Leave the line and an AI rewrites it; its reading shows beside the result (Settings → AI for sentences)")],
             ["Enter", qsTr("New line")],

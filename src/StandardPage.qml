@@ -28,10 +28,31 @@ Item {
             suggestions.close()
             return true
         }
-        if (!sheetMenu.visible)
+        if (!sheetMenu.visible && !resultMenu.visible)
             return false
         sheetMenu.close()
+        resultMenu.close()
         return true
+    }
+
+    // A right-click on a result: the result for the clipboard, and every
+    // other way calc can show it (Notepad::showAs). Choosing one writes the
+    // conversion into the line, as if it had been typed there.
+    property string resultMenuText: ""
+    property var resultMenuEntries: []
+    function openResultMenu(line, item, x, y) {
+        const map = notepad.lines[line]
+        if (page.blocked || !map || map.state !== "ok" || !map.result)
+            return
+        sheetMenu.close()
+        resultMenuText = map.result
+        resultMenuEntries = notepad.showAs(line)
+        // Where it was asked for, moved left and up as far as it takes to
+        // lie inside the page (the menu is wider than the result column).
+        const at = item.mapToItem(page, x, y)
+        const left = Math.max(4, Math.min(at.x, page.width - resultMenu.implicitWidth - 4))
+        const top = Math.max(4, Math.min(at.y, page.height - resultMenu.implicitHeight - 4))
+        resultMenu.popup(page, left, top)
     }
 
     // What became of the last "Copy with results" or "Save as …", shown
@@ -120,6 +141,60 @@ Item {
             objectName: "sheetMenuSave"
             text: qsTr("Save as …")
             onTriggered: saveDialog.open()
+        }
+    }
+
+    Menu {
+        id: resultMenu
+        objectName: "resultMenu"
+        padding: 4
+        Material.roundedScale: theme.radius
+        onClosed: editor.forceActiveFocus()
+        background: Rectangle {
+            implicitWidth: Math.round(theme.fontSize * 19)
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+        MenuItem {
+            objectName: "resultMenuCopy"
+            text: qsTr("Copy result")
+            onTriggered: page.copyRequested(page.resultMenuText)
+        }
+        Instantiator {
+            model: page.resultMenuEntries
+            delegate: MenuItem {
+                id: entry
+                required property var modelData
+                required property int index
+                objectName: "resultMenuEntry_" + index
+                // The way to show it at the left, what it gives at the right.
+                contentItem: RowLayout {
+                    spacing: 12
+                    Label {
+                        text: entry.modelData.label
+                        color: theme.foreground
+                        font.pixelSize: Math.round(theme.fontSize * 1.1)
+                    }
+                    Label {
+                        objectName: "resultMenuValue"
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignRight
+                        text: entry.modelData.result
+                        color: theme.muted
+                        font.pixelSize: Math.round(theme.fontSize * 1.1)
+                        elide: Text.ElideMiddle
+                    }
+                }
+                Accessible.name: qsTr("Show as %1: %2").arg(modelData.label).arg(modelData.result)
+                onTriggered: {
+                    const e = modelData
+                    page.replaceText(e.start, e.end, e.text, e.cursor)
+                }
+            }
+            onObjectAdded: (index, object) => resultMenu.insertItem(index + 1, object)
+            onObjectRemoved: (index, object) => resultMenu.removeItem(object)
         }
     }
 
@@ -304,6 +379,9 @@ Item {
                     x: flick.width - flick.resultWidth - 8
                     width: flick.resultWidth
                     height: editor.height
+                    // Above the text field, whose right padding it lies in:
+                    // a right-click on a result is the result's.
+                    z: 1
 
                     Repeater {
                         id: resultRepeater
@@ -362,6 +440,11 @@ Item {
                                                + (modelData.rates ? ", " + modelData.rates : "")
                                                + (ratesState !== "" ? ", " + ratesState : "")
                                              : text
+
+                            // The other ways to show this result: a right-click,
+                            // or however else the desktop asks for a context menu.
+                            ContextMenu.onRequested: (position) => page.openResultMenu(resultLabel.index, resultLabel,
+                                                                                         position.x, position.y)
 
                             // What the AI made of the line, left of the result and
                             // smaller: the line calc understood ("AI 240 * 19% =") or,
@@ -837,6 +920,7 @@ Item {
                     readonly property string kindName: kind === "name" ? qsTr("name")
                                                      : kind === "unit" ? qsTr("unit")
                                                      : kind === "function" ? qsTr("function")
+                                                     : kind === "form" ? qsTr("show as")
                                                      : qsTr("calc")
                     width: parent.width
                     height: suggestions.rowHeight

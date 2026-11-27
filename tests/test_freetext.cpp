@@ -360,7 +360,9 @@ private slots:
             {"3 nach Stunden", "Cannot convert: no unit to convert from"},
             {"1 in °F", "Cannot convert: no unit to convert from"},
             {"2 in ml", "Cannot convert: no unit to convert from"},
-            {"12 in cm", "Cannot convert: no unit to convert from"},
+            // "12 in cm" asks since 0.10.0 (inches or no unit: ReadingsTests);
+            // with another conversion word there is no inch to mean.
+            {"12 nach cm", "Cannot convert: no unit to convert from"},
             {"100 to km", "Cannot convert: no unit to convert from"},
             {"(20 + 5) to °F", "Cannot convert: no unit to convert from"},
             {"(60 + 30) in min", "Cannot convert: no unit to convert from"},

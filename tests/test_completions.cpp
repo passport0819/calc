@@ -223,6 +223,8 @@ private slots:
                 line = "5 " + word;
             else if (kind == "function")
                 line = word.endsWith(" aus") ? word + " 16" : word + "(16)";
+            else if (kind == "form")
+                line = "3 als " + word;
             else
                 QCOMPARE(kind, QString("word"));
             if (!line.isEmpty()) {
@@ -245,9 +247,31 @@ private slots:
             QCOMPARE(last.value("result").toString(), QString(previous ? "8" : word.startsWith("Su") || word == "total"
                                                                                      || word.contains("esamt") ? "10" : "5"));
         }
-        // Words another branch adds.
-        for (const char *w : {"fraction", "Bruch", "hex", "binary", "duration", "Dauer"})
-            QVERIFY2(!seen.contains(QString(w).toLower()), w);
+        // The ways to show a result (G156) are among them.
+        for (const char *w : {"fraction", "Bruch", "hexadecimal", "hexadezimal", "binary", "binär", "duration", "Dauer"})
+            QVERIFY2(seen.contains(QString::fromUtf8(w).toLower()), w);
+    }
+
+    // "as fraction", "als Dauer", "in hexadezimal" (G156): offered where
+    // they work, as the target of a conversion, and nowhere else.
+    void formsAfterAConversionWord() {
+        Notepad pad(m_dir.filePath("none.json"));
+        QCOMPARE(texts(at(pad, "0,75 als Br")), QStringList({"Bruch"}));
+        QCOMPARE(kinds(at(pad, "0,75 als Br")), QStringList({"form"}));
+        // Units first ("Franken"), then the ways to show it.
+        QCOMPARE(texts(at(pad, "0,75 as fr")), QStringList({"Franken", "fraction"}));
+        QCOMPARE(texts(at(pad, "255 in hex")), QStringList({"hexadezimal", "hexadecimal"}));
+        QCOMPARE(texts(at(pad, "5 in bin")), QStringList({"binär", "binary"}));
+        QVERIFY(texts(at(pad, "1,5 h als Da")).contains("Dauer"));
+        QVERIFY(texts(at(pad, "90 min to du")).contains("duration"));
+        // Units still come first behind a conversion word.
+        const QStringList target = texts(at(pad, "5 km in Me"));
+        QVERIFY2(target.value(0) == "Meter", qPrintable(target.join('|')));
+        // Not behind a number, an operator or at the start.
+        QVERIFY(!texts(at(pad, "5 Br")).contains("Bruch"));
+        QVERIFY(!texts(at(pad, "5 + Da")).contains("Dauer"));
+        QVERIFY(!texts(at(pad, "x = fr")).contains("fraction"));
+        QVERIFY(!texts(at(pad, "5 pro Da")).contains("Dauer"));
     }
 };
 

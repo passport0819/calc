@@ -190,6 +190,12 @@ QString rememberedLabel(const QString &key, const QString &option) {
             return QStringLiteral("Pfund is pound sterling (GBP)");
         return QStringLiteral("Pfund is 500 g");
     }
+    if (key == QLatin1String("inch"))
+        return option == QLatin1String("inches") ? QStringLiteral("a number before “in” and a length is in inches")
+                                                  : QStringLiteral("a number before “in” and a length has no unit");
+    if (key == QLatin1String("date"))
+        return option == QLatin1String("date") ? QStringLiteral("day/month/year and year-month-day are dates")
+                                                : QStringLiteral("day/month/year and year-month-day are calculations");
     if (key.startsWith(QLatin1String("bits:")))
         return QStringLiteral("%1 means %2").arg(key.mid(5), option);
     return key;
@@ -907,6 +913,13 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     if (!t.questions.isEmpty()) {
         map["state"] = QStringLiteral("question");
         map["questions"] = questionList(t.questions);
+        return map;
+    }
+    // "1/2/2026" answered as a date: the notepad calculates none.
+    if (!t.date.isEmpty()) {
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("“%1” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad")
+                             .arg(t.date);
         return map;
     }
     // Before "not understood", which the AI may be asked about: it would
@@ -1686,7 +1699,7 @@ namespace {
 // the order they are offered: picked by hand from what FreeText reads, the
 // usual German and English forms, no abbreviations ("km" is too short to be
 // worth a list). CompletionTests checks that calc reads every one of them.
-enum class Offer { Unit, Function, Sum, Previous };
+enum class Offer { Unit, Function, Sum, Previous, Form };
 
 struct Suggestion {
     const char *text;
@@ -1724,6 +1737,11 @@ const QList<Suggestion> &suggestionList() {
             l.append({word, Offer::Sum});
         for (const char *word : {"prev", "vorher"})
             l.append({word, Offer::Previous});
+        // The ways to show a result (FreeText's shownForms): only as the
+        // target of a conversion ("0,75 als Bruch").
+        for (const char *form : {"Bruch", "Dauer", "hexadezimal", "binär", "fraction", "duration", "hexadecimal",
+                                 "binary"})
+            l.append({form, Offer::Form});
         return l;
     }();
     return list;
@@ -1735,13 +1753,15 @@ QString offerKind(Offer offer) {
         return QStringLiteral("unit");
     case Offer::Function:
         return QStringLiteral("function");
+    case Offer::Form:
+        return QStringLiteral("form");
     default:
         return QStringLiteral("word");
     }
 }
 
 // What the place before the word asks for.
-enum class Expect { Start, Operand, Unit, Other };
+enum class Expect { Start, Operand, Unit, Target, Other };
 
 // From the calculated part in front of the word (before, with the spaces
 // at its end).
@@ -1765,10 +1785,15 @@ Expect expectAfter(const QString &before) {
     while (start > 0 && before.at(start - 1).isLetter())
         --start;
     const QString word = before.mid(start, end - start).toLower();
-    static const QSet<QString> units{"in", "to", "nach", "als", "zu", "into", "as", "pro", "per"};
+    static const QSet<QString> targets{"in", "to", "nach", "als", "zu", "into", "as"};
+    static const QSet<QString> units{"pro", "per"};
     static const QSet<QString> operands{"plus", "und", "minus", "weniger", "mal", "times", "durch", "geteilt",
                                         "dividiert", "divided", "multipliziert", "multiplied", "hoch", "von", "of",
                                         "aus", "mod", "modulo"};
+    // Behind a conversion word, unless that "in" is the inch of a number
+    // ("5 in" + a unit).
+    if (targets.contains(word))
+        return Expect::Target;
     if (units.contains(word))
         return Expect::Unit;
     if (operands.contains(word))
@@ -1877,6 +1902,13 @@ QVariantMap Notepad::completions(int position) const {
         names();
     } else {
         switch (expectAfter(text.mid(parts.exprStart, start - parts.exprStart))) {
+        case Expect::Target:
+            words(Offer::Unit);
+            words(Offer::Form);
+            names();
+            words(Offer::Function);
+            words(Offer::Sum);
+            break;
         case Expect::Unit:
             words(Offer::Unit);
             names();
@@ -1933,6 +1965,152 @@ void Notepad::restoreState(const QJsonObject &state) {
     m_lineTexts = text.split(QLatin1Char('\n'));
     emit textChanged();
     recalculate(0);
+}
+
+Notepad::Names Notepad::namesAbove(int line) const {
+    // Which lines keep their result for a line below: as in recalculate().
+    QList<bool> store(m_lineTexts.size(), false);
+    bool usedBelow = false;
+    for (int i = int(m_lineTexts.size()) - 1; i >= 0; --i) {
+        const QString &text = m_lineTexts.at(i);
+        if (text.trimmed().isEmpty()) {
+            usedBelow = false;
+            continue;
+        }
+        store[i] = usedBelow;
+        if (aboveUse(calculatedPart(text)) != AboveUse::None)
+            usedBelow = true;
+    }
+    Names names;
+    for (int i = 0; i < line && i < m_lines.size() && i < m_lineTexts.size(); ++i) {
+        const QVariantMap map = m_lines.at(i).toMap();
+        if (!map.value("name").toString().isEmpty())
+            names.add(envOf(map, i));
+        names.addRefused(map);
+        if (m_lineTexts.at(i).trimmed().isEmpty()) {
+            names.block.clear();
+        } else if (store.at(i) && usable(map) && i < m_calculated.size() && m_calculated.at(i).stored) {
+            Env e = envOf(map, i);
+            e.shown = map.value("result").toString();
+            names.block << Names::Above{e, map.value("aggregate").toBool()};
+        }
+    }
+    return names;
+}
+
+QVariantList Notepad::showAs(int line) const {
+    if (line < 0 || line >= m_lines.size() || line >= m_lineTexts.size())
+        return {};
+    const QVariantMap now = m_lines.at(line).toMap();
+    // A line the AI read is not one calc reads with a conversion behind it.
+    if (now.value("state").toString() != QLatin1String("ok") || now.value("ai").toBool())
+        return {};
+    const QString shown = now.value("result").toString();
+    const QString lineText = m_lineTexts.at(line);
+    if (shown.isEmpty() || lineText.size() > MaxExpressionLength)
+        return {};
+
+    // Where the conversion is written: after what the line calculates, in
+    // place of a trailing "=" and of a conversion that is already there
+    // (found as applyKey() finds it), in front of a comment.
+    const LineParts parts = split(lineText);
+    int calculated = parts.exprEnd;
+    const QRegularExpressionMatch equals =
+        trailingEquals().match(lineText.mid(parts.exprStart, calculated - parts.exprStart));
+    if (equals.hasMatch())
+        calculated = parts.exprStart + int(equals.capturedStart());
+    const Names names = namesAbove(line);
+    auto namesFor = [&names](const QString &text) {
+        std::optional<Names> above = withAbove(calculatedPart(text), names);
+        return above ? *above : names;
+    };
+    // resolve() knows where the typed words stand, also in a line that
+    // carries on from the line above ("+ 30 min in h").
+    bool converted = false;
+    {
+        const Resolved resolved = resolve(lineText.mid(parts.exprStart, calculated - parts.exprStart), namesFor(lineText));
+        const int at = FreeText::translate(resolved.text, choicesFor(lineText), resolved.context).conversionAt;
+        const int typedAt = at > 0 ? resolved.typedAt(at) : -1;
+        if (typedAt > 0) {
+            calculated = parts.exprStart + typedAt;
+            converted = true;
+        }
+    }
+    while (calculated > parts.exprStart && lineText.at(calculated - 1).isSpace())
+        --calculated;
+    if (calculated <= parts.exprStart)
+        return {};
+    const int base = lineStart(line);
+
+    QVariantList entries;
+    QSet<QString> results{shown};
+    // The line with one conversion in place of what stands behind the
+    // calculation; offered when calc calculates it and it shows something new.
+    auto probe = [&](const QString &conversion) {
+        QString changed = lineText;
+        changed.replace(calculated, parts.exprEnd - calculated, conversion);
+        return evaluatePlain(line, changed, namesFor(changed), lineText);
+    };
+    auto offer = [&](const QString &label, const QString &conversion, const QVariantMap &map) {
+        const QString result = map.value("result").toString();
+        if (entries.size() >= 12 || map.value("state").toString() != QLatin1String("ok") || result.isEmpty()
+            || results.contains(result))
+            return;
+        results << result;
+        entries << QVariantMap{{"label", label}, {"result", result}, {"start", base + calculated},
+                               {"end", base + parts.exprEnd}, {"text", conversion},
+                               {"cursor", base + calculated + int(conversion.size())}};
+    };
+
+    // Back to the plain number from "in %", "as fraction", "in hex".
+    if (converted) {
+        const QVariantMap plain = probe(QString());
+        if (!plain.value("hasUnit").toBool())
+            offer(QStringLiteral("Decimal"), QString(), plain);
+    }
+    static const struct {
+        const char *label;
+        const char *conversion;
+    } forms[] = {{"Fraction", " as fraction"}, {"Hexadecimal", " in hex"}, {"Binary", " in binary"},
+                 {"Duration", " as duration"}};
+    for (const auto &form : forms)
+        offer(QString::fromLatin1(form.label), QString::fromLatin1(form.conversion),
+              probe(QString::fromLatin1(form.conversion)));
+
+    // The other units of the result's kind, as calc reads them typed. A
+    // kind is the result's when its first unit converts to exactly that
+    // unit ("100 km/h in mm" is mm/h: a speed, no length).
+    static const QList<QStringList> kinds = {
+        {"mm", "cm", "m", "km", "in", "ft", "yd", "mi"},
+        {"mg", "g", "kg", "t", "oz", "lb"},
+        {"s", "min", "h", "d"},
+        {"mL", "L", "gal"},
+        {"cm²", "m²", "ha", "km²", "ft²"},
+        {"m/s", "km/h", "mph"},
+        {"°C", "°F", "K"},
+        {"J", "kJ", "kWh", "kcal"},
+        {"W", "kW", "PS"},
+        {"Pa", "hPa", "bar", "psi"},
+        {"kB", "MB", "GB", "TB", "MiB", "GiB"},
+        {"€", "$", "£", "CHF", "¥"},
+    };
+    for (const QStringList &kind : kinds) {
+        bool first = true;
+        for (const QString &unit : kind) {
+            const QString conversion = QStringLiteral(" in ") + unit;
+            const QVariantMap map = probe(conversion);
+            const bool lands = map.value("state").toString() == QLatin1String("ok")
+                               && map.value("result").toString().endsWith(QLatin1Char(' ') + unit);
+            if (first && !lands)
+                break;
+            first = false;
+            if (lands)
+                offer(unit, conversion, map);
+        }
+        if (entries.size() >= 12)
+            break;
+    }
+    return entries;
 }
 
 QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionStart, int selectionEnd) const {

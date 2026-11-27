@@ -1571,9 +1571,9 @@ abs(-5 €)	ok	5 €
 2.5e-3 m in mm	ok	2.5 mm
 0x10 * 2	error	
 0xff	error	
-10 in hex	error	
-255 to hex	error	
-255 in binary	error	
+10 in hex	ok	0xA
+255 to hex	ok	0xFF
+255 in binary	ok	0b11111111
 3!	ok	6
 4! / 2!	ok	12
 (3!)!	ok	720
@@ -1968,7 +1968,7 @@ EUR 30 + EUR 12	ok	42 €
 1 kWh in J * 2	error	
 3 m in cm / 2	error	
 1 Zoll in cm * 3	error	
-20 in cm	error	
+20 in cm	question	
 20 in in cm	ok	50.8 cm
 10 Zoll * 2,54	ok	25.4 in
 5 in * 2	ok	10 in
@@ -2901,8 +2901,8 @@ ceil(7.2)	ok	8
 0xff + 1	error	
 0b1011	error	
 0o17	error	
-255 in hex	error	
-42 in binary	error	
+255 in hex	ok	0xFF
+42 in binary	ok	0b101010
 100 =	ok	100
 7 * 8 =	ok	56
 12 +	partial	12

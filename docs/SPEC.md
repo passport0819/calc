@@ -485,6 +485,29 @@ fit.
   kb/mb/gb/tb in lower or mixed case (`bits:kb` …: bytes or bits; kB, KB,
   MB, GB, TB are bytes). The remembered answer names the answer chosen
   ("Pfund is pound sterling (GBP)").
+- Asked about since 0.10.0 (gate G155), each only where two readings are:
+  - `inch`: one typed number, "in", one unit of length and nothing else
+    ("5 in cm", "12 in mm", "10 in ft"). The number has no unit, so until
+    0.9.0 the line was refused ("Cannot convert: no unit to convert from");
+    the "in" may as well be the inch. "What does “5 in” mean?": "5 inches"
+    (calculated as "5 in in cm" = 12.7 cm) or "5 without a unit" (refused
+    as before). Not asked for a name ("a in cm"), another conversion word
+    ("5 to cm"), a calculation before it ("2 + 3 in cm") or a target that
+    is no single length ("5 in kg", "10 in m²", "5 in km/h").
+  - `date`: three numbers written tight like a date with a day, a month and
+    a year that exist: `d/m/yyyy` or `m/d/yyyy` (1–31 and 1–12 in either
+    order, the year 1900–2100) and `yyyy-mm-dd` (two digits each, the ASCII
+    hyphen), with nothing glued on in front or behind ("1/2/2026",
+    "31/12/2026", "2026-02-01", also after a label or in parentheses).
+    Until 0.9.0 these were quietly two divisions (0.000246791707798618) or
+    two subtractions (2,023). The answers are the calculation ("1 ÷ 2 ÷
+    2026", "2026 − 02 − 01") or "a date"; the notepad calculates no dates,
+    so a date is an error that says where to go: "“1/2/2026” is a date:
+    dates are calculated in Date calculation (Alt+4), not in the notepad"
+    (never a number, and nothing the AI is asked about). With spaces ("1 /
+    2 / 2026"), a part that does not exist ("13/13/2026", "2026-13-01"),
+    one digit in the ISO form ("2026-2-1") or more glued on ("1/2/2026/2")
+    the line divides and subtracts as always.
 - Conversion: the last of "in", "nach", "zu", "als", "to", "into", "as", "→",
   "->" that is followed only by units; "in" right after a number is the inch.
   "in %", "in Prozent", "als Prozent", "to percent", "as %" and "to %" after
@@ -798,7 +821,10 @@ it (`Notepad::completions`, the list in `StandardPage.qml`):
   German and English units and currencies ("Kilometer", "Stunden", "miles",
   "Euro", "Dollar"), percent and amounts in words ("Prozent", "Millionen"),
   functions ("sqrt", "Wurzel aus", "sin") and calc's own words ("Summe",
-  "Mittel" and their other forms, "prev", "vorher"). No abbreviations such
+  "Mittel" and their other forms, "prev", "vorher") and, only behind a
+  conversion word and after the units, the ways to show a result ("Bruch",
+  "Dauer", "hexadezimal", "binär", "fraction", "duration", "hexadecimal",
+  "binary"; see "Show as …"). No abbreviations such
   as "km": too short to be worth a list. A test checks every word against
   FreeText ("5 <unit>", "<function>(16)", "Wurzel aus 16") and the words in
   notepad lines ("Summe" under two lines).
@@ -854,6 +880,60 @@ question is asked. It is the number as shown (16 significant digits), not
 the exact value: 1/3 from memory is 0.3333333333333333.
 The keyboard belongs to the notepad's text in this mode; Ctrl+C/V copy and
 paste text; F1 opens help ("?" is typed); Ctrl+H shows the history.
+
+### Show as … (since 0.10.0)
+
+Four ways to show a result differently are typed as a conversion at the very
+end of a line, after any of the conversion words ("in", "als", "as", "to",
+"nach", "zu", "into", "→"); the word must be the whole target:
+
+- "as fraction", "als Bruch", "in Bruch": an exact value without a unit as a
+  reduced fraction, numerator and denominator without grouping: "0,75 as
+  fraction" = "3/4", "1/2 + 1/3 as fraction" = "5/6", "−0,75" = "−3/4",
+  "6/3" = "2", "15 % as fraction" = "3/20". Refused: a value that is not
+  exact, such as a root or pi ("No exact fraction: the value is not exact"),
+  a value with a unit ("Only a number without a unit can be shown as a
+  fraction"), a numerator or denominator of more than 16 digits ("No short
+  fraction: more than 16 digits").
+- "in hex", "in hexadezimal", "as hexadecimal" and "in binary", "in binär",
+  "in bin": a whole number without a unit in base 16 or 2, written "0xFF"
+  and "0b101", a negative one "−0xFF". Refused: anything else ("Only a whole
+  number can be shown in hex"), and a number of more than 64 bits ("Too
+  large to show in hex: more than 64 bits").
+- "as duration", "als Dauer", "in Dauer": an amount of time in days, hours,
+  minutes and seconds, leaving out what is zero: "1,5 h as duration" =
+  "1 h 30 min", "3725 s" = "1 h 2 min 5 s", "51 h" = "2 d 3 h", "90,5 s" =
+  "1 min 30.5 s", "0 s" = "0 s"; a negative time is "−(1 h 30 min)". Weeks,
+  months and years are not used (a week is "7 d"). The notepad reads what it
+  shows back as the same time. Refused: everything that is no amount of
+  time ("Only an amount of time can be shown as a duration").
+
+Anywhere else the words are not understood, as before 0.10.0 ("5 hex",
+"255 in hex + 1", "255 in hex in binary"), and they can still name a line
+("Dauer = 3 h"; the name then wins). A name for such a line holds the plain
+value, as with "in %" ("Teil = 0,75 as fraction", "Teil × 4" = 3). Such a
+result is no plain number for the memory keys. "read as" ends in
+"→ fraction", "→ hexadecimal", "→ binary" or "→ duration".
+
+A right-click on a result in the notepad opens a menu (`Notepad::showAs`):
+"Copy result" (the result as shown), then every other way that result can
+be shown: "Fraction", "Hexadecimal" and "Binary" for a number, "Duration"
+for a time, and the other units of the result's kind from a fixed list
+(length, mass, time, volume, area, speed, temperature, energy, power,
+pressure, data, and for money €, $, £, CHF and ¥). A kind is the result's
+when its first unit converts to exactly that unit ("100 km/h in mm" comes to
+mm/h, so a speed is offered no lengths). A line that already has such a
+conversion is also offered "Decimal", the plain number without it. Each
+entry shows the result it gives and is only there when calc calculates one
+that differs from what the line shows and from the entries before it; at
+most 12 entries. Choosing one writes the conversion into the line as text
+("5 km" becomes "5 km in mi"): after what the line calculates, in front of
+a comment, in place of a conversion that is already there and of a trailing
+"=". The line is then read and calculated like any typed line, and Ctrl+Z
+takes it back (two steps where something was replaced, as with the keys).
+No menu for a line without a finished result or one the AI read; a line
+that is only "Summe" or "Mittel" has "Copy result" alone, since such a line
+takes no conversion.
 
 ### Copy and save with results (since 0.10.0)
 

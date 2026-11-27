@@ -109,6 +109,14 @@ public:
     Q_INVOKABLE QVariantMap applyKey(const QString &command, int cursor, int selectionStart = -1,
                                      int selectionEnd = -1) const;
 
+    // The other ways the result of a line can be shown, for the menu on a
+    // right-click on it: [{label, result, start, end, text, cursor}], each
+    // the replacement that writes the conversion into the line ("5 km"
+    // becomes "5 km in mi") and the result the line then has. Only what
+    // calc calculates, and only what differs from the result now; nothing
+    // for a line without a finished result or one the AI read. At most 12.
+    Q_INVOKABLE QVariantList showAs(int line) const;
+
     // Answers a question of a line, for this line or always.
     Q_INVOKABLE void answer(int line, const QString &key, const QString &option, bool always);
     // Takes back an "always" answer; the question comes back.
@@ -142,7 +150,8 @@ public:
 
     // The suggestions for the word that ends at position (the list under
     // the cursor while typing): {start, prefix, items: [{text, kind}]},
-    // kind "name", "unit", "function" or "word"; an empty map for none.
+    // kind "name", "unit", "function", "word" or "form" (a way to show the
+    // result, behind a conversion word); an empty map for none.
     // At least two letters, the cursor at the end of the word, not in a
     // name, label or comment; a line that is a note gets none (see
     // docs/SPEC.md, "Suggestions while typing"). Taking one replaces
@@ -291,6 +300,9 @@ private:
     // AI reading of it is calculated); line itself when empty.
     QVariantMap evaluatePlain(int index, const QString &line, const Names &names,
                               const QString &choicesLine = QString()) const;
+    // The names and the block of lines above one line, as recalculate()
+    // has them when it comes to that line.
+    Names namesAbove(int line) const;
     bool aiJobStillWanted(const QString &key) const;
     bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);

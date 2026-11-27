@@ -1989,6 +1989,116 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         result.number.clear();
         return result;
     }
+    // "0,75 as fraction", "255 in hex", "5 in bin", "1,5 h as duration"
+    // (since 0.10.0): the value shown another way. Calculated as it is, so a
+    // name for the line holds the value itself, like "in %".
+    static const QRegularExpression toForm(QStringLiteral("^(.*\\S)\\s+to\\s+(fraction|hex|bin|duration)$"));
+    const QRegularExpressionMatch shownAs = toForm.match(english);
+    if (shownAs.hasMatch()) {
+        Result result = evaluate(shownAs.captured(1));
+        if (!result.ok)
+            return result;
+        const QString form = shownAs.captured(2);
+        const auto refuse = [this](const QString &why) {
+            d->lastOk = false;
+            Result refused;
+            refused.error = why;
+            return refused;
+        };
+        const QString minus(QChar(0x2212));
+        // Every digit of a whole number, in base 10 or 16 or 2.
+        const auto digits = [](mpz_srcptr z, int base) {
+            std::vector<char> buffer(mpz_sizeinbase(z, base) + 2);
+            mpz_get_str(buffer.data(), base, z);
+            QString text = QString::fromLatin1(buffer.data()).toUpper();
+            if (text.startsWith(QLatin1Char('-')))
+                text.remove(0, 1);
+            return text;
+        };
+        const bool number = !result.hasUnit && d->last.isNumber() && d->last.number().isReal();
+        // Exactly the fraction the value is; a root, pi or anything else
+        // libqalculate holds only to some digits has none.
+        const bool exact = number && d->last.number().isRational() && !d->last.number().isApproximate();
+        if (form == QLatin1String("fraction")) {
+            if (result.hasUnit || !number)
+                return refuse(QStringLiteral("Only a number without a unit can be shown as a fraction"));
+            if (!exact)
+                return refuse(QStringLiteral("No exact fraction: the value is not exact"));
+            const mpq_t &q = d->last.number().internalRational();
+            const QString numerator = digits(mpq_numref(q), 10), denominator = digits(mpq_denref(q), 10);
+            if (numerator.size() > 16 || denominator.size() > 16)
+                return refuse(QStringLiteral("No short fraction: more than 16 digits"));
+            // A whole number stays as it is shown anyway ("6/3" is 2).
+            if (denominator != QLatin1String("1"))
+                result.text = (mpq_sgn(q) < 0 ? minus : QString()) + numerator + QLatin1Char('/') + denominator;
+            result.readAs += QStringLiteral(" → fraction");
+        } else if (form == QLatin1String("hex") || form == QLatin1String("bin")) {
+            const bool hex = form == QLatin1String("hex");
+            const QString name = hex ? QStringLiteral("hex") : QStringLiteral("binary");
+            if (!exact || !d->last.number().isInteger())
+                return refuse(QStringLiteral("Only a whole number can be shown in %1").arg(name));
+            const mpq_t &q = d->last.number().internalRational();
+            if (mpz_sizeinbase(mpq_numref(q), 2) > 64)
+                return refuse(QStringLiteral("Too large to show in %1: more than 64 bits").arg(name));
+            result.text = (mpq_sgn(q) < 0 ? minus : QString()) + (hex ? QStringLiteral("0x") : QStringLiteral("0b"))
+                          + digits(mpq_numref(q), hex ? 16 : 2);
+            result.readAs += hex ? QStringLiteral(" → hexadecimal") : QStringLiteral(" → binary");
+        } else {
+            // In seconds, then days, hours, minutes and seconds, leaving out
+            // what is zero. Weeks, months and years are not used: a month
+            // and a year have no one length.
+            static Unit *const second = CALCULATOR->getUnit("s");
+            const QString noTime = QStringLiteral("Only an amount of time can be shown as a duration");
+            if (!result.time || !second)
+                return refuse(noTime);
+            MathStructure inSeconds;
+            const bool done = d->controlled([&] { inSeconds = CALCULATOR->convert(d->last, second, d->eo); });
+            QString ignored;
+            d->takeMessages(ignored);
+            if (!done || d->timedOut)
+                return refuse(QStringLiteral("Too complex"));
+            Number seconds;
+            if (inSeconds.isUnit() && inSeconds.unit() == second)
+                seconds.set(1, 1, 0);
+            else if (inSeconds.isZero())
+                seconds.clear();
+            else if (isAmountOf(inSeconds, second) && inSeconds.isMultiplication() && inSeconds[0].isNumber()
+                     && inSeconds[0].number().isReal())
+                seconds = inSeconds[0].number();
+            else
+                return refuse(noTime);
+            const bool negative = seconds.isNegative();
+            if (negative)
+                seconds.negate();
+            QStringList parts;
+            static const struct {
+                long length;
+                const char *unit;
+            } steps[] = {{86400, "d"}, {3600, "h"}, {60, "min"}};
+            for (const auto &step : steps) {
+                Number count = seconds;
+                count /= step.length;
+                count.floor();
+                if (count.isZero())
+                    continue;
+                parts << groupDigits(d->print(MathStructure(count), ShownPrecision, true)) + QLatin1Char(' ')
+                             + QLatin1String(step.unit);
+                count *= step.length;
+                seconds -= count;
+            }
+            if (!seconds.isZero() || parts.isEmpty())
+                parts << d->print(MathStructure(seconds), ShownPrecision, true) + QStringLiteral(" s");
+            if (d->timedOut)
+                return refuse(QStringLiteral("Too complex"));
+            const QString text = parts.join(QLatin1Char(' '));
+            result.text = negative ? minus + QLatin1Char('(') + text + QLatin1Char(')') : text;
+            result.readAs += QStringLiteral(" → duration");
+        }
+        // No plain number to copy or keep in the memory, as with "in %".
+        result.hasUnit = true;
+        result.number.clear();
+        return result;
+    }
     Result result;
     d->lastOk = false;
     d->startClock();

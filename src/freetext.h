@@ -12,7 +12,8 @@
 // guess: it asks, and the answer holds for this line ("this time") or for
 // every line from now on ("always", kept in calc's settings).
 struct FreeTextQuestion {
-    // "comma3" (1,000), "dot3" (1.000), "pfund", or "bits:<word>" (kb, Mb, ...).
+    // "comma3" (1,000), "dot3" (1.000), "pfund", "bits:<word>" (kb, Mb, ...),
+    // "inch" (5 in cm) or "date" (1/2/2026, 2026-02-01).
     QString key;
     // What is asked about, as typed: "“1,000”".
     QString subject;
@@ -72,6 +73,9 @@ public:
         QString refusedEnglish;
         // The word is a constant ("pi"), not a unit.
         bool refusedConstant = false;
+        // "1/2/2026" or "2026-02-01" that the user said is a date, as typed:
+        // the notepad calculates no dates, so nothing may be calculated.
+        QString date;
     };
 
     // What the lines above a line say about its words.

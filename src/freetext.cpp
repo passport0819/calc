@@ -292,6 +292,19 @@ const Dictionary &words() {
     return d;
 }
 
+// Other ways to show a result, typed as the target of a conversion ("as
+// fraction", "in hex", "als Dauer"), and what Qalc is asked for. They are in
+// no dictionary: anywhere else the words are not understood, and they may
+// name a line ("Dauer = 3 h").
+const QHash<QString, QString> &shownForms() {
+    static const QHash<QString, QString> forms = {
+        {"bruch", "fraction"},     {"fraction", "fraction"}, {"hex", "hex"},          {"hexadezimal", "hex"},
+        {"hexadecimal", "hex"},    {"binär", "bin"},         {"binary", "bin"},       {"bin", "bin"},
+        {"dauer", "duration"},     {"duration", "duration"},
+    };
+    return forms;
+}
+
 struct Token {
     QString text;     // as typed
     QString english;  // what it becomes
@@ -926,6 +939,69 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         }
     }
 
+    // "1/2/2026", "31/12/2026", "2026-02-01" (since 0.10.0): written tight
+    // like a date, with a day, a month and a year that exist, the line may
+    // be two divisions or subtractions, as it was read until 0.9.0, or a
+    // date, which the notepad does not calculate. Calc asks. Not where the
+    // spelling goes on ("1/2/2026/2") or has spaces ("1 / 2 / 2026").
+    for (int i = 0; i + 4 < tokens.size(); ++i) {
+        auto digits = [&tokens](int at, int from, int to) {
+            const Token &t = tokens.at(at);
+            if (t.space || t.kind != Kind::Number || t.text.size() < from || t.text.size() > to)
+                return -1;
+            int value = 0;
+            for (const QChar c : t.text) {
+                if (c < QLatin1Char('0') || c > QLatin1Char('9'))
+                    return -1;
+                value = value * 10 + c.digitValue();
+            }
+            return value;
+        };
+        auto sign = [&tokens](int at, const char *typed) { return !tokens.at(at).space && tokens.at(at).text == QLatin1String(typed); };
+        // Nothing glued on in front or behind.
+        const bool begins = i == 0 || tokens.at(i - 1).space || tokens.at(i - 1).kind == Kind::Open;
+        const bool ends = i + 5 >= tokens.size() || tokens.at(i + 5).space || tokens.at(i + 5).kind == Kind::Close;
+        if (!begins || !ends)
+            continue;
+        auto year = [](int y) { return y >= 1900 && y <= 2100; };
+        bool slashes = false, dashes = false;
+        if (sign(i + 1, "/") && sign(i + 3, "/")) {
+            const int a = digits(i, 1, 2), b = digits(i + 2, 1, 2), y = digits(i + 4, 4, 4);
+            slashes = year(y) && a >= 1 && b >= 1 && ((a <= 31 && b <= 12) || (a <= 12 && b <= 31));
+        } else if (sign(i + 1, "-") && sign(i + 3, "-")) {
+            const int y = digits(i, 4, 4), m = digits(i + 2, 2, 2), d = digits(i + 4, 2, 2);
+            dashes = year(y) && m >= 1 && m <= 12 && d >= 1 && d <= 31;
+        }
+        if (!slashes && !dashes)
+            continue;
+        QString typed;
+        for (int j = i; j <= i + 4; ++j)
+            typed += tokens.at(j).text;
+        const QString key = QStringLiteral("date");
+        const QString choice = choices.value(key);
+        if (choice == QLatin1String("calculation") || choice == QLatin1String("date")) {
+            if (!out.answered.contains(key))
+                out.answered << key;
+            if (choice == QLatin1String("date") && out.date.isEmpty())
+                out.date = typed;
+        } else {
+            bool asked = false;
+            for (const FreeTextQuestion &q : std::as_const(out.questions))
+                asked = asked || q.key == key;
+            if (!asked) {
+                FreeTextQuestion q;
+                q.key = key;
+                q.subject = QStringLiteral("“%1”").arg(typed);
+                q.options = {QStringLiteral("calculation"), QStringLiteral("date")};
+                const QString between = slashes ? QStringLiteral(" ÷ ") : QStringLiteral(" − ");
+                q.labels = {tokens.at(i).text + between + tokens.at(i + 2).text + between + tokens.at(i + 4).text,
+                            QStringLiteral("a date")};
+                out.questions << q;
+            }
+        }
+        i += 4;
+    }
+
     // A currency is a unit once calc has a rate for it; otherwise it stays
     // a currency and the line says that there is no rate.
     for (Token &t : tokens)
@@ -1234,6 +1310,17 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 tokens[i].kind = Kind::Unknown;
                 break;
             }
+            // "0,75 as fraction", "255 in hex", "1,5 h als Dauer" (since
+            // 0.10.0): another way to show the result. Only as the whole
+            // target at the very end of the line, and never the inch; Qalc
+            // works it out. Anywhere else the word stays not understood.
+            if (pass == 0 && target >= 0 && tokens.at(target).kind == Kind::Unknown
+                && nextSolid(tokens, target + 1) < 0 && shownForms().contains(lower(tokens.at(target).text))) {
+                tokens[target].kind = Kind::Unit;
+                tokens[target].english = shownForms().value(lower(tokens.at(target).text));
+                conversion = i;
+                break;
+            }
             if (pass == 0 && !percent)
                 continue;
             if (percent) {
@@ -1335,6 +1422,45 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
             out.conversionAt = t.at;
         } else {
             t.kind = Kind::Unknown;
+        }
+    }
+
+    // "5 in cm", "12 in mm" (since 0.10.0): one typed number, "in", one unit
+    // of length and nothing else. The number has no unit, so until 0.9.0 the
+    // line was refused; "in" may as well be the inch (5 in = 12.7 cm). Calc
+    // asks. A name is no typed number ("a in cm"), and any other conversion
+    // word is none of the inch ("5 to cm").
+    if (conversion >= 0 && lower(tokens.at(conversion).text) == QLatin1String("in") && unitRatio()) {
+        const int number = previousSolid(tokens, conversion - 1);
+        const int target = nextSolid(tokens, conversion + 1);
+        if (number >= 0 && tokens.at(number).kind == Kind::Number && !tokens.at(number).english.isEmpty()
+            && previousSolid(tokens, number - 1) < 0 && target >= 0 && tokens.at(target).kind == Kind::Unit
+            && nextSolid(tokens, target + 1) < 0
+            // "5 in in" is no question of which "in": refused as before.
+            && tokens.at(target).english != QLatin1String("in")
+            && unitRatio()(QStringLiteral("in"), tokens.at(target).english) > 0) {
+            const QString key = QStringLiteral("inch");
+            const QString choice = choices.value(key);
+            if (choice == QLatin1String("inches") || choice == QLatin1String("number")) {
+                if (!out.answered.contains(key))
+                    out.answered << key;
+                // As "5 in in cm" typed in its place.
+                if (choice == QLatin1String("inches"))
+                    tokens[number].english += QStringLiteral(" in");
+            } else {
+                bool asked = false;
+                for (const FreeTextQuestion &q : std::as_const(out.questions))
+                    asked = asked || q.key == key;
+                if (!asked) {
+                    FreeTextQuestion q;
+                    q.key = key;
+                    q.subject = QStringLiteral("“%1 in”").arg(tokens.at(number).text);
+                    q.options = {QStringLiteral("inches"), QStringLiteral("number")};
+                    q.labels = {QStringLiteral("%1 inches").arg(tokens.at(number).text),
+                                QStringLiteral("%1 without a unit").arg(tokens.at(number).text)};
+                    out.questions << q;
+                }
+            }
         }
     }
 
