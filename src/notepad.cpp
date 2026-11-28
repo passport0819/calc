@@ -332,7 +332,9 @@ Notepad::Notepad(const QString &settingsPath, QObject *parent)
     : QObject(parent), m_slotBase(s_nextSlotBase), m_settingsPath(defaultSettingsPath(settingsPath)),
       m_aiModel(Ai::defaultModel()), m_aiCachePath(defaultAiCachePath(settingsPath)) {
     s_nextSlotBase += SlotsPerNotepad;
-    m_sheets.append(Sheet{QStringLiteral("Sheet 1")});
+    Sheet first;
+    first.title = QStringLiteral("Sheet 1");
+    m_sheets.append(first);
     loadSettings();
     loadAiCache();
     recalculate(0);
@@ -2101,7 +2103,9 @@ int Notepad::addSheet(int cursorPosition) {
     if (m_sheets.size() >= MaxSheets)
         return -1;
     storeSheet(cursorPosition);
-    m_sheets.append(Sheet{freeSheetTitle()});
+    Sheet sheet;
+    sheet.title = freeSheetTitle();
+    m_sheets.append(sheet);
     showSheet(int(m_sheets.size()) - 1);
     emit stateChanged();
     return m_currentSheet;
@@ -2203,7 +2207,9 @@ QVariantList Notepad::showAs(int line) const {
     bool converted = false;
     {
         const Resolved resolved = resolve(lineText.mid(parts.exprStart, calculated - parts.exprStart), namesFor(lineText));
-        const int at = FreeText::translate(resolved.text, choicesFor(lineText), resolved.context).conversionAt;
+        const FreeText::Translation read = FreeText::translate(resolved.text, choicesFor(lineText), resolved.context);
+        // "5 in cm" answered as inches: the target follows "5 in".
+        const int at = read.conversionBaseEnd > 0 ? read.conversionBaseEnd : read.conversionAt;
         const int typedAt = at > 0 ? resolved.typedAt(at) : -1;
         if (typedAt > 0) {
             calculated = parts.exprStart + typedAt;
@@ -2285,6 +2291,25 @@ QVariantList Notepad::showAs(int line) const {
             break;
     }
     return entries;
+}
+
+QVariantMap Notepad::useShowAs(int line, const QVariantMap &entry) {
+    if (line < 0 || line >= m_lineTexts.size())
+        return {};
+    const QString text = m_lineTexts.at(line);
+    const int base = lineStart(line);
+    const int start = entry.value("start").toInt() - base;
+    const int end = entry.value("end").toInt() - base;
+    if (!entry.contains("start") || !entry.contains("end") || start < 0 || end < start || end > text.size())
+        return {};
+    // As aiReplacement() does: the answers are kept by line text.
+    const QString changed = QString(text).replace(start, end - start, entry.value("text").toString());
+    const QMap<QString, QString> once = m_lineChoices.value(text);
+    if (changed == text || once.isEmpty())
+        return entry;
+    for (auto it = once.cbegin(); it != once.cend(); ++it)
+        m_lineChoices[changed].insert(it.key(), it.value());
+    return entry;
 }
 
 QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionStart, int selectionEnd) const {

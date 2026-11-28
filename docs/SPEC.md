@@ -906,7 +906,12 @@ end of a line, after any of the conversion words ("in", "als", "as", "to",
   minutes and seconds, leaving out what is zero: "1,5 h as duration" =
   "1 h 30 min", "3725 s" = "1 h 2 min 5 s", "51 h" = "2 d 3 h", "90,5 s" =
   "1 min 30.5 s", "0 s" = "0 s"; a negative time is "−(1 h 30 min)". Weeks,
-  months and years are not used (a week is "7 d"). The notepad reads what it
+  months and years are not used (a week is "7 d"). The seconds are first
+  rounded to the 16 significant digits shown, so a value a hair off comes
+  out whole and 60 s carry over: "√2² × 60 s" = "2 min",
+  "3599.99999999999999999 s" = "1 h". When those digits do not reach down to
+  a second (from 10^16 s on), only days are shown, as a decimal number
+  ("1e25 s" = "1.157407407407407e+20 d"). The notepad reads what it
   shows back as the same time. Refused: everything that is no amount of
   time ("Only an amount of time can be shown as a duration").
 
@@ -931,7 +936,11 @@ that differs from what the line shows and from the entries before it; at
 most 12 entries. Choosing one writes the conversion into the line as text
 ("5 km" becomes "5 km in mi"): after what the line calculates, in front of
 a comment, in place of a conversion that is already there and of a trailing
-"=". The line is then read and calculated like any typed line, and Ctrl+Z
+"=". "5 in cm" answered as inches converts "5 in": a new unit goes behind
+the "in" ("5 in in mm"), and no plain number is offered. The line's "this
+time" answers go with its new text, so "1,000 m" answered as thousands
+becomes "1,000 m in mm" = 1,000,000 mm without asking again
+(`Notepad::useShowAs`). The line is then read and calculated like any typed line, and Ctrl+Z
 takes it back (two steps where something was replaced, as with the keys).
 No menu for a line without a finished result or one the AI read; a line
 that is only "Summe" or "Mittel" has "Copy result" alone, since such a line
@@ -948,7 +957,9 @@ Above the notepad a bar holds the notepad's menu ("⋯", at the right):
   line as code so nothing typed turns into formatting) and CSV for
   spreadsheets (*.csv: RFC 4180 with a header row, comma, CRLF). The ending
   of the file name decides the kind; a name typed without an ending gets the
-  one of the kind chosen in the dialog. Files are UTF-8 without a byte order
+  one of the kind chosen in the dialog. Only .txt, .md, .markdown and .csv
+  (in any case) count as an ending: "Budget 1.5" saved as CSV is
+  "Budget 1.5.csv". Files are UTF-8 without a byte order
   mark and are written whole or not at all (`Notepad::saveExport`).
 - Only a finished result is in the result column (state `ok`). A line that
   is an error, a question, being asked about or half typed (`partial`) has

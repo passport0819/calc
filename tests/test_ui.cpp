@@ -1788,6 +1788,27 @@ private slots:
         QFile md(m_dir.filePath("out/table.md"));
         QVERIFY(md.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(md.readAll()), QString("| Line | Result |\n| --- | ---: |\n| `2 + 3` | 5 |\n"));
+        // F-004: a dot in the name is no ending ("Budget 1.5", a date);
+        // only .txt, .md, .markdown and .csv are, in any case.
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Budget 1.5"))),
+                                          Q_ARG(QVariant, 2)));
+        settle();
+        QFile dotted(m_dir.filePath("out/Budget 1.5.csv"));
+        QVERIFY(dotted.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(dotted.readAll()), QString("Line,Result\r\n2 + 3,5\r\n"));
+        QVERIFY(!QFile::exists(m_dir.filePath("out/Budget 1.5")));
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Bill 27.11.2026"))),
+                                          Q_ARG(QVariant, 1)));
+        settle();
+        QVERIFY(QFile::exists(m_dir.filePath("out/Bill 27.11.2026.md")));
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Table.CSV"))),
+                                          Q_ARG(QVariant, 0)));
+        settle();
+        QVERIFY(QFile::exists(m_dir.filePath("out/Table.CSV")));
+        QVERIFY(!QFile::exists(m_dir.filePath("out/Table.CSV.txt")));
         // A folder that is not there.
         QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
                                           Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("gone/notes.txt"))),
@@ -2389,6 +2410,27 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
     }
 
+    // F-003: a "this time" answer stays with the line when the result
+    // menu writes a conversion into it.
+    void resultMenuKeepsTheAnswer() {
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        freshNotepad();
+        type("1,000 m");
+        QCOMPARE(resultOf(0), QString("?"));
+        clickKey("answer_thousands");
+        QCOMPARE(resultOf(0), QString("1 km"));
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(resultMenuEntry("mm"));
+        click(resultMenuEntry("mm"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("1,000 m in mm"));
+        QCOMPARE(resultOf(0), QString("1,000,000 mm"));
+        QVERIFY(!find("key_answer_thousands"));
+    }
+
     // G155 by click: "5 in cm" and "1/2/2026" ask, and each answer does
     // what its button says; the buttons fit the bar at 320 px.
     void otherReadingsByClick() {
@@ -2413,6 +2455,17 @@ private slots:
         QCOMPARE(resultOf(0), QString("12.7 cm"));
         QVERIFY(!find("key_answer_inches"));
         QCOMPARE(focusName(), QString("notepad"));
+        // F-002, F-003: the result menu keeps the inches and the answer.
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(!resultMenuEntry("Decimal"));
+        QVERIFY(resultMenuEntry("mm"));
+        click(resultMenuEntry("mm"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(resultOf(0), QString("127 mm"));
+        QVERIFY(!find("key_answer_inches"));
+        QCOMPARE(notepadText(), QString("5 in in mm"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
 
         press(Qt::Key_Return);
         type("1/2/2026");
@@ -4783,7 +4836,7 @@ private slots:
             press(Qt::Key_Up);
             save("standard-ai");
             // The cursor on an empty line: every AI line still says what happened (G91, G92).
-            server.setReplies({{200, completion(R"({"understood": false, "expression": ""})")}});
+            server.setReplies({{200, completion(R"({"understood": false, "expression": ""})"), 0, {}}});
             press(Qt::Key_Down);
             press(Qt::Key_End);
             press(Qt::Key_Return);

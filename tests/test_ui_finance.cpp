@@ -676,6 +676,35 @@ private slots:
         unfocus();
     }
 
+    // F-010: a picker reached with Tab scrolls into view like a field.
+    void pickersScrollIntoView() {
+        setMode("finance");
+        fill(Finance::Compound, {});
+        resize(320, 220);
+        settle();
+        QQuickItem *f = flick();
+        QVERIFY(f->property("interactive").toBool());
+        const auto visible = [this, f](const char *name) {
+            QQuickItem *item = find(name);
+            const QRectF r = item->mapRectToItem(f, QRectF(0, 0, item->width(), item->height()));
+            return r.top() >= -0.5 && r.bottom() <= f->height() + 0.5;
+        };
+        f->setProperty("contentY", f->property("contentHeight").toReal() - f->height());
+        settle();
+        QVERIFY(!visible("key_fincalc"));
+        find("key_fincalc")->forceActiveFocus(Qt::TabFocusReason);
+        settle();
+        QVERIFY(visible("key_fincalc"));
+        f->setProperty("contentY", 0);
+        settle();
+        if (!visible("key_compounding")) {
+            find("key_compounding")->forceActiveFocus(Qt::TabFocusReason);
+            settle();
+            QVERIFY(visible("key_compounding"));
+        }
+        unfocus();
+    }
+
     // The help lists Finance's keys and Alt+5.
     void helpNamesFinance() {
         QObject *help = root()->findChild<QObject *>("help");

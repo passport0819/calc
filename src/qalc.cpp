@@ -2070,12 +2070,38 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             const bool negative = seconds.isNegative();
             if (negative)
                 seconds.negate();
+            // Round to the shown precision before splitting: libqalculate
+            // may hand over an interval or a value a hair off ("√2² × 60 s"),
+            // and splitting that first gives "1.5 min 30 s" or "59 min 60 s".
+            // Rounded first, 60 s carry over into a minute by themselves.
+            // When the precision does not reach down to a second, only
+            // days are shown, as a decimal number.
+            bool onlyDays = false;
+            if (!seconds.isZero()) {
+                seconds.intervalToMidValue();
+                Number order = seconds;
+                order.log(10);
+                order.floor();
+                const long exponent = order.isInteger() ? order.lintValue() - ShownPrecision + 1 : 0;
+                const Number scale(1, 1, exponent);
+                seconds /= scale;
+                seconds.round();
+                seconds *= scale;
+                onlyDays = exponent > 0;
+            }
             QStringList parts;
+            if (onlyDays) {
+                seconds /= 86400;
+                parts << groupDigits(d->print(MathStructure(seconds), ShownPrecision, true)) + QStringLiteral(" d");
+                seconds.clear();
+            }
             static const struct {
                 long length;
                 const char *unit;
             } steps[] = {{86400, "d"}, {3600, "h"}, {60, "min"}};
             for (const auto &step : steps) {
+                if (onlyDays)
+                    break;
                 Number count = seconds;
                 count /= step.length;
                 count.floor();

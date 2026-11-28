@@ -1445,8 +1445,10 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 if (!out.answered.contains(key))
                     out.answered << key;
                 // As "5 in in cm" typed in its place.
-                if (choice == QLatin1String("inches"))
+                if (choice == QLatin1String("inches")) {
                     tokens[number].english += QStringLiteral(" in");
+                    out.conversionBaseEnd = tokens.at(conversion).at + int(tokens.at(conversion).text.size());
+                }
             } else {
                 bool asked = false;
                 for (const FreeTextQuestion &q : std::as_const(out.questions))

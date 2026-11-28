@@ -409,6 +409,9 @@ void RateTable::onReply(Feed &feed, QNetworkReply *reply) {
     feed.failed = !ok;
     if (older) {
         feed.fetchedAt = QDateTime::currentDateTimeUtc();
+        // The source answers again: the notepad stops saying "offline".
+        if (wasFailed && !feed.rates.isEmpty())
+            rebuild();
     } else if (ok) {
         feed.rates = loaded.rates;
         feed.date = loaded.date;

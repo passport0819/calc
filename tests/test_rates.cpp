@@ -414,7 +414,7 @@ private slots:
         QScopedPointer<RateTable> t(table(dir.path(), QDateTime::currentDateTimeUtc(), old.toString(Qt::ISODate),
                                           old.toString(Qt::ISODate)));
         // Files 46 days old as well, like rates that were never refreshed.
-        for (const QString &name : {"eurofxref-daily.xml", "rates.json", "btc.json"}) {
+        for (const QString &name : QStringList{"eurofxref-daily.xml", "rates.json", "btc.json"}) {
             QFile file(t->qalculateDir() + "/" + name);
             QVERIFY(file.open(QIODevice::ReadWrite));
             QVERIFY(file.setFileTime(QDateTime::currentDateTime().addDays(-46), QFileDevice::FileModificationTime));
@@ -476,7 +476,7 @@ private slots:
         // are never read, wherever HOME and XDG_DATA_HOME point.
         QTemporaryDir dir, home;
         QVERIFY(QDir().mkpath(home.filePath(".local/share/qalculate")));
-        for (const QString &sub : {".local/share/qalculate/rates.json", ".local/share/qalculate/eurofxref-daily.xml"})
+        for (const QString &sub : QStringList{".local/share/qalculate/rates.json", ".local/share/qalculate/eurofxref-daily.xml"})
             writeFile(home.filePath(sub), sub.endsWith("json")
                                               ? QByteArray("{\"date\":\"2026-11-14\",\"eur\":{\"usd\":999,\"chf\":999}}")
                                               : QByteArray("<Cube time='2026-11-14'><Cube currency='USD' rate='999'/></Cube>"));
@@ -590,7 +590,7 @@ private slots:
         QVERIFY(cache.open(QIODevice::ReadOnly));
         const QByteArray before = cache.readAll();
         cache.close();
-        delete t.take();
+        t.reset();
         writeFile(server.filePath("ecb.json"), ecbAnswer);
         writeFile(server.filePath("market.json"), marketAnswer);
         RateTable rates(dir.path(), QUrl::fromLocalFile(server.filePath("ecb.json")),
@@ -611,7 +611,7 @@ private slots:
     void olderAnswerKeepsTheRates() {
         QTemporaryDir dir, server;
         QScopedPointer<RateTable> t(table(dir.path(), QDateTime::currentDateTimeUtc().addDays(-2)));
-        delete t.take();
+        t.reset();
         writeFile(server.filePath("ecb.json"),
                   ecbJson("2026-11-01", QDateTime(), QJsonObject{{"USD", 9.0}, {"CHF", 9.0}, {"GBP", 9.0}, {"JPY", 9.0}}));
         writeFile(server.filePath("market.json"), marketJson("2026-11-01", QDateTime(), marketRates()));
@@ -631,7 +631,7 @@ private slots:
         QCOMPARE(t->find("USD")->source, RateTable::Market);
         QCOMPARE(t->find("USD")->text, QString("7"));
         QCOMPARE(t->find("CHF")->source, RateTable::Ecb); // the market has no CHF
-        delete t.take();
+        t.reset();
         // A weekend apart: the ECB still wins.
         QTemporaryDir dir2;
         QScopedPointer<RateTable> t2(table(dir2.path(), QDateTime::currentDateTimeUtc(), "2026-11-13", "2026-11-15"));
@@ -1056,6 +1056,31 @@ private slots:
         QTRY_COMPARE(pad.lines().at(0).toMap().value("ratesState").toString(), QString("offline"));
         QCOMPARE(pad.lines().at(0).toMap().value("state").toString(), QString("ok"));
         QCOMPARE(pad.lines().at(1).toMap().value("ratesState").toString(), QString());
+    }
+
+    // F-005: a source that answers again with older rates (a cache on the
+    // way) is reachable again, and the notepad hears of it too.
+    void olderAnswerEndsOffline() {
+        QTemporaryDir dir, server;
+        const QString today = RateTable::today().toString(Qt::ISODate);
+        writeFile(dir.filePath("rates.json"), ecbJson(today, QDateTime::currentDateTimeUtc(), ecbRates()));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson(today, QDateTime::currentDateTimeUtc().addDays(-2), marketRates()));
+        const QString market = server.filePath("market.json");
+        RateTable rates(dir.path(), QUrl::fromLocalFile(server.filePath("none.json")), QUrl::fromLocalFile(market),
+                        QString());
+        Notepad pad(dir.filePath("settings.json"));
+        connect(&rates, &RateTable::ratesChanged, &pad, &Notepad::ratesChanged);
+        pad.setText("100 AFN in EUR");
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(rates.offline("AFN"));
+        QTRY_COMPARE(pad.lines().at(0).toMap().value("ratesState").toString(), QString("offline"));
+        // The market answers again, with rates older than those in use.
+        writeFile(market, marketJson(RateTable::today().addDays(-5).toString(Qt::ISODate), QDateTime(), marketRates()));
+        rates.refreshIfStale();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(!rates.offline("AFN"));
+        QTRY_COMPARE(pad.lines().at(0).toMap().value("ratesState").toString(), QString());
     }
 
     // G161: offline wins over outdated (it is the reason), and the rates

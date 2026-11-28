@@ -47,3 +47,24 @@
   the parallel notepad branches.
 - Resume: `bin/test` (one class: `CALC_ONLY=SheetTests bin/test`,
   `CALC_ONLY=UiTests bin/test sheetsFitAt320`).
+
+## Review round 1 fixes (Antigravity findings on 0.10.0)
+
+- Done: F-001 duration rounded to the shown precision before splitting
+  (`src/qalc.cpp`), F-002 "5 in cm" read as inches keeps "5 in" in the
+  result menu (`FreeText::Translation::conversionBaseEnd`), F-003 "this
+  time" answers follow a menu choice (`Notepad::useShowAs`, wired in
+  `src/StandardPage.qml`), F-005 an older rate answer ends "offline" in the
+  notepad (`src/ratetable.cpp`), F-004 only .txt/.md/.markdown/.csv count
+  as an ending when saving, F-008 desktop entry (finance, no duplicate
+  keywords; `desktop-file-validate` clean), F-009 compiler warnings in
+  `src/notepad.cpp` and the tests, F-010 the two finance pickers scroll into
+  view on Tab. F-006 left as it is (an empty start does not happen: the
+  rates bundled with libqalculate are loaded first), F-007 rejected (this
+  file belongs in git). Tests first for each, failure seen before the fix.
+- `build/triple.sh fix1`: 3743 passed, 0 failed, 5 skipped in each of the
+  three runs (in a row twice, all 23 classes at once).
+- Next step: CodeRabbit on these fixes only (`--base-commit de7198c`),
+  then the Antigravity re-audit.
+- Resume: `bin/test` (classes: `CALC_ONLY=ShowAsTests`, `RateTests`,
+  `UiTests`, `FinanceUiTests`).

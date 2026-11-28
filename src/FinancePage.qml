@@ -65,6 +65,8 @@ Item {
                     finance.calculation = index
                     currentIndex = Qt.binding(() => finance.calculation)
                 }
+                // F-010: with Tab, also a picker scrolls into view.
+                onActiveFocusChanged: if (activeFocus) page.reveal(this)
                 Accessible.name: qsTr("Calculation")
             }
 
@@ -114,6 +116,8 @@ Item {
                             finance.compounding = index
                             currentIndex = Qt.binding(() => finance.compounding)
                         }
+                        // F-010: with Tab, also a picker scrolls into view.
+                        onActiveFocusChanged: if (activeFocus) page.reveal(this)
                         Accessible.name: qsTr("Compounding")
                     }
                 }

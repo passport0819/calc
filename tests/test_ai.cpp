@@ -1294,7 +1294,7 @@ private slots:
         for (const QJsonValue &v : provider["only"].toArray())
             only << v.toString();
         QCOMPARE(only, Ai::allowedProviders());
-        for (const QString &banned : {"siliconflow", "novita", "alibaba", "deepseek", "moonshotai", "z-ai", "minimax",
+        for (const QString &banned : QStringList{"siliconflow", "novita", "alibaba", "deepseek", "moonshotai", "z-ai", "minimax",
                                       "baidu", "tencent", "parasail", "primeintellect", "venice"})
             QVERIFY2(!only.contains(banned), qPrintable(banned));
         QCOMPARE(body["model"].toString(), QString("google/gemma-4-26b-a4b-it"));

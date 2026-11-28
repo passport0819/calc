@@ -119,6 +119,11 @@ public:
     // calc calculates, and only what differs from the result now; nothing
     // for a line without a finished result or one the AI read. At most 12.
     Q_INVOKABLE QVariantList showAs(int line) const;
+    // Called with the entry of showAs() the menu writes into the line:
+    // the "this time" answers of the line go with its new text, so calc
+    // does not ask again. Returns the entry, or nothing when it no longer
+    // fits the line.
+    Q_INVOKABLE QVariantMap useShowAs(int line, const QVariantMap &entry);
 
     // Answers a question of a line, for this line or always.
     Q_INVOKABLE void answer(int line, const QString &key, const QString &option, bool always);

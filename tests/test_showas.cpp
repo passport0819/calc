@@ -148,6 +148,13 @@ private slots:
         QTest::newRow("zero") << "0 s as duration" << "0 s";
         QTest::newRow("negative") << "30 min - 2 h as duration" << "−(1 h 30 min)";
         QTest::newRow("many days") << "1000 h as duration" << "41 d 16 h";
+        // F-001: a result that is not exact is rounded to the shown
+        // precision first, and 60 s carry over into a minute.
+        QTest::newRow("not exact, two minutes") << "sqrt(2)^2 * 60 s as duration" << "2 min";
+        QTest::newRow("not exact, one minute") << "sin(30) * 2 min as duration" << "1 min";
+        QTest::newRow("just under an hour") << "3599.99999999999999999 s as duration" << "1 h";
+        QTest::newRow("just under a day") << "86399.99999999999999999 s as duration" << "1 d";
+        QTest::newRow("too long for hours") << "1e25 s as duration" << "1.157407407407407e+20 d";
     }
     void typedDuration() {
         QFETCH(QString, text);
@@ -345,6 +352,51 @@ private slots:
         QCOMPARE(applied(pad, 2, "m").split('\n').at(2), QString("5 km in m"));
         QCOMPARE(applied(pad, 3, "m").split('\n').at(3), QString("5 km + 3 km in m"));
         QVERIFY(offers(pad, 4).isEmpty() || !offers(pad, 4).join(' ').contains("Fraction"));
+    }
+
+    // F-002: "5 in cm" answered as inches keeps the inches: no plain
+    // number on offer, and another length is still 5 inches.
+    void inchesStayInches() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        pad.setText("5 in cm");
+        pad.answer(0, "inch", "inches", false);
+        QCOMPARE(shown(pad.lines().constFirst().toMap()), QString("12.7 cm"));
+        const QStringList entries = offers(pad, 0);
+        QVERIFY2(!entries.isEmpty(), "no offers");
+        for (const QString &entry : entries) {
+            QVERIFY2(!entry.startsWith("Decimal") && !entry.startsWith("Hexadecimal") && !entry.startsWith("Binary")
+                         && !entry.startsWith("Fraction"),
+                     qPrintable(entries.join(" | ")));
+        }
+        QVERIFY2(entries.contains("mm → 127 mm"), qPrintable(entries.join(" | ")));
+        pad.setText(applied(pad, 0, "mm"));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("ok"));
+        QCOMPARE(shown(pad.lines().constFirst().toMap()), QString("127 mm"));
+    }
+
+    // F-003: a "this time" answer goes with the line when the menu writes
+    // a conversion into it; calc does not ask again.
+    void menuKeepsThisTimeAnswers() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        pad.setText("1,000 m");
+        pad.answer(0, "comma3", "thousands", false);
+        QCOMPARE(shown(pad.lines().constFirst().toMap()), QString("1 km"));
+        QVariantMap mm;
+        for (const QVariant &entry : pad.showAs(0))
+            if (entry.toMap().value("label").toString() == QLatin1String("mm"))
+                mm = entry.toMap();
+        QVERIFY2(!mm.isEmpty(), qPrintable(offers(pad, 0).join(" | ")));
+        const QVariantMap used = pad.useShowAs(0, mm);
+        QCOMPARE(used.value("text").toString(), mm.value("text").toString());
+        pad.setText(applied(pad, 0, "mm"));
+        QCOMPARE(pad.text(), QString("1,000 m in mm"));
+        QCOMPARE(pad.lines().constFirst().toMap().value("state").toString(), QString("ok"));
+        QCOMPARE(shown(pad.lines().constFirst().toMap()), QString("1,000,000 mm"));
+        // Nothing for a line that is not there or an entry outside the line.
+        QVERIFY(pad.useShowAs(5, mm).isEmpty());
+        QVariantMap outside = mm;
+        outside["end"] = 100;
+        QVERIFY(pad.useShowAs(0, outside).isEmpty());
     }
 
     void currencyOffers() {

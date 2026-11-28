@@ -82,7 +82,7 @@ private slots:
     }
 
     void sumWords() {
-        for (const QString &word : {"Summe", "sum", "Total", "gesamt", "insgesamt"}) {
+        for (const QString &word : QStringList{"Summe", "sum", "Total", "gesamt", "insgesamt"}) {
             Notepad pad(m_dir.filePath("none.json"));
             pad.setText(QStringLiteral("3\n4\n%1").arg(word));
             QCOMPARE(result(pad, 2), QString("7"));
@@ -103,7 +103,7 @@ private slots:
     }
 
     void average() {
-        for (const QString &word : {"Mittel", "Durchschnitt", "average", "Mittelwert"}) {
+        for (const QString &word : QStringList{"Mittel", "Durchschnitt", "average", "Mittelwert"}) {
             Notepad pad(m_dir.filePath("none.json"));
             pad.setText(QStringLiteral("2\n4\n%1").arg(word));
             QCOMPARE(result(pad, 2), QString("3"));

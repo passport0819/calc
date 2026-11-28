@@ -57,6 +57,10 @@ public:
         // Where the conversion word ("in", "to", "→") starts in the input;
         // -1 without a conversion.
         int conversionAt = -1;
+        // Where what the conversion converts ends, when that is not at the
+        // conversion word: "5 in cm" read as inches converts "5 in", so a
+        // new target goes behind the "in" ("5 in in mm"). -1 otherwise.
+        int conversionBaseEnd = -1;
         // A clock time in hours was read ("1:30 h"): a time the line comes
         // to is shown in hours (1.5 h), unless a conversion says otherwise.
         bool clockHours = false;

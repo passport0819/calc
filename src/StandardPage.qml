@@ -42,12 +42,14 @@ Item {
     // conversion into the line, as if it had been typed there.
     property string resultMenuText: ""
     property var resultMenuEntries: []
+    property int resultMenuLine: -1
     function openResultMenu(line, item, x, y) {
         const map = notepad.lines[line]
         if (page.blocked || !map || map.state !== "ok" || !map.result)
             return
         sheetMenu.close()
         resultMenuText = map.result
+        resultMenuLine = line
         resultMenuEntries = notepad.showAs(line)
         // Where it was asked for, moved left and up as far as it takes to
         // lie inside the page (the menu is wider than the result column).
@@ -69,11 +71,13 @@ Item {
     }
 
     // The ending the chosen kind of file has, for a name typed without one.
+    // Only an ending calc writes counts as one: "Budget 1.5" or "Bill
+    // 27.11.2026" have none and get the chosen one.
     readonly property var exportSuffixes: ["txt", "md", "csv"]
     function exportTarget(file, filterIndex) {
         const text = file.toString()
         const name = text.substring(text.lastIndexOf("/") + 1)
-        if (name.indexOf(".") > 0)
+        if (/\.(txt|md|markdown|csv)$/i.test(name))
             return file
         return Qt.url(text + "." + exportSuffixes[Math.max(0, Math.min(2, filterIndex))])
     }
@@ -203,8 +207,10 @@ Item {
                 }
                 Accessible.name: qsTr("Show as %1: %2").arg(modelData.label).arg(modelData.result)
                 onTriggered: {
-                    const e = modelData
-                    page.replaceText(e.start, e.end, e.text, e.cursor)
+                    // The line's "this time" answers go with its new text.
+                    const e = notepad.useShowAs(page.resultMenuLine, modelData)
+                    if (e.start !== undefined)
+                        page.replaceText(e.start, e.end, e.text, e.cursor)
                 }
             }
             onObjectAdded: (index, object) => resultMenu.insertItem(index + 1, object)
