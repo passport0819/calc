@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Arch container: same Qt 6 and libqalculate versions as the target system.
+    container: archlinux:latest
+    steps:
+      - name: Install build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git qt6-base qt6-declarative \
+            libqalculate libsecret mpfr gmp dbus ttf-dejavu
+      - uses: actions/checkout@v4
+      - name: Build and test (offscreen)
+        env:
+          CI: "true"
+        # Run as a normal user: root ignores file permissions, which the
+        # session test needs to simulate a save that fails.
+        run: |
+          useradd -m tester
+          chown -R tester "$GITHUB_WORKSPACE"
+          su tester -c "CI=true dbus-run-session -- bin/test"
