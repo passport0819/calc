@@ -110,6 +110,36 @@ private slots:
         }
     }
 
+    // "Summe in h", "Mittel in km": the sum or the average, converted.
+    void sumWithAConversion() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("30 min\n90 min\nSumme in h");
+        QCOMPARE(result(pad, 2), QString("2 h"));
+        pad.setText("2 km\n4000 m\nMittel in km");
+        QCOMPARE(result(pad, 2), QString("3 km"));
+        const QList<QPair<QString, QString>> spellings{{"sum in h", "2 h"},
+                                                       {"Total to h", "2 h"},
+                                                       {"gesamt in Stunden", "2 h"},
+                                                       {"Summe in min", "120 min"},
+                                                       {"Summe in h # Woche", "2 h"}};
+        for (const auto &s : spellings) {
+            pad.setText("30 min\n90 min\n" + s.first);
+            QVERIFY2(result(pad, 2) == s.second, qPrintable(s.first + ": " + result(pad, 2) + " " + message(pad, 2)));
+        }
+        // A converted sum is left out of the next sum, like any sum.
+        pad.setText("30 min\n90 min\nSumme in h\nSumme in min");
+        QCOMPARE(result(pad, 3), QString("120 min"));
+        // A conversion that does not fit is an error, as on any line.
+        pad.setText("5 €\n3 €\nSumme in h");
+        QCOMPARE(at(pad, 2).value("state").toString(), QString("error"));
+        // With nothing above it says so.
+        pad.setText("Summe in h");
+        QCOMPARE(message(pad, 0), QString("Nothing above to add up (since the last empty line)"));
+        // A name "Summe" wins here too.
+        pad.setText("Summe = 3 h\n5 h\nSumme in min");
+        QCOMPARE(result(pad, 2), QString("180 min"));
+    }
+
     void sumWithNothingAbove() {
         Notepad pad(m_dir.filePath("none.json"));
         pad.setText("Summe\n\nMittel");

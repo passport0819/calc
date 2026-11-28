@@ -1,0 +1,73 @@
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "notepad.h"
+#include "qalc.h"
+#include "testregistry.h"
+
+// A line that ran out of its time ("Too complex" by the clock, on a busy
+// machine) is calculated once more a moment after the last change, instead
+// of staying "Too complex" until it is typed in again. A line too large to
+// print, decided by its size alone, is not tried again.
+class RetryTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    static QVariantMap at(const Notepad &pad, int i) { return pad.lines().at(i).toMap(); }
+    static QString shown(const Notepad &pad, int i) {
+        const QVariantMap map = at(pad, i);
+        return map.value("state").toString() == QLatin1String("ok") ? map.value("result").toString()
+                                                                      : QStringLiteral("<%1>").arg(map.value("message").toString());
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        Qalc::instance().loadRates(m_dir.filePath("qalculate"), {});
+        Notepad::setRetryDelay(20);
+    }
+    void cleanup() { Qalc::setTimeLimit(Qalc::TimeoutMs); }
+    void cleanupTestCase() { Notepad::setRetryDelay(-1); }
+
+    void outOfTimeIsCalculatedAgain() {
+        Notepad pad(m_dir.filePath("none.json"));
+        Qalc::setTimeLimit(0); // no time at all: every line runs out of it
+        pad.setText("2 + 3\nPreis = 4\nPreis × 2");
+        QCOMPARE(shown(pad, 0), QString("<Too complex>"));
+        QCOMPARE(shown(pad, 2), QString("<“Preis” has no result>"));
+        QVERIFY(pad.retryPending());
+        Qalc::setTimeLimit(Qalc::TimeoutMs);
+        QTRY_COMPARE(shown(pad, 0), QString("5"));
+        // The lines below that use a line tried again follow it.
+        QCOMPARE(shown(pad, 2), QString("8"));
+        QVERIFY(!pad.retryPending());
+    }
+
+    void onlyOnce() {
+        Notepad pad(m_dir.filePath("none.json"));
+        Qalc::setTimeLimit(0);
+        QSignalSpy changed(&pad, &Notepad::linesChanged);
+        pad.setText("7 + 1");
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(pad.retryPending());
+        QTRY_VERIFY(!pad.retryPending());
+        // Tried once, out of time again: it stays and is not tried again.
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(shown(pad, 0), QString("<Too complex>"));
+        // Typed in again, it gets its one more try again.
+        pad.setText("7 + 2");
+        QVERIFY(pad.retryPending());
+    }
+
+    void tooLargeIsNotTriedAgain() {
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("10^(10^6)");
+        QCOMPARE(shown(pad, 0), QString("<Too complex>"));
+        QVERIFY(!pad.retryPending());
+    }
+};
+
+CALC_TEST(RetryTests)
+#include "test_retry.moc"

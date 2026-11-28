@@ -1258,6 +1258,15 @@ QString currencyOf(Unit *unit, const QHash<QString, Qalc::RateInfo> &rates, bool
     return {};
 }
 
+namespace {
+int &timeLimit() {
+    static int limit = Qalc::TimeoutMs;
+    return limit;
+}
+} // namespace
+
+void Qalc::setTimeLimit(int ms) { timeLimit() = qMax(0, ms); }
+
 struct Qalc::Private {
     EvaluationOptions eo;
     QHash<QString, Qalc::RateInfo> rates;
@@ -1286,7 +1295,7 @@ struct Qalc::Private {
         clock.start();
         timedOut = false;
     }
-    int remaining() const { return TimeoutMs - int(clock.elapsed()); }
+    int remaining() const { return timeLimit() - int(clock.elapsed()); }
 
     // Runs work under libqalculate's control with the time that is left;
     // false when it was stopped. (libqalculate reads 0 as "no limit", so
@@ -1957,6 +1966,8 @@ bool Qalc::rootIsPlain(const QString &unit, int degree) {
     known.insert(key, result);
     return result;
 }
+
+bool Qalc::lastOutOfTime() const { return d->timedOut; }
 
 Qalc::Result Qalc::evaluate(const QString &english) {
     const CNumericLocale cLocale;

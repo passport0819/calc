@@ -2211,8 +2211,8 @@ private slots:
     }
 
     // G157: a list of suggestions under the cursor while a word is typed.
-    // Tab takes the first (or the one chosen with the arrows), Enter takes
-    // one only after an arrow, Esc closes only the list.
+    // Tab and Enter take the first (or the one chosen with the arrows), Esc
+    // closes only the list.
     void notepadSuggestsWhileTyping() {
         freshNotepad();
         QQuickItem *editor = find("notepad");
@@ -2243,13 +2243,19 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
         QTRY_COMPARE(resultOf(1), QString("855"));
 
-        // Enter without an arrow is a new line as always.
+        // Enter takes the marked one too, without an arrow (the user's
+        // choice, 28.11.2026); with the list closed it is a new line again.
         press(Qt::Key_Return);
         type("5 Kilom");
         QTRY_VERIFY(find("suggestions"));
+        QVERIFY(entry(0, "marked").toBool());
+        const QString first = entry(0, "text").toString();
+        QVERIFY2(first.startsWith("Kilom") && first.size() > 5, qPrintable(first));
         press(Qt::Key_Return);
-        QCOMPARE(notepadText(), QString("Miete = 850\n5 + Miete\n5 Kilom\n"));
+        QCOMPARE(notepadText(), "Miete = 850\n5 + Miete\n5 " + first);
         QVERIFY(!find("suggestions"));
+        press(Qt::Key_Return);
+        QCOMPARE(notepadText(), "Miete = 850\n5 + Miete\n5 " + first + "\n");
 
         // The arrows choose, Enter takes the chosen one.
         type("3 km in Mei");
@@ -2262,7 +2268,7 @@ private slots:
         QVERIFY(!entry(0, "marked").toBool());
         QVERIFY(entry(1, "marked").toBool());
         press(Qt::Key_Return);
-        QCOMPARE(notepadText(), QString("Miete = 850\n5 + Miete\n5 Kilom\n3 km in Meile"));
+        QCOMPARE(notepadText(), "Miete = 850\n5 + Miete\n5 " + first + "\n3 km in Meile");
         QVERIFY(!find("suggestions"));
         QTRY_VERIFY2(resultOf(3).endsWith(" mi"), qPrintable(resultOf(3)));
 
@@ -2325,6 +2331,8 @@ private slots:
         QVERIFY(!find("suggestions"));
         type("ilometer");
         QTRY_VERIFY(find("suggestions")); // "kilometers" is more than what stands there
+        // Esc first keeps the word as typed; Enter would take "kilometers".
+        press(Qt::Key_Escape);
         press(Qt::Key_Return);
         QCOMPARE(notepadText(), QString("Einkaufen mit Mi\n5 + 3 # Mi\n5 Kilometer\n"));
         type("7 + 5 Kilom");
@@ -3532,6 +3540,7 @@ private slots:
         QCOMPARE(resultOf(0), QString("1,501"));
         press(Qt::Key_Return);
         type("19 Prozent Mehrwertsteuer auf 1.500 Euro");
+        press(Qt::Key_Escape); // a suggestion for "Euro" would take the Enter
         press(Qt::Key_Return);
         QTRY_VERIFY2(resultOf(1) == QString("285"), qPrintable(resultOf(1)));
         QCOMPARE(server.requests, 1);

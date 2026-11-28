@@ -65,6 +65,7 @@
 // settings file that cannot be read turns the AI fallback off for the run
 // and is moved aside to settings.json.broken before a new one is written.
 class CalcEngine;
+class QTimer;
 
 class Notepad : public QObject {
     Q_OBJECT
@@ -87,6 +88,13 @@ class Notepad : public QObject {
 public:
     // An empty settingsPath means $XDG_CONFIG_HOME/calc/settings.json.
     explicit Notepad(const QString &settingsPath = {}, QObject *parent = nullptr);
+
+    // How long after the last change a line that ran out of its time is
+    // calculated once more; for the tests (-1: RetryDelayMs).
+    static constexpr int RetryDelayMs = 2000;
+    static void setRetryDelay(int ms);
+    // Such a line waits to be calculated again.
+    bool retryPending() const;
 
     QString text() const { return m_text; }
     void setText(const QString &text);
@@ -300,6 +308,9 @@ private:
         QString aboveFor;
         QString aboveText;
         int abovePrefix = 0;
+        // The conversion behind "Summe" or "Mittel" as typed (" in h"),
+        // at the end of aboveText too.
+        QString aboveRest;
         QString aboveMissing;
     };
     // The names for a line that uses the lines above it; none when it
@@ -355,6 +366,12 @@ private:
     void loadAiCache();
     void saveAiCache();
     void recalculate(int from);
+    // Lines that ran out of their time (map "outOfTime"), each tried once
+    // more by its key (see recalculate).
+    bool retryWanted(int line) const;
+    void retryOutOfTime();
+    QTimer *m_retry = nullptr;
+    QSet<QString> m_retried;
     // The history: a line that was typed in goes there once it is left
     // with a result. lineLeft() is called after the lines are calculated
     // again; index is where the left line was.

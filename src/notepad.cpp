@@ -135,17 +135,31 @@ QString calculatedPart(const QString &line) {
 // line): a line that begins with an operator carries on from the result
 // just above ("+ 20 %", "× 12", "- 5" with a space; "-5" stays a negative
 // number); "prev" or "vorher" beside an operator is that result; a line that
-// is only "Summe" or "Mittel" adds up or averages the results above.
+// is only "Summe" or "Mittel" adds up or averages the results above, also
+// with a conversion behind it ("Summe in h", "Mittel to km").
 enum class AboveUse { None, Operator, Word, Sum, Average };
 
-AboveUse aboveUse(const QString &expr) {
-    const QString word = expr.trimmed().toLower();
+// wordEnd: for a sum or an average, where its word ends in expr; what
+// follows is its conversion (expr.size() when there is none).
+AboveUse aboveUse(const QString &expr, int *wordEnd = nullptr) {
     static const QStringList sums{"summe", "sum", "total", "gesamt", "insgesamt"};
     static const QStringList averages{"mittel", "mittelwert", "durchschnitt", "average", "avg", "mean"};
-    if (sums.contains(word))
-        return AboveUse::Sum;
-    if (averages.contains(word))
-        return AboveUse::Average;
+    // The word alone, or the word, a conversion word and something to
+    // convert to.
+    static const QRegularExpression sumLine(QStringLiteral("^\\s*(\\p{L}+)(?:\\s+(?:in|to|als|as|nach|→|->)\\s+\\S.*)?$"),
+                                            QRegularExpression::CaseInsensitiveOption
+                                                | QRegularExpression::UseUnicodePropertiesOption
+                                                | QRegularExpression::DotMatchesEverythingOption);
+    const QRegularExpressionMatch sum = sumLine.match(expr);
+    if (sum.hasMatch()) {
+        const QString word = sum.captured(1).toLower();
+        const bool isSum = sums.contains(word);
+        if (isSum || averages.contains(word)) {
+            if (wordEnd)
+                *wordEnd = int(sum.capturedEnd(1));
+            return isSum ? AboveUse::Sum : AboveUse::Average;
+        }
+    }
     int at = 0;
     while (at < expr.size() && expr.at(at).isSpace())
         ++at;
@@ -337,7 +351,42 @@ Notepad::Notepad(const QString &settingsPath, QObject *parent)
     m_sheets.append(first);
     loadSettings();
     loadAiCache();
+    m_retry = new QTimer(this);
+    m_retry->setSingleShot(true);
+    connect(m_retry, &QTimer::timeout, this, &Notepad::retryOutOfTime);
     recalculate(0);
+}
+
+namespace {
+int &retryDelayMs() {
+    static int delay = -1;
+    return delay;
+}
+} // namespace
+
+void Notepad::setRetryDelay(int ms) { retryDelayMs() = ms; }
+
+bool Notepad::retryPending() const { return m_retry->isActive(); }
+
+bool Notepad::retryWanted(int i) const {
+    const QString &key = m_calculated.at(i).key;
+    return m_lines.at(i).toMap().value("outOfTime").toBool() && !key.isEmpty() && !m_retried.contains(key);
+}
+
+void Notepad::retryOutOfTime() {
+    // Kept for this run; a notepad with very many such lines starts over.
+    if (m_retried.size() > 1000)
+        m_retried.clear();
+    int from = -1;
+    for (int i = 0; i < m_lines.size() && i < m_calculated.size(); ++i)
+        if (retryWanted(i)) {
+            m_retried.insert(m_calculated.at(i).key);
+            m_calculated[i].key.clear(); // not taken over: calculated again
+            if (from < 0)
+                from = i;
+        }
+    if (from >= 0)
+        recalculate(from);
 }
 
 void Notepad::setText(const QString &text) {
@@ -451,12 +500,14 @@ void Notepad::Names::addRefused(const QVariantMap &map) {
 }
 
 std::optional<Notepad::Names> Notepad::withAbove(const QString &expr, const Names &names) {
-    const AboveUse use = aboveUse(expr);
+    int wordEnd = int(expr.size());
+    const AboveUse use = aboveUse(expr, &wordEnd);
     if (use == AboveUse::None)
         return std::nullopt;
     // A name of the line's own words wins: with "Summe = 5" above, "Summe"
-    // is 5, and with a name "prev" and one "vorher", "prev × 2" uses it.
-    const QString word = expr.trimmed().toLower();
+    // is 5 ("Summe in h" is 5 in h), and with a name "prev" and one
+    // "vorher", "prev × 2" uses it.
+    const QString word = expr.left(wordEnd).trimmed().toLower();
     if ((use == AboveUse::Sum || use == AboveUse::Average) && names.latest.contains(word))
         return std::nullopt;
     // Only the words the line has: a name "prev" is used without a name
@@ -517,8 +568,14 @@ std::optional<Notepad::Names> Notepad::withAbove(const QString &expr, const Name
         with.abovePrefix = int(parts.first().size()) + 1;
     } else {
         with.aboveText = QLatin1Char('(') + parts.join(QStringLiteral(" + ")) + QLatin1Char(')');
+        // The conversion as it was typed (" in h"); it converts the whole
+        // average.
+        with.aboveRest = expr.mid(wordEnd);
         if (use == AboveUse::Average)
-            with.aboveText += QStringLiteral(" / %1").arg(parts.size());
+            with.aboveText = with.aboveRest.isEmpty()
+                                 ? with.aboveText + QStringLiteral(" / %1").arg(parts.size())
+                                 : QLatin1Char('(') + with.aboveText + QStringLiteral(" / %1)").arg(parts.size());
+        with.aboveText += with.aboveRest;
     }
     return with;
 }
@@ -633,8 +690,13 @@ Notepad::Resolved Notepad::resolve(const QString &typed, const Names &names) con
                 span.typedEnd = qMax(0, span.typedEnd - names.abovePrefix);
             }
         } else {
-            // "Summe": all of it stands for the one word typed.
-            r.spans = {Resolved::Span{0, int(typed.size()), 0, int(r.text.size())}};
+            // "Summe": all of it stands for the one word typed; in "Summe in
+            // h" the conversion behind it stands where it was typed.
+            const QString &rest = names.aboveRest;
+            if (!rest.isEmpty() && r.text.endsWith(rest) && typed.endsWith(rest))
+                r.spans = {Resolved::Span{0, int(typed.size() - rest.size()), 0, int(r.text.size() - rest.size())}};
+            else
+                r.spans = {Resolved::Span{0, int(typed.size()), 0, int(r.text.size())}};
         }
     }
     return r;
@@ -989,6 +1051,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     if (!r.ok) {
         map["state"] = QStringLiteral("error");
         map["message"] = r.error;
+        if (Qalc::instance().lastOutOfTime())
+            map["outOfTime"] = true;
         return map;
     }
     QString readAs = r.readAs;
@@ -1166,6 +1230,17 @@ void Notepad::recalculate(int from) {
         emit cursorLineChanged();
     }
     dropAskAgain();
+    // A line that ran out of its time (a busy machine) is calculated once
+    // more when it is quieter: a moment after the last change, which every
+    // change puts off. Once tried again it stays as it is until its key
+    // changes (it is typed in, or a value it uses changes).
+    bool retry = false;
+    for (int i = 0; i < m_lines.size() && i < m_calculated.size() && !retry; ++i)
+        retry = retryWanted(i);
+    if (retry)
+        m_retry->start(retryDelayMs() >= 0 ? retryDelayMs() : RetryDelayMs);
+    else
+        m_retry->stop();
     emit linesChanged();
     emit currentChanged();
 }

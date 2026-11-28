@@ -68,3 +68,21 @@
   then the Antigravity re-audit.
 - Resume: `bin/test` (classes: `CALC_ONLY=ShowAsTests`, `RateTests`,
   `UiTests`, `FinanceUiTests`).
+
+## 0.10.1: Enter takes the suggestion, "Summe in h", retry after the time limit
+
+- Done: Enter takes the marked suggestion like Tab (`src/StandardPage.qml`,
+  help row, spec); "Summe in h" / "Mittel in km" (`aboveUse` with the word's
+  end, `Names::aboveRest`, spans in `resolve`), so the result menu offers
+  units on sum lines too; a line that ran out of its 300 ms is calculated
+  once more 2 s after the last change (`Qalc::lastOutOfTime`,
+  `Qalc::setTimeLimit` for the tests, `Notepad::retryOutOfTime`, map key
+  "outOfTime"). Version 0.10.1. Tests first: `AboveTests::sumWithAConversion`,
+  `ShowAsTests::aSumOffersUnits`, new `RetryTests`, changed
+  `UiTests::notepadSuggestsWhileTyping`.
+- `build/triple.sh v0101`: 3753 passed, 0 failed, 5 skipped in each of the
+  three runs (in a row twice, all 24 classes at once).
+- Next step: CodeRabbit on this commit, then package 0.10.1, push and
+  install after the user's clicks.
+- Resume: `bin/test` (classes: `CALC_ONLY=RetryTests`, `AboveTests`,
+  `ShowAsTests`, `UiTests`).

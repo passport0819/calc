@@ -431,6 +431,21 @@ private slots:
         QCOMPARE(shown(pad.lines().at(1).toMap()), QString("90 min"));
     }
 
+    // A sum offers the units of its kind, written behind "Summe"; a sum
+    // already converted offers the others in place of its conversion.
+    void aSumOffersUnits() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        pad.setText("30 min\n90 min\nSumme");
+        // "h → 2 h" is "Duration → 2 h" already.
+        QVERIFY2(offers(pad, 2).contains("s → 7,200 s"), qPrintable(offers(pad, 2).join(" | ")));
+        QCOMPARE(applied(pad, 2, "s").split('\n').at(2), QString("Summe in s"));
+        pad.setText("30 min\n90 min\nSumme in h");
+        QVERIFY2(offers(pad, 2).contains("min → 120 min"), qPrintable(offers(pad, 2).join(" | ")));
+        QCOMPARE(applied(pad, 2, "min").split('\n').at(2), QString("Summe in min"));
+        pad.setText("2 km\n4 km\nMittel # Schnitt");
+        QCOMPARE(applied(pad, 2, "m").split('\n').at(2), QString("Mittel in m # Schnitt"));
+    }
+
     // Asking for the offers leaves every stored value as it was: the line
     // below still calculates with the value above.
     void askingChangesNothing() {

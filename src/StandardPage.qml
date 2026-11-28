@@ -1198,9 +1198,8 @@ Item {
     // sheet's names, units and currencies, functions and calc's own words
     // (Notepad::completions). Not a Popup: it never takes the keyboard and
     // is none of the window's overlays. While it is shown the notepad's keys
-    // steer it: Tab takes the marked entry (the first before an arrow), the
-    // arrows choose, Enter takes one only after an arrow (else it is a new
-    // line as always), Esc closes only the list. It never changes the text
+    // steer it: Tab and Enter take the marked entry (the first before an
+    // arrow), the arrows choose, Esc closes only the list. It never changes the text
     // by itself and closes when the cursor leaves the word, the notepad
     // loses the keyboard (a menu opens) or the page is covered.
     Rectangle {
@@ -1272,11 +1271,8 @@ Item {
                 return true
             case Qt.Key_Return:
             case Qt.Key_Enter:
-                if (marked < 0) {
-                    close()
-                    return false
-                }
-                take(marked)
+                // As Tab: the marked entry, the first before an arrow.
+                take(marked >= 0 ? marked : 0)
                 return true
             case Qt.Key_Escape:
                 close()

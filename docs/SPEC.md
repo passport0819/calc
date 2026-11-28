@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.10.0.
+This spec describes calc 0.10.1.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -166,9 +166,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.10.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.10.1" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.1".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -436,7 +436,11 @@ Errors (exact texts):
   typed number lies beyond about 1e±100000, the printable limit, decided by
   its size alone and never by how busy the machine is ("1e100001",
   "2^(10^7)", "1000000!"; "1e99999" is still shown). Calc's other modes say
-  "Overflow" beyond 1e+10000.
+  "Overflow" beyond 1e+10000. A line that ran out of its 300 ms (not one
+  beyond the printable limit) is calculated once more 2 seconds after the
+  last change, when the machine is likely quieter (since 0.10.1); if it
+  runs out again it stays "Too complex" until it or a value it uses
+  changes (`Notepad::retryOutOfTime`).
 - "Too long: more than 2,000 characters" (see "Lines").
 
 Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
@@ -754,6 +758,12 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   "Summe" that used a name "Summe" is no sum and counts). A named percentage
   counts with its value: "100", "Rabatt = 15 %", "Summe" is 100.15. With no
   result above: "Nothing above to add up (since the last empty line)".
+- Since 0.10.1 such a word may carry a conversion: "Summe in h", "Mittel to
+  km", "gesamt in Stunden", "sum als min" (in, to, als, as, nach, → or ->,
+  then the target, comments and "read as" as on any line). The whole sum or
+  average is converted; a target that does not fit is an error as on any
+  line. Such a line is left out of a later sum like any sum, and a name
+  "Summe" still wins ("Summe = 3 h", "Summe in min" is 180 min).
 - "prev" is the name the user defined wherever one is; a line that uses only
   such names is calculated with them ("prev = 5", empty line, "prev × 2" =
   10).
@@ -774,7 +784,8 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   "covid19") does not count here, so a long line whose only digits stand
   inside words is a note, as a short one is. A line of more than 20,000 characters is always a note
   and is not read at all, even when it holds numbers.
-- Each line has its own 300 ms limit ("Too complex" beyond it).
+- Each line has its own 300 ms limit ("Too complex" beyond it; tried once
+  more after a pause, see "Too complex" above).
 - After a change calc calculates again only the lines whose text, answers or
   used names changed, plus every line the AI fallback took part in. Every
   other line keeps its result, which is exactly what a fresh calculation
@@ -845,12 +856,12 @@ it (`Notepad::completions`, the list in `StandardPage.qml`):
   "Summe", "Mittel" and their forms only where they work: as the whole
   calculation of a line that names its result ("Alles = Su"); "prev" and
   "vorher" in any calculation.
-- Keys, only while the list is shown: Tab takes the marked entry (the first
-  until an arrow was pressed); ↓ and ↑ choose (round the list, ↑ first goes
-  to the last); Enter takes the chosen entry only after an arrow, otherwise
-  it closes the list and makes a new line as always (so the list never
-  swallows the line break after "5 km"); Esc closes only the list and leaves
-  text and cursor as they are. A key with Ctrl, Alt, Meta or Shift and every
+- Keys, only while the list is shown: Tab and Enter take the marked entry
+  (the first until an arrow was pressed; the user's choice in 0.10.1, it was
+  Tab only before an arrow); ↓ and ↑ choose (round the list, ↑ first goes
+  to the last); Esc closes only the list and leaves text and cursor as they
+  are, so Esc and then Enter makes a new line after a word as typed. With
+  the list closed Enter makes a new line as always. A key with Ctrl, Alt, Meta or Shift and every
   other key types as always; typing on filters the list. A click on an entry
   takes it. Taking one replaces the word by the entry (two Ctrl+Z steps, as
   with the keys that rewrite part of a line).
@@ -942,9 +953,11 @@ time" answers go with its new text, so "1,000 m" answered as thousands
 becomes "1,000 m in mm" = 1,000,000 mm without asking again
 (`Notepad::useShowAs`). The line is then read and calculated like any typed line, and Ctrl+Z
 takes it back (two steps where something was replaced, as with the keys).
-No menu for a line without a finished result or one the AI read; a line
-that is only "Summe" or "Mittel" has "Copy result" alone, since such a line
-takes no conversion.
+No menu for a line without a finished result or one the AI read. A line
+"Summe" or "Mittel" offers the units of its kind too (since 0.10.1; before,
+"Copy result" alone): "Summe" under "30 min" and "90 min" offers "s",
+written as "Summe in s", and "Summe in h" offers the others in place of
+"in h".
 
 ### Copy and save with results (since 0.10.0)
 

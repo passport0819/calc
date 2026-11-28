@@ -38,7 +38,7 @@ namespace {
 
 // The one place that names calc's version: "calc --version" prints it and
 // Qt hands it on (QCoreApplication::applicationVersion()).
-constexpr char Version[] = "0.10.0";
+constexpr char Version[] = "0.10.1";
 
 // Termination signals end calc the way closing its window does, so the
 // session is written and the lock released (logout, pkill, Ctrl+C, a closed
