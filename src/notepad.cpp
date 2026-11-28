@@ -1692,6 +1692,10 @@ QString Notepad::exportText(const QString &format) const {
     return NotepadExport::render(NotepadExport::rows(m_lineTexts, m_lines), NotepadExport::formatOf(format));
 }
 
+bool Notepad::fileExists(const QUrl &file) const {
+    return file.isLocalFile() && QFileInfo::exists(file.toLocalFile());
+}
+
 QString Notepad::saveExport(const QUrl &file) const {
     if (!file.isLocalFile() || file.toLocalFile().isEmpty())
         return QStringLiteral("Could not save: choose a file on this computer");

@@ -959,7 +959,10 @@ Above the notepad a bar holds the notepad's menu ("⋯", at the right):
   of the file name decides the kind; a name typed without an ending gets the
   one of the kind chosen in the dialog. Only .txt, .md, .markdown and .csv
   (in any case) count as an ending: "Budget 1.5" saved as CSV is
-  "Budget 1.5.csv". Files are UTF-8 without a byte order
+  "Budget 1.5.csv". The file dialog only asked about the name it saw, so
+  when the name with the added ending is there already, calc asks
+  ("“Budget 1.5.csv” is there already. Replace it?", "Keep it" or
+  "Replace") before it writes. Files are UTF-8 without a byte order
   mark and are written whole or not at all (`Notepad::saveExport`).
 - Only a finished result is in the result column (state `ok`). A line that
   is an error, a question, being asked about or half typed (`partial`) has

@@ -1798,6 +1798,36 @@ private slots:
         QVERIFY(dotted.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(dotted.readAll()), QString("Line,Result\r\n2 + 3,5\r\n"));
         QVERIFY(!QFile::exists(m_dir.filePath("out/Budget 1.5")));
+        dotted.close();
+        // CodeRabbit on F-004: the dialog only saw "Budget 1.5"; a file the
+        // added ending lands on is not replaced without asking.
+        {
+            QFile changed(m_dir.filePath("out/Budget 1.5.csv"));
+            QVERIFY(changed.open(QIODevice::WriteOnly));
+            changed.write("keep me");
+        }
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Budget 1.5"))),
+                                          Q_ARG(QVariant, 2)));
+        settle();
+        QTRY_VERIFY(find("replaceBox"));
+        QVERIFY(find("replaceQuestion")->property("text").toString().contains("Budget 1.5.csv"));
+        clickKey("replaceKeep");
+        QTRY_VERIFY(!find("replaceBox"));
+        QVERIFY(dotted.open(QIODevice::ReadOnly));
+        QCOMPARE(dotted.readAll(), QByteArray("keep me"));
+        dotted.close();
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Budget 1.5"))),
+                                          Q_ARG(QVariant, 2)));
+        settle();
+        QTRY_VERIFY(find("replaceBox"));
+        clickKey("replaceYes");
+        QTRY_VERIFY(!find("replaceBox"));
+        QVERIFY(dotted.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(dotted.readAll()), QString("Line,Result\r\n2 + 3,5\r\n"));
+        dotted.close();
+        QTRY_COMPARE(focusName(), QString("notepad"));
         QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
                                           Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Bill 27.11.2026"))),
                                           Q_ARG(QVariant, 1)));

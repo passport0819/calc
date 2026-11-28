@@ -84,6 +84,16 @@ Item {
 
     function saveWithResults(file, filterIndex) {
         const target = exportTarget(file, filterIndex)
+        // The dialog asked about the name it saw; a file the added ending
+        // lands on is asked about here.
+        if (target.toString() !== file.toString() && notepad.fileExists(target)) {
+            replaceConfirm.target = target
+            replaceConfirm.open()
+            return
+        }
+        saveExportTo(target)
+    }
+    function saveExportTo(target) {
         const error = notepad.saveExport(target)
         exportFailed = error !== ""
         const text = target.toString()
@@ -233,7 +243,7 @@ Item {
     // Sheets (G154): several notepads as tabs above the notepad. Switching
     // sets the editor's text without it counting as typing (as when the
     // page comes back from another mode), so no line is finished by it.
-    readonly property bool sheetDialogOpen: sheetRename.visible || sheetCloseConfirm.visible
+    readonly property bool sheetDialogOpen: sheetRename.visible || sheetCloseConfirm.visible || replaceConfirm.visible
 
     function closeSheetPopups() {
         if (sheetRename.visible) {
@@ -242,6 +252,10 @@ Item {
         }
         if (sheetCloseConfirm.visible) {
             sheetCloseConfirm.close()
+            return true
+        }
+        if (replaceConfirm.visible) {
+            replaceConfirm.close()
             return true
         }
         return false
@@ -382,6 +396,74 @@ Item {
                     implicitWidth: implicitContentWidth + 24
                     implicitHeight: Math.round(theme.fontSize * 2.2)
                     onClicked: sheetRename.accept()
+                }
+            }
+        }
+    }
+
+    // Asks before "Save as …" replaces a file under the name with the
+    // ending calc added ("Budget 1.5" saved as "Budget 1.5.csv").
+    Popup {
+        id: replaceConfirm
+        objectName: "replaceConfirm"
+        property url target
+        readonly property string fileName: {
+            const text = target.toString()
+            return decodeURIComponent(text.substring(text.lastIndexOf("/") + 1))
+        }
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        focus: true
+        padding: 12
+        width: Math.min(parent ? parent.width - 32 : 300, Math.round(theme.fontSize * 26))
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 3) : 0
+        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        Material.roundedScale: theme.radius
+        onClosed: editor.forceActiveFocus()
+
+        background: Rectangle {
+            objectName: "replaceBox"
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                objectName: "replaceQuestion"
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: theme.foreground
+                text: qsTr("“%1” is there already. Replace it?").arg(replaceConfirm.fileName)
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Item { Layout.fillWidth: true }
+                CalcKey {
+                    command: "replaceKeep"
+                    kind: "flat"
+                    text: qsTr("Keep it")
+                    textScale: 1.0
+                    implicitWidth: implicitContentWidth + 24
+                    implicitHeight: Math.round(theme.fontSize * 2.2)
+                    onClicked: replaceConfirm.close()
+                }
+                CalcKey {
+                    command: "replaceYes"
+                    text: qsTr("Replace")
+                    textScale: 1.0
+                    implicitWidth: implicitContentWidth + 24
+                    implicitHeight: Math.round(theme.fontSize * 2.2)
+                    onClicked: {
+                        const target = replaceConfirm.target
+                        replaceConfirm.close()
+                        page.saveExportTo(target)
+                    }
                 }
             }
         }

@@ -155,6 +155,9 @@ public:
     // ".csv", otherwise text), as UTF-8 and whole or not at all. Returns
     // nothing, or why it could not be saved.
     Q_INVOKABLE QString saveExport(const QUrl &file) const;
+    // Whether a local file is there already (for asking before saving
+    // over one under a name the file dialog did not see).
+    Q_INVOKABLE bool fileExists(const QUrl &file) const;
 
     // The suggestions for the word that ends at position (the list under
     // the cursor while typing): {start, prefix, items: [{text, kind}]},
