@@ -2081,8 +2081,13 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 seconds.intervalToMidValue();
                 Number order = seconds;
                 order.log(10);
+                // The logarithm of an approximate value is an interval
+                // again, one that may straddle a whole number (0.1 s).
+                order.intervalToMidValue();
                 order.floor();
-                const long exponent = order.isInteger() ? order.lintValue() - ShownPrecision + 1 : 0;
+                if (!order.isInteger())
+                    return refuse(QStringLiteral("Too complex"));
+                const long exponent = order.lintValue() - ShownPrecision + 1;
                 const Number scale(1, 1, exponent);
                 seconds /= scale;
                 seconds.round();

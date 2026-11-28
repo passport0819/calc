@@ -155,6 +155,10 @@ private slots:
         QTest::newRow("just under an hour") << "3599.99999999999999999 s as duration" << "1 h";
         QTest::newRow("just under a day") << "86399.99999999999999999 s as duration" << "1 d";
         QTest::newRow("too long for hours") << "1e25 s as duration" << "1.157407407407407e+20 d";
+        // Re-audit of F-001: a power of ten that is not exact.
+        QTest::newRow("not exact, a tenth") << "cos(60) * 0.2 s as duration" << "0.1 s";
+        QTest::newRow("not exact, a hundredth") << "sqrt(10)^2 * 1e-3 s as duration" << "0.01 s";
+        QTest::newRow("not exact, too long for hours") << "cos(60) * 2e25 s as duration" << "1.157407407407407e+20 d";
     }
     void typedDuration() {
         QFETCH(QString, text);

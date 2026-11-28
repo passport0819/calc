@@ -42,7 +42,8 @@ class ThemeTests : public QObject {
         const QString path = m_dir.filePath("hyprctl");
         QFile file(path);
         if (!file.exists()) {
-            file.open(QIODevice::WriteOnly);
+            if (!file.open(QIODevice::WriteOnly))
+                return QString();
             file.write("#!/bin/sh\nexec cat \"$(dirname \"$0\")/rounding.json\"\n");
             file.close();
             file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
