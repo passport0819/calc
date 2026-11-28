@@ -1828,6 +1828,28 @@ private slots:
         QCOMPARE(QString::fromUtf8(dotted.readAll()), QString("Line,Result\r\n2 + 3,5\r\n"));
         dotted.close();
         QTRY_COMPARE(focusName(), QString("notepad"));
+        // CodeRabbit: also a name the dialog gave its ending is asked about,
+        // and a name is shown as typed, never as formatting.
+        {
+            QFile marked(m_dir.filePath("out/<b>x.csv"));
+            QVERIFY(marked.open(QIODevice::WriteOnly));
+            marked.write("keep me");
+        }
+        QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/<b>x.csv"))),
+                                          Q_ARG(QVariant, 2)));
+        settle();
+        QTRY_VERIFY(find("replaceBox"));
+        QCOMPARE(find("replaceQuestion")->property("text").toString(), QString("“<b>x.csv” is there already. Replace it?"));
+        QCOMPARE(find("replaceQuestion")->property("textFormat").toInt(), int(Qt::PlainText));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!find("replaceBox"));
+        {
+            QFile marked(m_dir.filePath("out/<b>x.csv"));
+            QVERIFY(marked.open(QIODevice::ReadOnly));
+            QCOMPARE(marked.readAll(), QByteArray("keep me"));
+        }
+        QTRY_COMPARE(focusName(), QString("notepad"));
         QVERIFY(QMetaObject::invokeMethod(page, "saveWithResults",
                                           Q_ARG(QVariant, QUrl::fromLocalFile(m_dir.filePath("out/Bill 27.11.2026"))),
                                           Q_ARG(QVariant, 1)));

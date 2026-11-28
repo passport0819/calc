@@ -84,9 +84,11 @@ Item {
 
     function saveWithResults(file, filterIndex) {
         const target = exportTarget(file, filterIndex)
-        // The dialog asked about the name it saw; a file the added ending
-        // lands on is asked about here.
-        if (target.toString() !== file.toString() && notepad.fileExists(target)) {
+        // Asked about every time the file is there: whether the system's
+        // dialog asked about the name with its ending is not known, and the
+        // name with an ending calc added it never saw. Replacing a file the
+        // dialog asked about may be asked twice.
+        if (notepad.fileExists(target)) {
             replaceConfirm.target = target
             replaceConfirm.open()
             return
@@ -436,6 +438,7 @@ Item {
             Label {
                 objectName: "replaceQuestion"
                 Layout.fillWidth: true
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 color: theme.foreground
                 text: qsTr("“%1” is there already. Replace it?").arg(replaceConfirm.fileName)
