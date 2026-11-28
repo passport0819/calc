@@ -86,3 +86,14 @@
   install after the user's clicks.
 - Resume: `bin/test` (classes: `CALC_ONLY=RetryTests`, `AboveTests`,
   `ShowAsTests`, `UiTests`).
+
+## 0.10.1 CodeRabbit fixes
+
+- Done: three CodeRabbit findings on `85b2ea3`, each test first: a name
+  that is the whole line ("Summe in Stunden = 3 h") wins over the sum; two
+  lines with the same key are both tried again; each sheet shown gets its
+  try again (`m_retried` cleared in `showSheet`).
+- `build/triple.sh v0101-cr`: see the summary in build/, all three runs green.
+- Next step: CodeRabbit on this fix commit only, then package, push and
+  install after the user's clicks.
+- Resume: `CALC_ONLY=RetryTests bin/test`, `CALC_ONLY=AboveTests bin/test`.

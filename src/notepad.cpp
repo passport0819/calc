@@ -377,14 +377,20 @@ void Notepad::retryOutOfTime() {
     // Kept for this run; a notepad with very many such lines starts over.
     if (m_retried.size() > 1000)
         m_retried.clear();
-    int from = -1;
+    // The keys first: two lines with the same key are both calculated
+    // again, none takes over the other's old result.
+    QSet<QString> keys;
     for (int i = 0; i < m_lines.size() && i < m_calculated.size(); ++i)
-        if (retryWanted(i)) {
-            m_retried.insert(m_calculated.at(i).key);
+        if (retryWanted(i))
+            keys.insert(m_calculated.at(i).key);
+    int from = -1;
+    for (int i = 0; i < m_calculated.size(); ++i)
+        if (keys.contains(m_calculated.at(i).key)) {
             m_calculated[i].key.clear(); // not taken over: calculated again
             if (from < 0)
                 from = i;
         }
+    m_retried.unite(keys);
     if (from >= 0)
         recalculate(from);
 }
@@ -508,7 +514,8 @@ std::optional<Notepad::Names> Notepad::withAbove(const QString &expr, const Name
     // is 5 ("Summe in h" is 5 in h), and with a name "prev" and one
     // "vorher", "prev × 2" uses it.
     const QString word = expr.left(wordEnd).trimmed().toLower();
-    if ((use == AboveUse::Sum || use == AboveUse::Average) && names.latest.contains(word))
+    if ((use == AboveUse::Sum || use == AboveUse::Average)
+        && (names.latest.contains(word) || names.latest.contains(expr.trimmed().toLower())))
         return std::nullopt;
     // Only the words the line has: a name "prev" is used without a name
     // "vorher" being defined too.
@@ -2159,6 +2166,8 @@ void Notepad::showSheet(int index) {
     m_editedText = m_edited ? sheet.editedText : QString();
     // Lines of the sheet left that wait for the AI belong to that sheet.
     m_historyWaiting.clear();
+    // Each sheet shown gets its one more try for a line out of time.
+    m_retried.clear();
     ++m_sheetSwitches;
     m_lines.clear();
     m_calculated.clear();

@@ -138,6 +138,9 @@ private slots:
         // A name "Summe" wins here too.
         pad.setText("Summe = 3 h\n5 h\nSumme in min");
         QCOMPARE(result(pad, 2), QString("180 min"));
+        // So does a name that is the whole line ("Summe in Stunden").
+        pad.setText("Summe in Stunden = 3 h\n1 h\nSumme in Stunden");
+        QCOMPARE(result(pad, 2), QString("3 h"));
     }
 
     void sumWithNothingAbove() {

@@ -440,7 +440,7 @@ Errors (exact texts):
   beyond the printable limit) is calculated once more 2 seconds after the
   last change, when the machine is likely quieter (since 0.10.1); if it
   runs out again it stays "Too complex" until it or a value it uses
-  changes (`Notepad::retryOutOfTime`).
+  changes, or its sheet is shown again (`Notepad::retryOutOfTime`).
 - "Too long: more than 2,000 characters" (see "Lines").
 
 Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
@@ -763,7 +763,8 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   then the target, comments and "read as" as on any line). The whole sum or
   average is converted; a target that does not fit is an error as on any
   line. Such a line is left out of a later sum like any sum, and a name
-  "Summe" still wins ("Summe = 3 h", "Summe in min" is 180 min).
+  "Summe" still wins ("Summe = 3 h", "Summe in min" is 180 min), as does a
+  name that is the whole line ("Summe in Stunden = 3 h").
 - "prev" is the name the user defined wherever one is; a line that uses only
   such names is calculated with them ("prev = 5", empty line, "prev × 2" =
   10).

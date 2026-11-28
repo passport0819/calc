@@ -61,6 +61,32 @@ private slots:
         QVERIFY(pad.retryPending());
     }
 
+    // Two lines with the same text (and so the same key) are both tried
+    // again, not only the first.
+    void sameLinesAreBothTriedAgain() {
+        Notepad pad(m_dir.filePath("none.json"));
+        Qalc::setTimeLimit(0);
+        pad.setText("1\n7 + 1\n\n7 + 1");
+        QCOMPARE(shown(pad, 1), QString("<Too complex>"));
+        QCOMPARE(shown(pad, 3), QString("<Too complex>"));
+        Qalc::setTimeLimit(Qalc::TimeoutMs);
+        QTRY_VERIFY(!pad.retryPending());
+        QCOMPARE(shown(pad, 1), QString("8"));
+        QCOMPARE(shown(pad, 3), QString("8"));
+    }
+
+    // A line tried in vain on one sheet still gets its try on another.
+    void eachSheetGetsItsTry() {
+        Notepad pad(m_dir.filePath("none.json"));
+        Qalc::setTimeLimit(0);
+        pad.setText("7 + 1");
+        QTRY_VERIFY(!pad.retryPending());
+        QCOMPARE(shown(pad, 0), QString("<Too complex>"));
+        QVERIFY(pad.addSheet() >= 0);
+        pad.setText("7 + 1");
+        QVERIFY(pad.retryPending());
+    }
+
     void tooLargeIsNotTriedAgain() {
         Notepad pad(m_dir.filePath("none.json"));
         pad.setText("10^(10^6)");
