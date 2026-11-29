@@ -122,3 +122,25 @@
   help.
 - Next step: `build/triple.sh v0102`, CodeRabbit on the change, package.
 - Resume: `build/triple.sh v0102`.
+
+## 0.10.2 review
+
+- Done: `608463a` committed (local, not pushed). `build/triple.sh v0102`:
+  3,760 passed, 0 failed, 5 skipped in each of the three runs.
+- Running: Antigravity `wip` on a clean `git archive` copy of `608463a`
+  (scratchpad `review/calc`, 119 of 119 files).
+- Next step: check each finding against the code, fix confirmed
+  critical/high (test first), then CodeRabbit `--base-commit 608463a`,
+  then `bin/package`; push and install only after the user's clicks.
+- Antigravity wip report `calc-2026-11-29-wip.json`: 1 high, 1 medium,
+  4 low. Fixed in `c3b5503` (F-001 to F-005, tests first; F-001 counter-check
+  failed before the fix). `build/triple.sh v0102-fix1`: 3,761 passed, 0 failed
+  in each run.
+- Running: Antigravity reaudit on `c3b5503`.
+- Next step: `agy-review gate`, then CodeRabbit `--base-commit 608463a`,
+  then `bin/package`.
+- Reaudit `calc-2026-11-29-reaudit.json` (second try, 40 min limit): 4 fixed,
+  2 partial, no new findings; gate passed. F-004 rest fixed in `72c3457`
+  (test first). CodeRabbit `--base-commit 608463a`: 0 findings.
+  `build/triple.sh v0102-final`: 3,761 passed, 0 failed in each run.
+- Next step: `bin/package`; push and install after the user's clicks.
