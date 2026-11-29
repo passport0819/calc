@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.11.0.
+This spec describes calc 0.11.1.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -57,6 +57,9 @@ tests/test_ui.cpp        Drives the real QML offscreen (UI agent).
 tests/test_ui_finance.cpp, tests/test_ui_simple.cpp
                          The same for Finance and Simple, each in a window of
                          its own that opens in that mode.
+tests/uiwindow.h         What the three UI test classes share (0.11.1): the
+                         window built as main() builds it, and the helpers
+                         that click and type.
 tools/probe/             calc-probe: the engines on the command line, for checks.
 bin/package              Builds the Arch package (pkgbuild/) from a `git archive`
                          of the committed state (since 0.8.0); bin/install runs
@@ -151,6 +154,11 @@ as main-row keys. Both Return and Enter mean `=`.
   "Sheets"); version 1 files are still read. A restored
   value is the stored value exactly, and Scientific's rules depend on that
   value alone (see "Scientific mode"), so nothing changes with a restart.
+  Since 0.11.1 the window's mode is the session's (`readonly property string
+  mode: session.mode` in `src/Main.qml`; `setMode()` writes the session), so
+  calc builds the page of the mode it was closed in and no other at start;
+  before, it built the notepad first and threw it away
+  (`opensInSavedMode`, `opensInSavedFinanceMode`, `opensInSavedSimpleMode`).
 - One calc only (0.4.0): a second start finds `session.json.lock` held, writes
   `raise-request` into the state folder and exits with code 0. The first calc
   watches the folder, removes the file and comes to the front: `show()`,
@@ -171,9 +179,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.11.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.11.1" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.1".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1760,7 +1768,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.11.0").
+(Qt's application version, "Calc 0.11.1").
 
 ## Corrections (13 Nov 2026)
 

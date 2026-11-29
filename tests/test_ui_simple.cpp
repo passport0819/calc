@@ -1,233 +1,36 @@
 #include <QtTest>
 
 #include <QClipboard>
-#include <QDir>
-#include <QFile>
 #include <QGuiApplication>
-#include <QJsonDocument>
-#include <QJsonObject>
-#include <QQmlApplicationEngine>
-#include <QQmlContext>
-#include <QQuickItem>
-#include <QQuickStyle>
-#include <QQuickWindow>
-#include <QTemporaryDir>
 
-#include "calcengine.h"
-#include "converter.h"
-#include "datecalc.h"
-#include "finance.h"
-#include "keepontop.h"
-#include "notepad.h"
-#include "programmer.h"
-#include "session.h"
 #include "testregistry.h"
-#include "theme.h"
-#include "translator.h"
+#include "uiwindow.h"
 
 // Gates G179 to G183: Simple mode (immediate execution on the 6 × 4 keypad)
 // in the real QML window, offscreen, driven by clicks and key presses. A
-// window of its own, with the session saying calc was closed in Simple, so
-// UiTests stays as it is; the helpers are copied from tests/test_ui.cpp. It
-// must run after UiTests (see initTestCase), hence the file name. Every QML
-// warning fails the test that caused it.
-class SimpleUiTests : public QObject {
+// window of its own (tests/uiwindow.h), with the session saying calc was
+// closed in Simple, so UiTests stays as it is. Every QML warning fails the test that caused it.
+class SimpleUiTests : public UiWindow {
     Q_OBJECT
-
-    QTemporaryDir m_dir;
-    Theme *m_theme = nullptr;
-    Translator *m_translator = nullptr;
-    CalcEngine *m_calc = nullptr;
-    ProgrammerEngine *m_programmer = nullptr;
-    Converter *m_converter = nullptr;
-    DateCalc *m_datecalc = nullptr;
-    Finance *m_finance = nullptr;
-    Session *m_session = nullptr;
-    Notepad *m_notepad = nullptr;
-    KeepOnTop *m_keepOnTop = nullptr;
-    QString m_startMode;
-    bool m_startScientific = true;
-    QQmlApplicationEngine *m_engine = nullptr;
-    QQuickWindow *m_window = nullptr;
-
-    static inline QStringList s_warnings;
-    static inline QtMessageHandler s_previous = nullptr;
-
-    static void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message) {
-        if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
-            s_warnings << message;
-        if (s_previous)
-            s_previous(type, context, message);
-    }
-
-    static void writeFile(const QString &path, const QByteArray &data) {
-        QFile file(path);
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        file.write(data);
-    }
-
-    void settle() {
-        for (int i = 0; i < 3; ++i) {
-            QCoreApplication::processEvents();
-            QTest::qWait(15);
-        }
-    }
-
-    QObject *root() const { return m_engine->rootObjects().constFirst(); }
-
-    static void collect(QQuickItem *item, QList<QQuickItem *> &out) {
-        out << item;
-        const auto children = item->childItems();
-        for (QQuickItem *child : children)
-            collect(child, out);
-    }
-
-    QList<QQuickItem *> allItems() const {
-        QList<QQuickItem *> items;
-        collect(m_window->contentItem(), items);
-        return items;
-    }
-
-    QQuickItem *find(const QString &name) const {
-        for (QQuickItem *item : allItems())
-            if (item->objectName() == name && item->isVisible())
-                return item;
-        return nullptr;
-    }
-
-    QString textOf(const QString &name) const {
-        QQuickItem *item = find(name);
-        return item ? item->property("text").toString() : QStringLiteral("<no %1>").arg(name);
-    }
-
-    QString display() const { return textOf("display"); }
-
-    void click(QQuickItem *item) {
-        QVERIFY(item);
-        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
-        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
-        settle();
-    }
-
-    void rightClick(QQuickItem *item) {
-        QVERIFY(item);
-        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
-        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre.toPoint());
-        settle();
-    }
-
-    void clickKey(const QString &command) {
-        QQuickItem *key = find("key_" + command);
-        QVERIFY2(key, qPrintable("no visible key " + command));
-        QVERIFY2(key->isEnabled(), qPrintable("key " + command + " is disabled"));
-        click(key);
-    }
-
-    void clickKeys(const QStringList &commands) {
-        for (const QString &command : commands)
-            clickKey(command);
-    }
-
-    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-        QTest::keyClick(m_window, key, modifiers);
-        settle();
-    }
-
-    void type(const char *text) {
-        for (const QChar c : QString::fromUtf8(text))
-            QTest::keyClick(m_window, char(c.unicode()));
-        settle();
-    }
-
-    void setMode(const QString &mode) {
-        QMetaObject::invokeMethod(root(), "setMode", Q_ARG(QVariant, mode), Q_ARG(QVariant, QVariant()));
-        settle();
-    }
-
-    QString mode() const { return root()->property("mode").toString(); }
-
-    void resize(int width, int height) {
-        m_window->resize(width, height);
-        QTRY_COMPARE(m_window->width(), width);
-        QTRY_COMPARE(m_window->height(), height);
-        settle();
-    }
-
-    QString focusName() const {
-        return m_window->activeFocusItem() ? m_window->activeFocusItem()->objectName() : QStringLiteral("<none>");
-    }
-
-    static QQuickItem *layerOf(QQuickItem *item) {
-        for (QQuickItem *p = item; p && p->parentItem(); p = p->parentItem())
-            if (QByteArray(p->parentItem()->metaObject()->className()).contains("Overlay"))
-                return p;
-        return nullptr;
-    }
-
-    bool overlayBusy() const {
-        for (QQuickItem *item : allItems())
-            if (item->parentItem() && QByteArray(item->parentItem()->metaObject()->className()).contains("Overlay")
-                && item->isVisible())
-                return true;
-        return false;
-    }
-
-    void closePopups() {
-        for (int i = 0; i < 5; ++i)
-            QMetaObject::invokeMethod(root(), "closeTopPopup");
-        QTRY_VERIFY(!overlayBusy());
-        settle();
-    }
 
     // Every visible key lies inside the window, has room for its label, and
     // no two keys of one layer overlap; the number fits its box.
     void checkGeometry(const QString &label) {
-        settle();
+        checkKeys(label, 24);
+        if (QTest::currentTestFailed())
+            return;
         const QRectF window(0, 0, m_window->width(), m_window->height());
-        QList<QQuickItem *> keys;
-        QList<QRectF> rects;
         for (QQuickItem *item : allItems()) {
             const QString name = item->objectName();
-            if (item->isVisible() && name.startsWith("key_")) {
-                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-                QVERIFY2(r.width() >= 8 && r.height() >= 8,
-                         qPrintable(QString("%1: %2 collapsed (%3x%4)").arg(label, name).arg(r.width()).arg(r.height())));
-                QVERIFY2(window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r),
-                         qPrintable(QString("%1: %2 outside the window: %3,%4 %5x%6").arg(label, name)
-                                        .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
-                for (QQuickItem *child : item->childItems()) {
-                    if (child->objectName() == "keylabel" && child->isVisible()) {
-                        const qreal painted = child->property("paintedWidth").toReal();
-                        QVERIFY2(painted <= child->width() + 1,
-                                 qPrintable(QString("%1: label of %2 clipped (%3 > %4)").arg(label, name)
-                                                .arg(painted).arg(child->width())));
-                    }
-                }
-                keys << item;
-                rects << r;
-            }
-            if (item->isVisible() && (name == "display" || name == "expression")) {
-                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-                QVERIFY2(r.left() >= -0.5 && r.right() <= window.right() + 0.5,
-                         qPrintable(QString("%1: %2 outside the window").arg(label, name)));
-                if (name == "display")
-                    QVERIFY2(item->property("paintedWidth").toReal() <= item->width() + 0.5,
-                             qPrintable(QString("%1: the number '%2' is wider than its box").arg(label,
-                                            item->property("text").toString())));
-            }
-        }
-        QVERIFY2(keys.size() >= 24, qPrintable(label + ": too few keys found"));
-        for (int i = 0; i < keys.size(); ++i) {
-            for (int j = i + 1; j < keys.size(); ++j) {
-                if (keys[i]->isAncestorOf(keys[j]) || keys[j]->isAncestorOf(keys[i]))
-                    continue;
-                if (layerOf(keys[i]) != layerOf(keys[j]))
-                    continue;
-                const QRectF overlap = rects[i].intersected(rects[j]);
-                QVERIFY2(overlap.width() < 0.5 || overlap.height() < 0.5,
-                         qPrintable(QString("%1: %2 overlaps %3").arg(label, keys[i]->objectName(),
-                                                                      keys[j]->objectName())));
-            }
+            if (!item->isVisible() || (name != "display" && name != "expression"))
+                continue;
+            const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            QVERIFY2(r.left() >= -0.5 && r.right() <= window.right() + 0.5,
+                     qPrintable(QString("%1: %2 outside the window").arg(label, name)));
+            if (name == "display")
+                QVERIFY2(item->property("paintedWidth").toReal() <= item->width() + 0.5,
+                         qPrintable(QString("%1: the number '%2' is wider than its box").arg(label,
+                                        item->property("text").toString())));
         }
     }
 
@@ -238,105 +41,15 @@ class SimpleUiTests : public QObject {
     }
 
 private slots:
-    void initTestCase() {
-        QVERIFY(m_dir.isValid());
-        QVERIFY(QDir(m_dir.path()).mkpath("theme/theme"));
-        QVERIFY(QDir(m_dir.path()).mkpath("rates"));
-        QVERIFY(QDir(m_dir.path()).mkpath("state"));
-        writeFile(m_dir.filePath("theme/theme/colors.toml"),
-                  "mode = \"dark\"\naccent = \"#7aa2f7\"\nbackground = \"#101014\"\nlighter_background = \"#1c1c22\"\n"
-                  "foreground = \"#e8e8ec\"\nmuted = \"#8a8a94\"\nselection = \"#2a2a33\"\nred = \"#e06c75\"\n");
-        writeFile(m_dir.filePath("theme/theme/shell.toml"),
-                  "[controls]\nnormal-color = \"#ffffff\"\nnormal-fill-alpha = 0.04\nnormal-border = \"#ffffff\"\n"
-                  "normal-border-width = 1\nnormal-border-alpha = 0.4\nhover-cursor-fill-alpha = 0.08\n"
-                  "hover-cursor-border-alpha = 0.6\npressed-fill-alpha = 0.22\nselected-fill-alpha = 0.18\n"
-                  "[font]\nbase-size = 12\n");
-        QJsonObject rates{{"USD", 1.08}, {"CHF", 0.94}};
-        QJsonObject cache{{"amount", 1.0}, {"base", "EUR"}, {"date", "2026-11-11"}, {"rates", rates},
-                          {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
-        writeFile(m_dir.filePath("rates/rates.json"), QJsonDocument(cache).toJson());
-        QJsonObject market{{"date", "2026-11-12"}, {"eur", QJsonObject{{"btc", 0.0000162}}},
-                           {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
-        writeFile(m_dir.filePath("rates/rates-market.json"), QJsonDocument(market).toJson());
-        // Calc was last closed in Simple.
-        writeFile(m_dir.filePath("state/session.json"), R"({"version": 1, "mode": "simple"})");
+    // Calc was last closed in Simple.
+    void initTestCase() { openWindow("simple"); }
 
-        s_warnings.clear();
-        s_previous = qInstallMessageHandler(messageHandler);
-
-        // The style may be set only before the first window of the process
-        // loads (UiTests, which runs first, sets it); this file is named so
-        // that it links, and so runs, after tests/test_ui.cpp.
-        if (QQuickStyle::name() != QLatin1String("Material"))
-            QQuickStyle::setStyle("Material");
-        m_translator = new Translator(m_dir.filePath("language"), ":/i18n");
-        QCoreApplication::installTranslator(m_translator);
-        m_theme = new Theme(m_dir.filePath("theme"));
-        m_calc = new CalcEngine;
-        m_programmer = new ProgrammerEngine;
-        m_converter = new Converter(m_dir.filePath("rates"), QUrl::fromLocalFile(m_dir.filePath("rates/none.json")),
-                                    QUrl::fromLocalFile(m_dir.filePath("rates/none-market.json")), QString());
-        m_datecalc = new DateCalc;
-        m_finance = new Finance;
-        m_notepad = new Notepad(m_dir.filePath("config/settings.json"));
-        m_notepad->setCalculator(m_calc);
-        m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
-        m_session->attachNotepad(m_notepad);
-        m_keepOnTop = new KeepOnTop;
-        m_keepOnTop->setBackend(KeepOnTop::Hyprland);
-        m_keepOnTop->setRunner([](const QString &, const QStringList &) { return true; });
-        m_keepOnTop->setReader([](const QString &, const QStringList &) { return QByteArray(); });
-
-        m_engine = new QQmlApplicationEngine;
-        QQmlContext *context = m_engine->rootContext();
-        context->setContextProperty("translator", m_translator);
-        context->setContextProperty("theme", m_theme);
-        context->setContextProperty("calc", m_calc);
-        context->setContextProperty("programmer", m_programmer);
-        context->setContextProperty("converter", m_converter);
-        context->setContextProperty("datecalc", m_datecalc);
-        context->setContextProperty("finance", m_finance);
-        context->setContextProperty("session", m_session);
-        context->setContextProperty("notepad", m_notepad);
-        context->setContextProperty("keepOnTop", m_keepOnTop);
-        m_engine->load(QUrl("qrc:/Main.qml"));
-        QVERIFY(!m_engine->rootObjects().isEmpty());
-        m_startMode = mode();
-        m_startScientific = m_calc->scientific();
-        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
-        QVERIFY(m_window);
-        m_window->show();
-        QVERIFY(QTest::qWaitForWindowExposed(m_window));
-        m_window->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(m_window));
-        settle();
-        QVERIFY2(s_warnings.isEmpty(), qPrintable(s_warnings.join('\n')));
-    }
-
-    void cleanupTestCase() {
-        delete m_engine;
-        m_engine = nullptr;
-        QCoreApplication::processEvents();
-        delete m_session;
-        delete m_keepOnTop;
-        delete m_notepad;
-        delete m_finance;
-        delete m_datecalc;
-        delete m_converter;
-        delete m_programmer;
-        delete m_calc;
-        delete m_theme;
-        QCoreApplication::removeTranslator(m_translator);
-        delete m_translator;
-        qInstallMessageHandler(s_previous);
-    }
+    void cleanupTestCase() { closeWindow(); }
 
     // Every test starts in a narrow Simple window with a cleared display,
     // an empty memory and an empty history.
     void init() {
-        s_warnings.clear();
-        closePopups();
-        resize(400, 640);
+        startTest();
         setMode("simple");
         m_calc->press("C");
         m_calc->memoryAction("MC", -1);
@@ -344,16 +57,15 @@ private slots:
         settle();
     }
 
-    void cleanup() {
-        settle();
-        QVERIFY2(s_warnings.isEmpty(), qPrintable("QML warnings:\n" + s_warnings.join('\n')));
-    }
+    void cleanup() { endTest(); }
 
     // G179: the session said Simple, so calc opened there, with the engine
     // executing at once; switching writes the mode back.
     void opensInSavedSimpleMode() {
         QCOMPARE(m_startMode, QString("simple"));
         QVERIFY(!m_startScientific);
+        // G185: the Simple page and no other was built on the way.
+        QCOMPARE(m_startPages, qsizetype(1));
         QCOMPARE(mode(), QString("simple"));
         QCOMPARE(textOf("modeTitle"), QString("Simple"));
         QVERIFY(find("key_%"));

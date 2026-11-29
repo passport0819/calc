@@ -23,12 +23,13 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     // "standard", "simple", "scientific", "programmer", "date", "finance" or
-    // "converter". Calc opens in the mode it was closed in (the session
-    // keeps it, and the converter category with it).
-    property string mode: "standard"
+    // "converter". The session keeps the mode (and the converter category
+    // with it), so calc opens in the mode it was closed in and builds that
+    // mode's page only; setMode() changes it there. No page reads the
+    // engine's kind while it is built, so that is set right after.
+    readonly property string mode: session.mode
     Component.onCompleted: {
-        calc.scientific = session.mode === "scientific"
-        mode = session.mode
+        calc.scientific = mode === "scientific"
         Qt.callLater(restoreKeyFocus)
     }
     readonly property bool wide: width >= 640
@@ -69,7 +70,6 @@ ApplicationWindow {
         if (newMode !== mode)
             calc.dropPending()
         calc.scientific = newMode === "scientific"
-        mode = newMode
         session.mode = newMode
         navigation.close()
         sheet.close()
@@ -369,6 +369,7 @@ ApplicationWindow {
 
             Loader {
                 id: pageLoader
+                objectName: "pageLoader"
                 anchors.fill: parent
                 sourceComponent: {
                     switch (win.mode) {
