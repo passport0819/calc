@@ -9,7 +9,7 @@
 # Results: build/ai-bench/results-ROUND.jsonl (smoke: smoke-ROUND.jsonl),
 # summary: tools/ai-bench/summarize.py
 set -eu
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)"
 OUT="$ROOT/build/ai-bench"
 mkdir -p "$OUT"
 LIST="$ROOT/tests/ai/sentences.tsv"
@@ -21,7 +21,7 @@ if [ "${1:-}" = "--smoke" ]; then SMOKE=yes; shift; fi
 ROUND="${1:-}"
 MODELS="$ROOT/tools/ai-bench/models-$ROUND.txt"
 if [ -z "$ROUND" ] || [ ! -f "$MODELS" ]; then
-    echo "usage: $0 [--smoke] ROUND [words]   (ROUND: $(ls "$ROOT/tools/ai-bench" | sed -n 's/^models-\(.*\)\.txt$/\1/p' | tr '\n' ' '))"
+    echo "usage: $0 [--smoke] ROUND [words]   (ROUND: $(find "$ROOT/tools/ai-bench" -maxdepth 1 -name 'models-*.txt' | sed -n 's/^.*\/models-\(.*\)\.txt$/\1/p' | sort | tr '\n' ' '))"
     exit 2
 fi
 shift

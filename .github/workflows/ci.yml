@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+# The tests only read the code.
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -13,13 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Arch container: same Qt 6 and libqalculate versions as the target system.
-    container: archlinux:latest
+    # Pinned to a digest (archlinux:latest on 29 Nov 2026); pacman -Syu below
+    # still brings the packages up to date.
+    container: archlinux@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d
     steps:
       - name: Install build dependencies
         run: |
           pacman -Syu --noconfirm --needed base-devel git qt6-base qt6-declarative \
             libqalculate libsecret mpfr gmp dbus ttf-dejavu
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - name: Build and test (offscreen)
         env:
           CI: "true"
