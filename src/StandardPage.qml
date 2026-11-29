@@ -99,7 +99,7 @@ Item {
         saveExportTo(target)
     }
     function saveExportTo(target) {
-        const error = saveDialog.allSheets ? notepad.saveAllExport(target, editor.cursorPosition)
+        const error = saveDialog.allSheets ? notepad.saveAllExport(target)
                                            : notepad.saveExport(target)
         exportFailed = error !== ""
         const text = target.toString()
@@ -308,7 +308,7 @@ Item {
         if (notepad.sheets.length <= 1 || index < 0 || index >= notepad.sheets.length)
             return
         if (notepad.sheetIsEmpty(index)) {
-            notepad.closeSheet(index)
+            notepad.closeSheet(index, editor.cursorPosition)
             editor.forceActiveFocus()
             return
         }
@@ -334,6 +334,7 @@ Item {
         // What was offered for the sheet that goes is not for this one.
         suggestions.close()
         resultMenu.close()
+        sheetMenu.close()
         editor.restoring = true
         editor.text = notepad.text
         editor.cursorPosition = Math.max(0, Math.min(cursor, editor.length))
@@ -522,6 +523,8 @@ Item {
             Label {
                 objectName: "sheetCloseQuestion"
                 Layout.fillWidth: true
+                // A title is text, never formatting (F-003).
+                textFormat: Text.PlainText
                 wrapMode: Text.WordWrap
                 color: theme.foreground
                 text: qsTr("Close “%1”? Ctrl+Shift+T brings it back while calc is open.").arg(notepad.sheets[sheetCloseConfirm.index] || "")
@@ -548,7 +551,7 @@ Item {
                     onClicked: {
                         const index = sheetCloseConfirm.index
                         sheetCloseConfirm.close()
-                        notepad.closeSheet(index)
+                        notepad.closeSheet(index, editor.cursorPosition)
                     }
                 }
             }

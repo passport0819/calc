@@ -512,6 +512,9 @@ private slots:
                                                {"2", "124.72", "3,534.20", "0.00"},
                                                {"Total", "976.77", "10,000.00", ""}}));
         QCOMPARE(out.plan.last().at(1), row(out, "Total interest"));
+        // F-005: a balance of exactly half a cent is a cent, as money() rounds it.
+        out = run(Finance::Loan, loan("0.01", "0", "2"));
+        QCOMPARE(out.plan.at(0), QStringList({"1", "0.00", "0.01", "0.01"}));
         out = run(Finance::Loan, loan("1200", "0", "1"));
         QCOMPARE(out.plan, QList<QStringList>({{"1", "0.00", "1,200.00", "0.00"}, {"Total", "0.00", "1,200.00", ""}}));
 

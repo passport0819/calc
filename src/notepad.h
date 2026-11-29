@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 #include <QHash>
 #include <QJsonObject>
 #include <QMap>
@@ -243,8 +245,9 @@ public:
     // the old one (false).
     Q_INVOKABLE bool renameSheet(int index, const QString &title);
     // The last sheet stays. Closing the sheet shown shows the next one (the
-    // one before, at the end).
-    Q_INVOKABLE bool closeSheet(int index);
+    // one before, at the end). cursorPosition: where the cursor stands in
+    // the sheet shown, kept with it for reopenSheet (as in switchSheet).
+    Q_INVOKABLE bool closeSheet(int index, int cursorPosition = -1);
     // 0.10.2: brings back the sheet closed last (Ctrl+Shift+T) at the place
     // it had, with its title, text and answers, and shows it. Only sheets
     // with text are kept, the last MaxSheets, for this run only. Its index,
@@ -254,10 +257,10 @@ public:
     // table "Save as …" writes for it, in the order of the tabs. The sheets
     // not shown are calculated for it without the AI (nothing leaves the
     // computer for an export); the sheet shown is as it is. Nothing is
-    // switched and no signal is sent. cursorPosition: as in switchSheet.
-    Q_INVOKABLE QString exportAllText(int cursorPosition = -1);
+    // switched and nothing of the notepad shown changes.
+    Q_INVOKABLE QString exportAllText() const;
     // Writes that to a local file, whole or not at all; nothing, or why not.
-    Q_INVOKABLE QString saveAllExport(const QUrl &file, int cursorPosition = -1);
+    Q_INVOKABLE QString saveAllExport(const QUrl &file) const;
     // Nothing but spaces and empty lines in it; false for no such sheet.
     Q_INVOKABLE bool sheetIsEmpty(int index) const;
 
@@ -422,6 +425,8 @@ private:
     QString m_settingsPath;
     bool m_settingsSaved = true;
     QMap<QString, QString> m_always;
+    // A notepad of its own for exportAllText, made at its first use.
+    mutable std::unique_ptr<Notepad> m_exporter;
     // "this time" answers, by the text of the line they were given for.
     QHash<QString, QMap<QString, QString>> m_lineChoices;
     // The line with the cursor was typed in since the cursor came to it;

@@ -37,6 +37,7 @@ Item {
     // 0.10.2: empties the fields of the calculation shown (button and
     // Ctrl+Shift+Backspace); the keyboard goes to its first field.
     function clearFields() {
+        page.closePopups()
         finance.clearShown()
         const first = grid.children.length > 0 ? findField(grid) : null
         if (first)

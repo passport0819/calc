@@ -45,6 +45,30 @@ private slots:
         QVERIFY(!pad.retryPending());
     }
 
+    // F-001 (review of 0.10.2): saving all sheets calculates the other
+    // sheets apart from the one shown. A name on another sheet in the same
+    // line used to make the shown sheet calculate again behind the page's
+    // back (a line out of its time came out "ok" with no signal).
+    void exportLeavesTheShownSheetAlone() {
+        Notepad::setRetryDelay(1000000); // the retry waits; this test does not
+        Notepad pad(m_dir.filePath("none.json"));
+        pad.setText("Menge = 2\nMenge × 3");
+        pad.addSheet();
+        Qalc::setTimeLimit(0);
+        pad.setText("Preis = 4\nPreis × 2");
+        QCOMPARE(shown(pad, 1), QString("<“Preis” has no result>"));
+        QVERIFY(pad.retryPending());
+        const QVariantList before = pad.lines();
+        Qalc::setTimeLimit(Qalc::TimeoutMs);
+        QSignalSpy changed(&pad, &Notepad::linesChanged);
+        const QString all = pad.exportAllText();
+        QVERIFY2(all.contains("| `Menge × 3` | 6 |"), qPrintable(all));
+        QCOMPARE(changed.count(), 0);
+        QCOMPARE(pad.lines(), before);
+        QVERIFY(pad.retryPending());
+        Notepad::setRetryDelay(20);
+    }
+
     void onlyOnce() {
         Notepad pad(m_dir.filePath("none.json"));
         Qalc::setTimeLimit(0);

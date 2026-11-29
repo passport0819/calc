@@ -258,9 +258,10 @@ private slots:
         pad.addSheet();
         pad.setText("2 + 2");
         pad.addSheet();
-        // Typed on the sheet shown and not stored anywhere else yet.
-        pad.setText("3 + 3");
-        QVERIFY(pad.closeSheet(2));
+        // Typed on the sheet shown and not stored anywhere else yet; the
+        // cursor was moved to the start since (F-002: it comes back there).
+        pad.edit("3 + 3\n4 + 4", 11);
+        QVERIFY(pad.closeSheet(2, 0));
         QVERIFY(pad.closeSheet(0));
         QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
         QSignalSpy saved(&pad, &Notepad::stateChanged);
@@ -274,8 +275,10 @@ private slots:
         QCOMPARE(switched.size(), 1);
         QCOMPARE(pad.reopenSheet(), 2);
         QCOMPARE(pad.sheets(), QStringList({"Rent", "Sheet 1", "Sheet 2"}));
-        QCOMPARE(pad.text(), QString("3 + 3"));
+        QCOMPARE(pad.text(), QString("3 + 3\n4 + 4"));
         QCOMPARE(result(pad, 0), QString("6"));
+        QCOMPARE(pad.cursorLine(), 0);
+        QCOMPARE(switched.last().value(0).toInt(), 0);
         QCOMPARE(pad.reopenSheet(), -1);
         QCOMPARE(pad.sheets().size(), 3);
         // An empty sheet is not worth bringing back.
@@ -297,7 +300,7 @@ private slots:
         QCOMPARE(pad.reopenSheet(), -1);
         pad.closeSheet(pad.currentSheet());
         QCOMPARE(pad.reopenSheet(), 2);
-        QCOMPARE(pad.text(), QString("3 + 3"));
+        QCOMPARE(pad.text(), QString("3 + 3\n4 + 4"));
         // A notepad started anew has nothing to bring back.
         Notepad again(settings());
         QCOMPARE(again.reopenSheet(), -1);
@@ -340,7 +343,7 @@ private slots:
         QSignalSpy text(&pad, &Notepad::textChanged);
         QSignalSpy sheets(&pad, &Notepad::sheetsChanged);
         const QVariantList before = pad.lines();
-        const QString all = pad.exportAllText(4);
+        const QString all = pad.exportAllText();
         QCOMPARE(all, QString("## Rent \\*2026\\*\n\n" + rent + "\n## Sheet 2\n\n" + sentence
                               + "\n## Sheet 3\n\n" + shown));
         // The sentence was not read by the AI for it.
@@ -360,11 +363,11 @@ private slots:
         QCOMPARE(result(pad, 1), QString("15"));
         // Saved as a file, whole.
         const QString path = m_dir.filePath("all sheets.md");
-        QCOMPARE(pad.saveAllExport(QUrl::fromLocalFile(path), 5), QString());
+        QCOMPARE(pad.saveAllExport(QUrl::fromLocalFile(path)), QString());
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
-        QCOMPARE(QString::fromUtf8(file.readAll()), pad.exportAllText(5));
-        QVERIFY(pad.saveAllExport(QUrl::fromLocalFile(m_dir.filePath("no/such/dir.md")), 5).startsWith("Could not save"));
+        QCOMPARE(QString::fromUtf8(file.readAll()), pad.exportAllText());
+        QVERIFY(pad.saveAllExport(QUrl::fromLocalFile(m_dir.filePath("no/such/dir.md"))).startsWith("Could not save"));
         pad.setAi(nullptr);
     }
 

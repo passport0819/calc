@@ -362,7 +362,14 @@ Finance::Outcome Finance::evaluate(int calculation, const QVariantMap &inputs) {
 void Finance::buildPlan(int calculation, const std::vector<Real> &values, int perYear, int periods, Outcome *out) {
     if (calculation == Depreciation || periods <= 0)
         return;
-    const auto cents = [](const Real &v) { return v.abs() < Real(0.005) ? Real(0) : v; };
+    // Exactly half a cent, not the double next to it (F-005): 0.005 shows as 0.01.
+    const Real halfCent = Real(1) / Real(200);
+    // Denoised first: period by period, 0.01 − 12 · 0.01/24 comes out a
+    // trace under half a cent.
+    const auto cents = [&halfCent](const Real &v) {
+        const Real clean = v.denoised();
+        return clean.abs() < halfCent ? Real(0) : clean;
+    };
     QList<QList<Real>> years;
     QStringList labels;
     QList<Real> total;
