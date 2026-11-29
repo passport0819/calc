@@ -238,3 +238,32 @@
 - Version 0.11.1 (PKGBUILD, main.cpp, README, SPEC).
 - Next step: `build/triple.sh v0111`, then the push checks. Resume with
   `git checkout v0.11.1 && build/triple.sh v0111`.
+
+## 0.11.2: the UI probe, and three things it found
+
+- `tests/test_ui_probe.cpp` (class `UiProbeTests`) and `bin/ui-probe`: a
+  script, one instruction per line, drives the real window offscreen and
+  prints what it shows; `shot` writes a PNG. The instructions are listed at
+  the top of the test file. `tests/uiwindow.h` got `buildWindow()` and
+  `reopenWindow()` (quit and start again from the same folder) for the
+  probe's `restart`. The scripts in `tools/ui-probe/` walk through 0.10.3,
+  0.10.4, 0.11.0 and 0.11.1 (60 `expect` lines) and run with the suite
+  (`UiProbeTests::shippedScriptsPlay`).
+- Found with it and fixed, each with a test that failed first:
+  the scroll bar stayed invisible while the mouse wheel turned
+  (`src/FastWheel.qml` now sets the bar's `active`;
+  `FinanceUiTests::pageScrollsWithTheWheel`); Enter did not answer the
+  questions "Replace it?" and "Close sheet?" (`src/StandardPage.qml`;
+  `UiTests::sheetsRenameAndClose`, a repeated key answers nothing); a plan
+  row whose amounts are shown smaller was twice as high
+  (`src/FinancePage.qml`; `FinanceUiTests::planTableLinesUp`).
+- `UiTests::renderForReview` (only with `CALC_RENDER_DIR`) had been failing
+  since 0.10.1: Enter took the suggestion for "Euro". It presses Escape
+  first now and also renders Simple and Finance (29 PNGs).
+- Tidied: ruff's five findings in `tools/ai-bench/*.py` (same output before
+  and after on a made-up input); qmllint's two "id shadows member" (the id
+  in `FastWheel.qml` is `handler`, the notepad page's alias is
+  `textEditor`).
+- Version 0.11.2 (PKGBUILD, main.cpp, README, SPEC).
+- Next step: `build/triple.sh v0112`, the privacy check, commit; push,
+  package and installation only when the user says so.

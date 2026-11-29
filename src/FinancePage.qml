@@ -308,6 +308,10 @@ Item {
                                 objectName: "financePlanCell"
                                 y: Math.round(planFont.ascent - baselineOffset)
                                 width: index === 0 ? planTable.firstWidth : planTable.cellWidth
+                                // As high as what is drawn: the implicit
+                                // height of an amount made smaller is that of
+                                // its two lines at full size.
+                                height: Math.ceil(contentHeight)
                                 horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
                                 text: String(planRow.cells[index] ?? "")
                                 color: planRow.head ? theme.muted : theme.foreground

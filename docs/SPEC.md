@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.11.1.
+This spec describes calc 0.11.2.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -60,6 +60,11 @@ tests/test_ui_finance.cpp, tests/test_ui_simple.cpp
 tests/uiwindow.h         What the three UI test classes share (0.11.1): the
                          window built as main() builds it, and the helpers
                          that click and type.
+tests/test_ui_probe.cpp  The UI probe (0.11.2): plays a script against the
+                         real window offscreen and prints what it shows
+                         (`bin/ui-probe script.txt`; the instructions are
+                         listed at the top of the file). The scripts in
+                         tools/ui-probe/ walk through what a version changed.
 tools/probe/             calc-probe: the engines on the command line, for checks.
 bin/package              Builds the Arch package (pkgbuild/) from a `git archive`
                          of the committed state (since 0.8.0); bin/install runs
@@ -179,9 +184,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.11.1" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.11.2" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.1".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.2".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -990,7 +995,9 @@ Above the notepad a bar holds the notepad's menu ("⋯", at the right):
   1.5.csv” is there already. Replace it?", "Keep it" or "Replace") before
   it writes: the dialog only asked about the name it saw, and whether the
   system's dialog asks about a name it gave its own ending is not known.
-  Replacing a file the dialog already asked about may be asked twice. Files are UTF-8 without a byte order
+  Replacing a file the dialog already asked about may be asked twice. Since
+  0.11.2 Enter is the question's "Replace" and Escape its "Keep it"; an Enter
+  still held down from the file dialog (a repeated key) answers nothing. Files are UTF-8 without a byte order
   mark and are written whole or not at all (`Notepad::saveExport`).
 - Only a finished result is in the result column (state `ok`). A line that
   is an error, a question, being asked about or half typed (`partial`) has
@@ -1034,7 +1041,8 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
 - Close: "⋯" → "Close sheet" or Ctrl+W. A sheet with text in it is closed
   only after a popup asked ("Close “…”? Ctrl+Shift+T brings it back while
   calc is open.", "Keep it" /
-  "Close sheet", Escape keeps it); an empty one (spaces and empty lines
+  "Close sheet", Escape keeps it, and since 0.11.2 Enter closes it, unless
+  the key is one held down); an empty one (spaces and empty lines
   only) closes at once. The last sheet cannot be closed (the menu item is
   disabled, Ctrl+W does nothing). Closing the sheet shown shows the next
   one, or the one before at the end.
@@ -1585,7 +1593,10 @@ shown.
   wheel notch moves it three lines, as in the notepad and the lists.
 - Since 0.10.4 every row of the plan is at least as high as its text at
   full size, and an amount shown smaller stands on the same line as the rest
-  of its row; an amount that still wraps makes its row taller. Bringing a field reached with Tab into view never scrolls past the
+  of its row; an amount that still wraps makes its row taller. Since 0.11.2
+  a row whose amounts are shown smaller is no higher than the others (each
+  cell is as high as what it draws; before, such a row was twice as high).
+  Bringing a field reached with Tab into view never scrolls past the
   ends of the page.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
@@ -1738,6 +1749,10 @@ title next to it; history/memory pane on the right when the window is wide
 its font to fit instead of eliding. Minimum window 320 × 500.
 Wheel (FastWheel.qml, since 0.6.2 also history, memory and notepad): a
 touchpad step counts four times, a mouse wheel notch moves three rows.
+Since 0.11.2 the view's scroll bar shows while the wheel turns and fades a
+few seconds after the last step (the handler sets the bar's `active`: to a
+scroll bar, a view whose position is set does not scroll, so until then the
+bar showed only under the mouse).
 
 Right-click (since 0.8.0): on the Scientific number and on a converter
 value a small menu offers Copy and Paste, which do what Ctrl+C and Ctrl+V
@@ -1768,7 +1783,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.11.1").
+(Qt's application version, "Calc 0.11.2").
 
 ## Corrections (13 Nov 2026)
 

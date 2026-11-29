@@ -1,0 +1,53 @@
+# calc 0.11.1 in the window: closed in a mode, opened in that mode, with the
+# keyboard there at once. bin/ui-probe tools/ui-probe/0.11.1.txt
+
+mode simple
+restart
+expect @root mode simple
+expect modeTitle text Simple
+type 7+2=
+expect display text 9
+
+mode scientific
+restart
+expect @root mode scientific
+key Esc
+type 2+3*4=
+expect display text 14
+
+mode finance
+restart
+expect @root mode finance
+expect modeTitle text Finance
+show
+
+# The converter, in a category that is not the first one.
+mode converter 4
+show
+restart
+expect @root mode converter
+show
+expect modeTitle text Temperature
+type 100
+get @converter fromValue
+shot converter-after-restart
+
+mode programmer
+restart
+expect @root mode programmer
+type 255
+expect display text 255
+
+mode date
+restart
+expect @root mode date
+
+# The notepad keeps its text and takes the next key.
+mode standard
+type 3 * 4
+restart
+expect @root mode standard
+expect notepad text 3 * 4
+type 0
+expect notepad text 3 * 40
+show

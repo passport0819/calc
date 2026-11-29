@@ -1,0 +1,45 @@
+#!/bin/sh
+# Plays a script against calc's real window, offscreen, and prints what the
+# window shows; "shot" lines write PNGs. tests/test_ui_probe.cpp lists the
+# instructions. Nothing of the real calc is read or written.
+#
+#   bin/ui-probe script.txt [output directory]
+#
+# Without a directory, the log (log.txt) and the PNGs go to
+# build/ui-probe/<name of the script>, which is emptied first. A directory
+# that is named is used as it is.
+set -eu
+
+SCRIPT="${1:?usage: bin/ui-probe <script> [output directory]}"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+[ -r "$SCRIPT" ] || { echo "cannot read $SCRIPT" >&2; exit 2; }
+SCRIPT="$(CDPATH='' cd -- "$(dirname -- "$SCRIPT")" && pwd)/$(basename -- "$SCRIPT")"
+NAME="$(basename -- "$SCRIPT")"
+if [ $# -ge 2 ]; then
+    OUT="$2"
+else
+    # Its own directory starts empty, so that a file a script saves is new.
+    OUT="$ROOT/build/ui-probe/${NAME%.*}"
+    rm -rf "$OUT"
+fi
+mkdir -p "$OUT"
+OUT="$(CDPATH='' cd -- "$OUT" && pwd)"
+rm -f "$OUT/log.txt"
+
+"$ROOT/bin/build" >/dev/null
+mkdir -p "$ROOT/build/tests"
+cd "$ROOT/build/tests"
+qmake6 "$ROOT/tests/calc_tests.pro" >/dev/null
+make -j"$(nproc)" >/dev/null
+
+STATUS=0
+CALC_ONLY=UiProbeTests CALC_UI_SCRIPT="$SCRIPT" CALC_UI_OUT="$OUT" \
+    QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME='' QT_FORCE_STDERR_LOGGING=1 \
+    ./calc_tests runScript >"$OUT/test.log" 2>&1 || STATUS=$?
+if [ -r "$OUT/log.txt" ]; then
+    cat "$OUT/log.txt"
+else
+    cat "$OUT/test.log"
+fi
+echo "output: $OUT"
+exit "$STATUS"

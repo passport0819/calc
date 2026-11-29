@@ -2610,7 +2610,16 @@ private slots:
         QTRY_VERIFY(!overlayBusy());
         press(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(find("sheetCloseBox"));
-        clickKey("sheetCloseYes");
+        // 0.11.2: Enter is the question's "Close sheet"; a key held down
+        // since before the question came answers nothing.
+        {
+            QKeyEvent held(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString("\r"), true);
+            QCoreApplication::sendEvent(m_window, &held);
+            settle();
+            QVERIFY(find("sheetCloseBox"));
+            QCOMPARE(m_notepad->sheets().size(), 2);
+        }
+        press(Qt::Key_Return);
         QTRY_VERIFY(!overlayBusy());
         QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1"}));
         clickKey("sheetmenu");
@@ -2655,7 +2664,18 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(dialog, "visibleChanged"));
         settle();
         QCOMPARE(focusName(), asking);
-        clickKey("replaceYes");
+        // 0.11.2: Enter (here the keypad's) is the question's "Replace";
+        // the Enter still held down from the file dialog replaces nothing.
+        {
+            QKeyEvent held(QEvent::KeyPress, Qt::Key_Enter, Qt::KeypadModifier, QString("\r"), true);
+            QCoreApplication::sendEvent(m_window, &held);
+            settle();
+            QVERIFY(find("replaceBox"));
+            QFile old(allPath);
+            QVERIFY(old.open(QIODevice::ReadOnly));
+            QCOMPARE(old.readAll(), QByteArray("keep me"));
+        }
+        press(Qt::Key_Enter, Qt::KeypadModifier);
         QTRY_VERIFY(!find("replaceBox"));
         {
             QFile written(allPath);
@@ -2774,8 +2794,6 @@ private slots:
         oneSheetAgain();
     }
 
-    // Writes PNGs of the window for a human to look at, only when asked to:
-    // CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the test theme.
     // A sentence calc does not understand: once the line is left, the AI's
     // line is calculated, shown as "AI read as", and "AI ✓" puts it in place.
     void aiLineIsShownAndTaken() {
@@ -4533,6 +4551,9 @@ private slots:
         QCOMPARE(lines().size(), 2);
     }
 
+    // Writes PNGs of the window in every mode for a human to look at, only
+    // when asked to: CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the
+    // test theme.
     void renderForReview() {
         const QString directory = qEnvironmentVariable("CALC_RENDER_DIR");
         if (directory.isEmpty())
@@ -4621,6 +4642,29 @@ private slots:
         m_datecalc->setToDate(QDate(2027, 5, 18));
         save("date");
 
+        // Simple: the 6 × 4 pad, and with history and memory beside it.
+        setMode("simple");
+        m_calc->press("C");
+        type("86+7*3");
+        save("simple");
+        resize(760, 640);
+        save("simple-wide");
+        m_calc->press("C");
+
+        // Finance: a loan with its plan year by year.
+        resize(400, 640);
+        setMode("finance");
+        m_finance->clear();
+        m_finance->setCalculation(Finance::Loan);
+        m_finance->setInput("loan.amount", "250000");
+        m_finance->setInput("loan.rate", "3.5");
+        m_finance->setInput("loan.years", "10");
+        save("finance");
+        resize(760, 900);
+        save("finance-wide");
+        m_finance->clear();
+        resize(400, 640);
+
         resize(320, 500);
         setMode("programmer");
         m_programmer->press("C");
@@ -4660,6 +4704,7 @@ private slots:
             type("Miete = 850");
             press(Qt::Key_Return);
             type("19 Prozent Mehrwertsteuer auf 240 Euro");
+            press(Qt::Key_Escape); // a suggestion for "Euro" would take the Enter
             press(Qt::Key_Return);
             QTRY_VERIFY(m_notepad->lines().value(1).toMap().value("ai").toBool());
             type("Kaffee mit Hanna");
@@ -4673,6 +4718,7 @@ private slots:
             type("morgen Zahnarzt um 14 Uhr");
             press(Qt::Key_Return);
             type("Rechnung A4711 über 50 Euro");
+            press(Qt::Key_Escape);
             press(Qt::Key_Return);
             QTRY_VERIFY(m_notepad->lines().value(3).toMap().value("aiNote").toString() == QString("AI: no calculation"));
             QVERIFY(find("aiNote_1")->isVisible());

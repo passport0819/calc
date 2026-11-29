@@ -7,13 +7,15 @@ the typed line). nounit: the right number without the unit asked for. xunit: the
 odd extra unit ("2.7 €/kg", "475 h·€"). fault: the request failed.
 """
 import json
+import os
 import statistics
 import sys
 from collections import defaultdict
 
-import os
-allowed = {p["name"] for p in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "providers.json")))["allow"]}
-rows = [json.loads(l) for l in open(sys.argv[1]) if l.strip()]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "providers.json")) as providers_file:
+    allowed = {p["name"] for p in json.load(providers_file)["allow"]}
+with open(sys.argv[1]) as lines:
+    rows = [json.loads(l) for l in lines if l.strip()]
 by = defaultdict(list)
 for r in rows:
     by[r["model"]].append(r)

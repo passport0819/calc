@@ -142,7 +142,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.11.1); the help (`F1`) ends with it
+`calc --version` prints the version (0.11.2); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -194,6 +194,15 @@ The package holds only what is committed and is always built from scratch
 changes and warns about other uncommitted changes and new files.
 
 `CALC_RENDER_DIR=/some/dir bin/test` also writes PNG renders of every mode.
+
+`bin/ui-probe script.txt` plays a script against the real window without a
+screen and prints what the window shows: one instruction per line (`mode
+simple`, `type 2+3*4=`, `key F1`, `click key_7`, `restart`, `show`, `texts`,
+`expect display text 20`, `shot name` for a PNG; the whole list is at the top
+of `tests/test_ui_probe.cpp`). It uses a temporary folder and made-up exchange
+rates, so the real calc's session and settings stay untouched and nothing
+goes online. The scripts in `tools/ui-probe/` walk through what a version
+changed.
 
 ## License
 

@@ -1,0 +1,118 @@
+# calc 0.11.0 in the window: the mode "Simple". bin/ui-probe tools/ui-probe/0.11.0.txt
+
+# Getting there: second in the menu, right below Standard; Alt+6. Alt+1 to
+# Alt+5 are what they were.
+click key_nav
+texts nav_s
+closepopups
+key 6+alt
+expect @root mode simple
+expect modeTitle text Simple
+key 2+alt
+expect @root mode scientific
+key 3+alt
+expect @root mode programmer
+key 4+alt
+expect @root mode date
+key 5+alt
+expect @root mode finance
+key 1+alt
+expect @root mode standard
+click key_nav
+click nav_simple
+expect @root mode simple
+
+# Carried out at once: after "×" the 5 is there already, and the end is 20.
+# The same keys in Scientific give 14.
+type 2+3*
+expect display text 5
+type 4=
+expect display text 20
+key 2+alt
+key Esc
+type 2+3*4=
+expect display text 14
+key 6+alt
+key Esc
+
+# The pad: six rows of four keys, the memory row above them.
+items key_
+shot simple-narrow
+
+# Percent as on Windows: 200 × 10 % = 20.
+click key_2
+click key_0
+click key_0
+click key_*
+click key_1
+click key_0
+click key_%
+click key_=
+expect display text 20
+
+# Shared with Scientific: the number, the memory and the history.
+key Esc
+type 12+30=
+key 2+alt
+expect display text 42
+click key_MS
+key 6+alt
+expect display text 42
+key Esc
+expect display text 0
+click key_MR
+expect display text 42
+get @calc history
+
+# A wide window: history and memory beside the pad.
+size 760 640
+expect sidePane visible true
+shot simple-wide
+size 600 640
+get @root wide
+size 400 640
+
+# Copy and paste, by key and by right click on the number.
+key c+ctrl
+clipboard
+key Esc
+key v+ctrl
+expect display text 42
+key Esc
+rclick display
+texts displayMenu
+click displayMenuPaste
+expect display text 42
+
+# Closed in Simple, opened in Simple.
+restart
+expect @root mode simple
+expect modeTitle text Simple
+
+# The shortcut list: "Alt+1 … Alt+6" and a section "Simple".
+key F1
+alltexts
+closepopups
+
+# An error stays in its mode: divide by zero in Simple, then the notepad's
+# history and memory keys work, and Simple shows 0 again.
+type 7/0=
+expect display text Cannot divide by zero
+key 1+alt
+expect @calc error false
+type 2 + 3
+expect key_M+ enabled true
+click key_history
+show
+closepopups
+key 6+alt
+expect display text 0
+
+# Behind the shortcut list, Ctrl+V and Ctrl+H do nothing.
+type 5
+key F1
+key v+ctrl
+key h+ctrl
+key Esc
+expect display text 5
+show

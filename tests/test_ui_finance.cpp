@@ -591,6 +591,11 @@ private slots:
             QVERIFY2(*ends.second - *ends.first <= 0.75,
                      qPrintable(QString("baselines of one row differ by %1").arg(*ends.second - *ends.first)));
         }
+        // 0.11.2: every amount is on one line here, so every row is as high
+        // as the header's (a smaller amount left its row twice as high).
+        const qreal headerHeight = cells.first()->parentItem()->height();
+        for (QQuickItem *cell : cells)
+            QCOMPARE(cell->parentItem()->height(), headerHeight);
         // F-002 (review of 0.10.3): the scroll bar lies right of the plan.
         QObject *bar = root()->findChild<QObject *>("financeScrollBar");
         if (bar && bar->property("visible").toBool()) {
@@ -670,6 +675,10 @@ private slots:
         settle();
         const qreal row = qRound(m_theme->fontSize() * 1.6);
         QCOMPARE(f->property("contentY").toReal(), row * 3);
+        // 0.11.2: the bar shows while the wheel turns (to a scroll bar, a
+        // view moved by hand does not scroll), and lets go a moment later.
+        QVERIFY(bar->property("active").toBool());
+        QTRY_VERIFY(!bar->property("active").toBool());
         f->setProperty("contentY", 0);
         settle();
         unfocus();

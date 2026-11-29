@@ -103,8 +103,8 @@ protected:
     // Builds the window: a dark theme, a cache of exchange rates fetched just
     // now (`rates` per euro from the ECB, `market` per euro from the second
     // source), a session that says calc was closed in `savedMode`, and the
-    // objects main() hands to QML. A failure in here fails initTestCase, and
-    // the class's tests are skipped.
+    // objects main() hands to QML (buildWindow). A failure in here fails
+    // initTestCase, and the class's tests are skipped.
     void openWindow(const QString &savedMode, const QJsonObject &rates = {{"USD", 1.08}, {"CHF", 0.94}},
                     const QJsonObject &market = {{"btc", 0.0000162}}) {
         QVERIFY(m_dir.isValid());
@@ -120,7 +120,22 @@ protected:
         writeFile(m_dir.filePath("rates/rates-market.json"), QJsonDocument(marketCache).toJson());
         writeFile(m_dir.filePath("state/session.json"),
                   QJsonDocument(QJsonObject{{"version", 1}, {"mode", savedMode}}).toJson());
+        if (QTest::currentTestFailed())
+            return;
+        buildWindow();
+    }
 
+    // Closes the window the way quitting calc does (the session writes what
+    // is pending) and opens it again from the files the first one left:
+    // what a restart of calc is.
+    void reopenWindow() {
+        closeWindow();
+        buildWindow();
+    }
+
+    // The objects main() hands to QML and the window, from the files in the
+    // test's folder.
+    void buildWindow() {
         s_warnings.clear();
         s_previous = qInstallMessageHandler(messageHandler);
 

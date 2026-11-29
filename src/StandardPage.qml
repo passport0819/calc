@@ -21,7 +21,7 @@ Item {
     signal copyRequested(string text)
 
     // The keyboard goes here in Standard mode (Main.qml's restoreKeyFocus).
-    readonly property alias editor: editor
+    readonly property alias textEditor: editor
 
     function closePopups() {
         if (suggestions.visible) {
@@ -465,8 +465,23 @@ Item {
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
 
+        function replace() {
+            const target = replaceConfirm.target
+            replaceConfirm.close()
+            page.saveExportTo(target)
+        }
+
         contentItem: ColumnLayout {
             spacing: 8
+            // Enter is the question's "Replace"; not an Enter still held
+            // down from the file dialog.
+            focus: true
+            Keys.onPressed: event => {
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+                    replaceConfirm.replace()
+                    event.accepted = true
+                }
+            }
             Label {
                 objectName: "replaceQuestion"
                 Layout.fillWidth: true
@@ -494,11 +509,7 @@ Item {
                     textScale: 1.0
                     implicitWidth: implicitContentWidth + 24
                     implicitHeight: Math.round(theme.fontSize * 2.2)
-                    onClicked: {
-                        const target = replaceConfirm.target
-                        replaceConfirm.close()
-                        page.saveExportTo(target)
-                    }
+                    onClicked: replaceConfirm.replace()
                 }
             }
         }
@@ -529,8 +540,22 @@ Item {
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
 
+        function closeIt() {
+            const index = sheetCloseConfirm.index
+            sheetCloseConfirm.close()
+            notepad.closeSheet(index, editor.cursorPosition)
+        }
+
         contentItem: ColumnLayout {
             spacing: 8
+            // Enter is the question's "Close sheet"; not a key held down.
+            focus: true
+            Keys.onPressed: event => {
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+                    sheetCloseConfirm.closeIt()
+                    event.accepted = true
+                }
+            }
             Label {
                 objectName: "sheetCloseQuestion"
                 Layout.fillWidth: true
@@ -559,11 +584,7 @@ Item {
                     textScale: 1.0
                     implicitWidth: implicitContentWidth + 24
                     implicitHeight: Math.round(theme.fontSize * 2.2)
-                    onClicked: {
-                        const index = sheetCloseConfirm.index
-                        sheetCloseConfirm.close()
-                        notepad.closeSheet(index, editor.cursorPosition)
-                    }
+                    onClicked: sheetCloseConfirm.closeIt()
                 }
             }
         }

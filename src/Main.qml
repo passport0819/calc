@@ -124,8 +124,8 @@ ApplicationWindow {
     function keyTarget() {
         if (aiSettings.visible)
             return aiSettings.keyTarget
-        if (mode === "standard" && pageLoader.item && pageLoader.item.editor)
-            return pageLoader.item.editor
+        if (mode === "standard" && pageLoader.item && pageLoader.item.textEditor)
+            return pageLoader.item.textEditor
         return keyHandler
     }
 

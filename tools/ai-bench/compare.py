@@ -10,7 +10,8 @@ import sys
 
 
 def load(path, model):
-    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+    with open(path, encoding="utf-8") as lines:
+        rows = [json.loads(l) for l in lines if l.strip()]
     return [r for r in rows if not model or r["model"] == model]
 
 
