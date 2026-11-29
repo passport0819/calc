@@ -2919,6 +2919,10 @@ private slots:
         QCOMPARE(notepadText(), QString("1 + 100"));
         // 0.10.3 (FEAT-001): the "⋯" menu brings a closed sheet back too,
         // enabled only while one waits.
+        // 0.10.4 (I-002): the key's tooltip says so too.
+        QQuickItem *menuKey = find("key_sheetmenu");
+        QVERIFY(menuKey);
+        QVERIFY(QQmlProperty::read(menuKey, "ToolTip.text", qmlContext(menuKey)).toString().contains("reopen a closed one"));
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuReopen"));
         QCOMPARE(find("sheetMenuReopen")->isEnabled(), m_notepad->canReopenSheet());
@@ -4087,6 +4091,8 @@ private slots:
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+PgUp / Ctrl+PgDn"));
         // F-006: and bringing a closed sheet back (0.10.2).
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+Shift+T"));
+        // 0.10.4 (I-002): the menu's row names it as well.
+        QVERIFY(all["Standard (notepad)"].contains("⋯ — ") && all["Standard (notepad)"].contains("reopen a closed sheet"));
         for (const QString &title : std::as_const(titles))
             if (title != "Standard (notepad)")
                 QVERIFY2(!all[title].contains("Ctrl+T") && !all[title].contains("Ctrl+W")

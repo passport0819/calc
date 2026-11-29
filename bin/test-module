@@ -6,7 +6,7 @@ set -eu
 
 MODULE="${1:?usage: bin/test-module <module> [test args]}"
 shift
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 DIR="$ROOT/build/module-$MODULE"
 mkdir -p "$DIR"
 EXTRA_SRC=""; EXTRA_HDR=""
@@ -25,4 +25,4 @@ cd "$DIR"
 qmake6 module.pro >/dev/null
 make -j"$(nproc)" 2>&1 | grep -E "error|warning: unused|Error" || true
 test -x ./module_tests || { echo "build failed"; make 2>&1 | tail -30; exit 1; }
-QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= QT_FORCE_STDERR_LOGGING=1 ./module_tests "$@"
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME='' QT_FORCE_STDERR_LOGGING=1 ./module_tests "$@"

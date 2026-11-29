@@ -43,7 +43,7 @@ Popup {
             ["100 € in $", qsTr("Currencies with the converter's rates; the date of the rates shows beside the result, or “offline” or “outdated”")],
             ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
-            ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, or save all sheets in one Markdown file")],
+            ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, or reopen a closed sheet")],
             ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has text); double-click a tab to rename it")],
             ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open")],
             ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; each sheet has its own lines and names")],

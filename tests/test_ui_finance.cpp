@@ -715,6 +715,27 @@ private slots:
         unfocus();
     }
 
+    // 0.10.4 (F-005, review of 0.10.3): bringing an item into view never
+    // scrolls past the ends of the content, not even for an item below a
+    // page that fits its window.
+    void revealStaysInsideTheContent() {
+        setMode("finance");
+        resize(500, 900);
+        fill(Finance::Compound, {});
+        QQuickItem *f = flick();
+        QVERIFY(!f->property("interactive").toBool());
+        QQuickItem *content = f->property("contentItem").value<QQuickItem *>();
+        QVERIFY(content);
+        QQuickItem below(content);
+        below.setY(f->height() + 100);
+        below.setSize(QSizeF(20, 20));
+        QVERIFY(QMetaObject::invokeMethod(f->parentItem(), "reveal", Q_ARG(QVariant, QVariant::fromValue<QQuickItem *>(&below))));
+        settle();
+        QCOMPARE(f->property("contentY").toReal(), 0.0);
+        f->setProperty("contentY", 0);
+        unfocus();
+    }
+
     // 0.10.2: "Clear" and Ctrl+Shift+Backspace empty the calculation shown;
     // the plan shows year by year and "Copy plan" copies it.
     void clearFieldsAndPlan() {
@@ -794,6 +815,16 @@ private slots:
         }
         QCOMPARE(columns.size(), 4);
         QVERIFY(smaller);
+        // 0.10.4 (I-001): a smaller amount stands on the line of its row.
+        QMap<QQuickItem *, QList<qreal>> baselines;
+        for (QQuickItem *cell : cells)
+            baselines[cell->parentItem()] << cell->mapToScene(QPointF(0, cell->baselineOffset())).y();
+        QCOMPARE(baselines.size(), 32);
+        for (const QList<qreal> &row : std::as_const(baselines)) {
+            const auto ends = std::minmax_element(row.begin(), row.end());
+            QVERIFY2(*ends.second - *ends.first <= 0.75,
+                     qPrintable(QString("baselines of one row differ by %1").arg(*ends.second - *ends.first)));
+        }
         // F-002 (review of 0.10.3): the scroll bar lies right of the plan.
         QObject *bar = root()->findChild<QObject *>("financeScrollBar");
         if (bar && bar->property("visible").toBool()) {
@@ -817,6 +848,38 @@ private slots:
         m_finance->setInput("loan.years", "2");
         settle();
         QCOMPARE(cellsNow().size(), 4 * 4);
+        unfocus();
+    }
+
+    // 0.10.4 (CodeRabbit on the baseline change): an amount too long even at
+    // half the size wraps, and then its row grows; no row reaches into the
+    // next one.
+    void planRowsGrowWhenAnAmountWraps() {
+        setMode("finance");
+        resize(320, 700);
+        // The largest savings: balances of up to 58 digits.
+        fill(Finance::Savings, {{"savings.deposit", "1e15"}, {"savings.rate", "100"}, {"savings.years", "100"},
+                                {"savings.start", "1e15"}});
+        QVERIFY(m_finance->ok());
+        settle();
+        QMap<QQuickItem *, QRectF> rows;
+        bool wrapped = false;
+        for (QQuickItem *item : allItems()) {
+            if (item->objectName() != "financePlanCell" || !item->isVisible())
+                continue;
+            wrapped |= item->property("lineCount").toInt() > 1;
+            const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            QRectF &row = rows[item->parentItem()];
+            row = row.isNull() ? r : row.united(r);
+        }
+        QCOMPARE(rows.size(), 102);
+        QVERIFY(wrapped);
+        QList<QRectF> ordered = rows.values();
+        std::sort(ordered.begin(), ordered.end(), [](const QRectF &a, const QRectF &b) { return a.top() < b.top(); });
+        for (int i = 0; i + 1 < ordered.size(); ++i)
+            QVERIFY2(ordered.at(i).bottom() <= ordered.at(i + 1).top() + 0.5,
+                     qPrintable(QString("row %1 reaches %2 into the next").arg(i)
+                                    .arg(ordered.at(i).bottom() - ordered.at(i + 1).top())));
         unfocus();
     }
 

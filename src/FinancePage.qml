@@ -15,13 +15,15 @@ Item {
         return wasOpen
     }
 
-    // Brings a field reached with Tab into view when the page scrolls.
+    // Brings a field reached with Tab into view when the page scrolls;
+    // never past the ends of the content.
     function reveal(item) {
         const top = item.mapToItem(flick.contentItem, 0, 0).y
+        const last = Math.max(0, flick.contentHeight - flick.height)
         if (top < flick.contentY)
-            flick.contentY = Math.max(0, top - 8)
+            flick.contentY = Math.max(0, Math.min(last, top - 8))
         else if (top + item.height > flick.contentY + flick.height)
-            flick.contentY = Math.min(flick.contentHeight - flick.height, top + item.height + 8 - flick.height)
+            flick.contentY = Math.min(last, top + item.height + 8 - flick.height)
     }
 
     component Caption: Label {
@@ -295,11 +297,16 @@ Item {
                         readonly property bool head: index === 0
                         readonly property bool total: index === planTable.rows.length - 1
                         spacing: planTable.gap
+                        // The row is as high as its text at full size, and
+                        // an amount made smaller stands on the same line;
+                        // one that still wraps makes its row taller.
+                        height: Math.max(Math.ceil(planFont.height), Math.ceil(childrenRect.y + childrenRect.height))
                         Repeater {
                             model: planTable.columns
                             Label {
                                 required property int index
                                 objectName: "financePlanCell"
+                                y: Math.round(planFont.ascent - baselineOffset)
                                 width: index === 0 ? planTable.firstWidth : planTable.cellWidth
                                 horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
                                 text: String(planRow.cells[index] ?? "")

@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.10.3.
+This spec describes calc 0.10.4.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -166,9 +166,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.10.3" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.10.4" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.3".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.4".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1532,6 +1532,10 @@ shown.
   field only changes the texts of the cells, it does not build them anew.
   The page has a scroll bar when it is taller than the window, and a mouse
   wheel notch moves it three lines, as in the notepad and the lists.
+- Since 0.10.4 every row of the plan is at least as high as its text at
+  full size, and an amount shown smaller stands on the same line as the rest
+  of its row; an amount that still wraps makes its row taller. Bringing a field reached with Tab into view never scrolls past the
+  ends of the page.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
   (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount
@@ -1707,7 +1711,7 @@ Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab),
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.10.3").
+(Qt's application version, "Calc 0.10.4").
 
 ## Corrections (13 Nov 2026)
 

@@ -144,3 +144,19 @@
   (test first). CodeRabbit `--base-commit 608463a`: 0 findings.
   `build/triple.sh v0102-final`: 3,761 passed, 0 failed in each run.
 - Next step: `bin/package`; push and install after the user's clicks.
+
+## 0.10.4 (rest of the 0.10.3 review)
+
+- Done (uncommitted at the time of the run): F-004 (one id per item in
+  `src/StandardPage.qml`, qmllint reports no duplicate id), F-005 (`reveal`
+  on the finance page stays inside the content,
+  `FinanceUiTests::revealStaysInsideTheContent`), I-001 (plan cells on one
+  baseline per row, checked in `FinanceUiTests::planTableLinesUp`), I-002
+  (tooltip and help row of the notepad menu name reopening a sheet), I-003
+  (shellcheck clean for `bin/*`). Version 0.10.4.
+- `build/triple.sh v0104`: 3,770 passed, 0 failed, 5 skipped in each of the
+  three runs.
+- Next step: CodeRabbit on the commit, `bin/package`; push and install after
+  the user's clicks. Then Simple mode (0.11.0): `tests/test_ui_simple.cpp`
+  first.
+- Resume: `build/triple.sh v0104`, `bin/package`.

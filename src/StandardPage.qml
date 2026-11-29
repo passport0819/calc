@@ -211,7 +211,7 @@ Item {
         Instantiator {
             model: page.resultMenuEntries
             delegate: MenuItem {
-                id: entry
+                id: resultEntry
                 required property var modelData
                 required property int index
                 objectName: "resultMenuEntry_" + index
@@ -219,7 +219,7 @@ Item {
                 contentItem: RowLayout {
                     spacing: 12
                     Label {
-                        text: entry.modelData.label
+                        text: resultEntry.modelData.label
                         color: theme.foreground
                         font.pixelSize: Math.round(theme.fontSize * 1.1)
                     }
@@ -227,7 +227,7 @@ Item {
                         objectName: "resultMenuValue"
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignRight
-                        text: entry.modelData.result
+                        text: resultEntry.modelData.result
                         color: theme.muted
                         font.pixelSize: Math.round(theme.fontSize * 1.1)
                         elide: Text.ElideMiddle
@@ -703,7 +703,7 @@ Item {
                 textScale: 1.4
                 Accessible.name: qsTr("Notepad menu")
                 ToolTip.visible: hovered && !sheetMenu.visible
-                ToolTip.text: qsTr("Copy or save the notepad with its results, rename or close the sheet")
+                ToolTip.text: qsTr("Copy or save the notepad with its results, rename or close the sheet, reopen a closed one")
                 onClicked: sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
             }
         }
