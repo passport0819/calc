@@ -2,135 +2,29 @@
 #include <QtTest>
 
 #include <QClipboard>
-#include <QDir>
-#include <QFile>
 #include <QGuiApplication>
 #include <QImage>
-#include <QJsonDocument>
-#include <QJsonObject>
 #include <QPointer>
-#include <QQmlApplicationEngine>
-#include <QQmlComponent>
-#include <QQmlContext>
-#include <QQmlProperty>
-#include <QQuickItem>
-#include <QQuickStyle>
-#include <QQuickWindow>
 #include <QScopeGuard>
-#include <QTemporaryDir>
 
 #include <csignal>
 #include <ctime>
 
 #include <sys/resource.h>
 
-#include "calcengine.h"
-#include "converter.h"
-#include "datecalc.h"
-#include "keepontop.h"
-#include "notepad.h"
-#include "ratetable.h"
-#include "programmer.h"
-#include "session.h"
 #include "aihelper.h"
 #include "fakeserver.h"
 #include "testregistry.h"
-#include "theme.h"
-#include "translator.h"
+#include "uiwindow.h"
 
-// Drives the real QML window offscreen with mouse clicks and key presses, the
-// way the user does: keys are found by objectName ("key_<command>") and
-// clicked at their centre. Every QML warning fails the test that caused it.
-class UiTests : public QObject {
+// Drives the real QML window (tests/uiwindow.h) offscreen with mouse clicks
+// and key presses, the way the user does. Its session says calc was closed in
+// Scientific. Every QML warning fails the test that caused it.
+class UiTests : public UiWindow {
     Q_OBJECT
-
-    QTemporaryDir m_dir;
-    Theme *m_theme = nullptr;
-    Translator *m_translator = nullptr;
-    CalcEngine *m_calc = nullptr;
-    ProgrammerEngine *m_programmer = nullptr;
-    Converter *m_converter = nullptr;
-    DateCalc *m_datecalc = nullptr;
-    Session *m_session = nullptr;
-    Notepad *m_notepad = nullptr;
-    KeepOnTop *m_keepOnTop = nullptr;
-    // What the fake "hyprctl clients -j" answers; empty: no answer.
-    QByteArray m_hyprClients;
-    QList<QStringList> m_hyprReads;
-    // What KeepOnTop would have run; the tests never reach a compositor.
-    QList<QStringList> m_commands;
-    QString m_startMode;
-    bool m_startScientific = false;
-    QQmlApplicationEngine *m_engine = nullptr;
-    QQuickWindow *m_window = nullptr;
 
     QByteArray m_previousTz;
     bool m_hadTz = false;
-
-    static inline QStringList s_warnings;
-    static inline QtMessageHandler s_previous = nullptr;
-
-    static void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message) {
-        if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
-            s_warnings << message;
-        if (s_previous)
-            s_previous(type, context, message);
-    }
-
-    static void writeFile(const QString &path, const QByteArray &data) {
-        QFile file(path);
-        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        file.write(data);
-    }
-
-    void writeTheme(bool light, const QByteArray &accent) {
-        const QByteArray colors = light
-            ? "mode = \"light\"\naccent = \"" + accent + "\"\nbackground = \"#f4f4f4\"\nlighter_background = \"#ffffff\"\n"
-              "foreground = \"#1a1a1a\"\nmuted = \"#6a6a6a\"\nselection = \"#dddddd\"\nred = \"#c0392b\"\n"
-            : "mode = \"dark\"\naccent = \"" + accent + "\"\nbackground = \"#101014\"\nlighter_background = \"#1c1c22\"\n"
-              "foreground = \"#e8e8ec\"\nmuted = \"#8a8a94\"\nselection = \"#2a2a33\"\nred = \"#e06c75\"\n";
-        const QByteArray shell = light
-            ? "[controls]\nnormal-color = \"#000000\"\nnormal-fill-alpha = 0.04\nnormal-border = \"#000000\"\n"
-              "normal-border-width = 1\nnormal-border-alpha = 0.3\nhover-cursor-fill-alpha = 0.08\n"
-              "hover-cursor-border-alpha = 0.5\npressed-fill-alpha = 0.2\nselected-fill-alpha = 0.15\n[font]\nbase-size = 12\n"
-            : "[controls]\nnormal-color = \"#ffffff\"\nnormal-fill-alpha = 0.04\nnormal-border = \"#ffffff\"\n"
-              "normal-border-width = 1\nnormal-border-alpha = 0.4\nhover-cursor-fill-alpha = 0.08\n"
-              "hover-cursor-border-alpha = 0.6\npressed-fill-alpha = 0.22\nselected-fill-alpha = 0.18\n[font]\nbase-size = 12\n";
-        writeFile(m_dir.filePath("theme/theme/colors.toml"), colors);
-        writeFile(m_dir.filePath("theme/theme/shell.toml"), shell);
-    }
-
-    // Lets bindings, layouts and the scene graph catch up.
-    void settle() {
-        for (int i = 0; i < 3; ++i) {
-            QCoreApplication::processEvents();
-            QTest::qWait(15);
-        }
-    }
-
-    QObject *root() const { return m_engine->rootObjects().constFirst(); }
-
-    static void collect(QQuickItem *item, QList<QQuickItem *> &out) {
-        out << item;
-        const auto children = item->childItems();
-        for (QQuickItem *child : children)
-            collect(child, out);
-    }
-
-    QList<QQuickItem *> allItems() const {
-        QList<QQuickItem *> items;
-        collect(m_window->contentItem(), items);
-        return items;
-    }
-
-    // The visible item with this objectName (pages are loaded one at a time,
-    // but a closed popup can still hold an invisible twin).
-    QQuickItem *find(const QString &name) const {
-        for (QQuickItem *item : allItems())
-            if (item->objectName() == name && item->isVisible())
-                return item;
-        return nullptr;
-    }
 
     QString notepadText() const {
         QQuickItem *item = find("notepad");
@@ -152,61 +46,6 @@ class UiTests : public QObject {
         QCOMPARE(focusName(), QString("notepad"));
     }
 
-    QString display() const {
-        QQuickItem *item = find("display");
-        return item ? item->property("text").toString() : QStringLiteral("<no display>");
-    }
-
-    void click(QQuickItem *item) {
-        QVERIFY(item);
-        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
-        QTest::mouseClick(m_window, Qt::LeftButton, Qt::NoModifier, centre.toPoint());
-        settle();
-    }
-
-    void clickKey(const QString &command) {
-        QQuickItem *key = find("key_" + command);
-        QVERIFY2(key, qPrintable("no visible key " + command));
-        QVERIFY2(key->isEnabled(), qPrintable("key " + command + " is disabled"));
-        click(key);
-    }
-
-    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
-        QTest::keyClick(m_window, key, modifiers);
-        settle();
-    }
-
-    // Types text key by key, the way QTest::keyClicks does for widgets.
-    void type(const char *text) {
-        // ASCII as key clicks; "€", "×" and the like as text-only key events.
-        for (const QChar c : QString::fromUtf8(text)) {
-            if (c.unicode() < 128)
-                QTest::keyClick(m_window, char(c.unicode()));
-            else
-                QTest::sendKeyEvent(QTest::Click, m_window, Qt::Key_unknown, QString(c), Qt::NoModifier);
-        }
-        settle();
-    }
-
-    void setMode(const QString &mode, int category = -1) {
-        QMetaObject::invokeMethod(root(), "setMode", Q_ARG(QVariant, mode),
-                                  Q_ARG(QVariant, category < 0 ? QVariant() : QVariant(category)));
-        settle();
-    }
-
-    QString mode() const { return root()->property("mode").toString(); }
-
-    void resize(int width, int height) {
-        m_window->resize(width, height);
-        QTRY_COMPARE(m_window->width(), width);
-        QTRY_COMPARE(m_window->height(), height);
-        settle();
-    }
-
-    QString focusName() const {
-        return m_window->activeFocusItem() ? m_window->activeFocusItem()->objectName() : QStringLiteral("<none>");
-    }
-
     // The converter's two units, by abbreviation.
     void setUnits(const QString &from, const QString &to) {
         const QVariantList units = m_converter->currentUnits();
@@ -218,13 +57,6 @@ class UiTests : public QObject {
                 m_converter->setToUnit(i);
         }
         settle();
-    }
-
-    // Whether the frame that shows where the keyboard is lies around item.
-    bool ringOf(QQuickItem *item) const {
-        QQuickItem *background = item ? item->property("background").value<QQuickItem *>() : nullptr;
-        return background && QQmlProperty::read(background, "border.width").toInt() >= 2
-            && QQmlProperty::read(background, "border.color").value<QColor>() == m_theme->accent();
     }
 
     // Whether the sources of the test's rates answer. A refresh from
@@ -244,40 +76,6 @@ class UiTests : public QObject {
         QFile::remove(ecb);
         QFile::remove(market);
         QCOMPARE(m_converter->rateTable()->offline(), !reachable);
-        settle();
-    }
-
-    void rightClick(QQuickItem *item) {
-        const QPointF centre = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
-        QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre.toPoint());
-        settle();
-    }
-
-    // The popup an item belongs to (its ancestor right below the overlay),
-    // or nullptr for the window's own content. A popup may cover the keys
-    // underneath; keys within one layer must not overlap.
-    static QQuickItem *layerOf(QQuickItem *item) {
-        for (QQuickItem *p = item; p && p->parentItem(); p = p->parentItem())
-            if (QByteArray(p->parentItem()->metaObject()->className()).contains("Overlay"))
-                return p;
-        return nullptr;
-    }
-
-    // True while any popup, drawer or dimmer is shown or still animating.
-    bool overlayBusy() const {
-        for (QQuickItem *item : allItems())
-            if (item->parentItem() && QByteArray(item->parentItem()->metaObject()->className()).contains("Overlay")
-                && item->isVisible())
-                return true;
-        return false;
-    }
-
-    // Closes every popup through the window, the way Escape does, and waits
-    // until their exit transitions are over.
-    void closePopups() {
-        for (int i = 0; i < 5; ++i)
-            QMetaObject::invokeMethod(root(), "closeTopPopup");
-        QTRY_VERIFY(!overlayBusy());
         settle();
     }
 
@@ -311,39 +109,16 @@ class UiTests : public QObject {
     }
 
     // Every visible key lies inside the window, has room for its label, and no
-    // two keys overlap; the number displays fit their width.
+    // two keys overlap; the results and the number displays fit their width.
     void checkGeometry(const QString &label) {
-        settle();
-        const QRectF window(0, 0, m_window->width(), m_window->height());
-        QList<QQuickItem *> keys;
-        QList<QRectF> rects;
+        checkKeys(label, 4);
+        if (QTest::currentTestFailed())
+            return;
         for (QQuickItem *item : allItems()) {
             const QString name = item->objectName();
-            if (item->isVisible() && name.startsWith("key_")) {
-                const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
-                QVERIFY2(r.width() >= 8 && r.height() >= 8,
-                         qPrintable(QString("%1: %2 collapsed (%3x%4)").arg(label, name).arg(r.width()).arg(r.height())));
-                QVERIFY2(window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r),
-                         qPrintable(QString("%1: %2 outside the window: %3,%4 %5x%6").arg(label, name)
-                                        .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
-                for (QQuickItem *child : item->childItems()) {
-                    if (child->objectName() == "keylabel" && child->isVisible()) {
-                        const qreal painted = child->property("paintedWidth").toReal();
-                        QVERIFY2(painted <= child->width() + 1,
-                                 qPrintable(QString("%1: label of %2 clipped (%3 > %4)").arg(label, name)
-                                                .arg(painted).arg(child->width())));
-                    }
-                }
-                // Drop-downs elide their text; the chosen value must still show.
-                if (QQuickItem *content = item->property("contentItem").value<QQuickItem *>()) {
-                    QVERIFY2(!content->property("truncated").toBool(),
-                             qPrintable(QString("%1: text '%2' of %3 cut off (%4 wide)").arg(label,
-                                            content->property("text").toString(), name).arg(content->width())));
-                }
-                keys << item;
-                rects << r;
-            }
-            if (item->isVisible() && name.startsWith("result_") && !item->property("text").toString().isEmpty()) {
+            if (!item->isVisible())
+                continue;
+            if (name.startsWith("result_") && !item->property("text").toString().isEmpty()) {
                 const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
                 QVERIFY2(r.left() >= -0.5 && r.right() <= m_window->width() + 0.5,
                          qPrintable(QString("%1: %2 outside the window").arg(label, name)));
@@ -352,24 +127,11 @@ class UiTests : public QObject {
                          qPrintable(QString("%1: %2 '%3' cut off (%4 > %5)").arg(label, name,
                                         item->property("text").toString()).arg(painted).arg(item->width())));
             }
-            if (item->isVisible() && (name == "display" || name == "fieldValue" || name == "radixValue")) {
+            if (name == "display" || name == "fieldValue" || name == "radixValue") {
                 const qreal painted = item->property("paintedWidth").toReal();
                 QVERIFY2(painted <= item->width() + 0.5,
                          qPrintable(QString("%1: %2 '%3' wider than its box (%4 > %5)").arg(label, name,
                                         item->property("text").toString()).arg(painted).arg(item->width())));
-            }
-        }
-        QVERIFY2(keys.size() >= 4, qPrintable(label + ": too few keys found"));
-        for (int i = 0; i < keys.size(); ++i) {
-            for (int j = i + 1; j < keys.size(); ++j) {
-                if (keys[i]->isAncestorOf(keys[j]) || keys[j]->isAncestorOf(keys[i]))
-                    continue;
-                if (layerOf(keys[i]) != layerOf(keys[j]))
-                    continue;
-                const QRectF overlap = rects[i].intersected(rects[j]);
-                QVERIFY2(overlap.width() < 0.5 || overlap.height() < 0.5,
-                         qPrintable(QString("%1: %2 overlaps %3").arg(label, keys[i]->objectName(),
-                                                                      keys[j]->objectName())));
             }
         }
     }
@@ -390,9 +152,6 @@ class UiTests : public QObject {
 
 private slots:
     void initTestCase() {
-        QVERIFY(m_dir.isValid());
-        QVERIFY(QDir(m_dir.path()).mkpath("theme/theme"));
-        QVERIFY(QDir(m_dir.path()).mkpath("rates"));
         // The window runs west of UTC: a QDate reaches QML as a JS Date at
         // UTC midnight, which reads as the day before there, so this zone
         // shows date mistakes that a zone east of UTC would hide.
@@ -400,90 +159,13 @@ private slots:
         m_previousTz = qgetenv("TZ");
         qputenv("TZ", "America/Los_Angeles");
         tzset();
-        writeTheme(false, "#7aa2f7");
-        QJsonObject rates{{"USD", 1.08}, {"CHF", 0.94}, {"JPY", 162.37}, {"GBP", 0.86}};
-        QJsonObject cache{{"amount", 1.0}, {"base", "EUR"}, {"date", "2026-11-11"}, {"rates", rates},
-                          {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
-        writeFile(m_dir.filePath("rates/rates.json"), QJsonDocument(cache).toJson());
-        QJsonObject market{{"date", "2026-11-12"},
-                           {"eur", QJsonObject{{"afn", 80.5}, {"btc", 0.0000162}, {"kwd", 0.34}}},
-                           {"fetched", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
-        writeFile(m_dir.filePath("rates/rates-market.json"), QJsonDocument(market).toJson());
-
-        s_warnings.clear();
-        s_previous = qInstallMessageHandler(messageHandler);
-
-        QQuickStyle::setStyle("Material");
-        m_translator = new Translator(m_dir.filePath("language"), ":/i18n");
-        QCoreApplication::installTranslator(m_translator);
-        m_theme = new Theme(m_dir.filePath("theme"));
-        m_calc = new CalcEngine;
-        m_programmer = new ProgrammerEngine;
-        m_converter = new Converter(m_dir.filePath("rates"), QUrl::fromLocalFile(m_dir.filePath("rates/none.json")),
-                                    QUrl::fromLocalFile(m_dir.filePath("rates/none-market.json")), QString());
-        m_datecalc = new DateCalc;
         // Calc was last closed in Scientific mode.
-        QVERIFY(QDir(m_dir.path()).mkpath("state"));
-        writeFile(m_dir.filePath("state/session.json"), R"({"version": 1, "mode": "scientific"})");
-        m_notepad = new Notepad(m_dir.filePath("config/settings.json"));
-        m_notepad->setCalculator(m_calc);
-        // One rate table for both, as in main().
-        connect(m_converter->rateTable(), &RateTable::ratesChanged, m_notepad, &Notepad::ratesChanged);
-        m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
-        m_session->attachNotepad(m_notepad);
-
-        m_keepOnTop = new KeepOnTop;
-        m_keepOnTop->setBackend(KeepOnTop::Hyprland);
-        m_keepOnTop->setRunner([this](const QString &program, const QStringList &arguments) {
-            m_commands << QStringList{program} + arguments;
-            return true;
-        });
-        // The tests never ask the real Hyprland what is pinned.
-        m_keepOnTop->setReader([this](const QString &program, const QStringList &arguments) {
-            m_hyprReads << QStringList{program} + arguments;
-            return m_hyprClients;
-        });
-
-        m_engine = new QQmlApplicationEngine;
-        QQmlContext *context = m_engine->rootContext();
-        context->setContextProperty("translator", m_translator);
-        context->setContextProperty("theme", m_theme);
-        context->setContextProperty("calc", m_calc);
-        context->setContextProperty("programmer", m_programmer);
-        context->setContextProperty("converter", m_converter);
-        context->setContextProperty("datecalc", m_datecalc);
-        context->setContextProperty("session", m_session);
-        context->setContextProperty("notepad", m_notepad);
-        context->setContextProperty("keepOnTop", m_keepOnTop);
-        m_engine->load(QUrl("qrc:/Main.qml"));
-        QVERIFY(!m_engine->rootObjects().isEmpty());
-        m_startMode = mode();
-        m_startScientific = m_calc->scientific();
-        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().constFirst());
-        QVERIFY(m_window);
-        m_window->show();
-        QVERIFY(QTest::qWaitForWindowExposed(m_window));
-        m_window->requestActivate();
-        QVERIFY(QTest::qWaitForWindowActive(m_window));
-        settle();
-        QVERIFY2(s_warnings.isEmpty(), qPrintable(s_warnings.join('\n')));
+        openWindow("scientific", {{"USD", 1.08}, {"CHF", 0.94}, {"JPY", 162.37}, {"GBP", 0.86}},
+                   {{"afn", 80.5}, {"btc", 0.0000162}, {"kwd", 0.34}});
     }
 
     void cleanupTestCase() {
-        delete m_engine;
-        m_engine = nullptr;
-        QCoreApplication::processEvents();
-        delete m_session;
-        delete m_keepOnTop;
-        delete m_notepad;
-        delete m_datecalc;
-        delete m_converter;
-        delete m_programmer;
-        delete m_calc;
-        delete m_theme;
-        QCoreApplication::removeTranslator(m_translator);
-        delete m_translator;
-        qInstallMessageHandler(s_previous);
+        closeWindow();
         if (m_hadTz)
             qputenv("TZ", m_previousTz);
         else
@@ -495,18 +177,13 @@ private slots:
     // display: the Windows keypad engine is tested there since Standard
     // became the notepad. Notepad tests switch to Standard themselves.
     void init() {
-        s_warnings.clear();
-        closePopups();
-        resize(400, 640);
+        startTest();
         setMode("scientific");
         m_calc->press("C");
         settle();
     }
 
-    void cleanup() {
-        settle();
-        QVERIFY2(s_warnings.isEmpty(), qPrintable("QML warnings:\n" + s_warnings.join('\n')));
-    }
+    void cleanup() { endTest(); }
 
     // The theme files Omarchy writes quote every color, and '#' starts a
     // TOML comment only outside quotes.
@@ -522,10 +199,13 @@ private slots:
     }
 
     // G35: the window opens in the mode calc was closed in, and every mode
-    // change goes back to the session.
+    // change goes back to the session. G185: it built that mode's page and
+    // no other on the way.
     void opensInSavedMode() {
         QCOMPARE(m_startMode, QString("scientific"));
         QVERIFY(m_startScientific);
+        QCOMPARE(m_startPage, QString("ScientificPage"));
+        QCOMPARE(m_startPages, qsizetype(1));
         setMode("programmer");
         QCOMPARE(m_session->mode(), QString("programmer"));
         setMode("converter", 4);

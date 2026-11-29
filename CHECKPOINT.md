@@ -219,3 +219,22 @@
   Deferred to 0.11.1: one shared helper file for the three UI test files.
 - Next step: `build/triple.sh v0110-fix2`, push, wait for cubic, merge,
   `bin/package` again.
+
+## 0.11.1: the saved mode's page only at start, one base class for the UI tests
+
+- `src/Main.qml`: `mode` is `readonly property string mode: session.mode`;
+  `setMode()` writes the session only. Before, `mode` started as "standard"
+  and was set in `Component.onCompleted`, so the notepad page was built and
+  thrown away whenever calc was closed in another mode (I-001 of the review
+  of 0.11.0). The page loader has the objectName "pageLoader".
+- `tests/uiwindow.h`: class `UiWindow`, the base of `UiTests`,
+  `FinanceUiTests` and `SimpleUiTests` (window set-up and tear-down, the
+  click and type helpers, `checkKeys`). The window is created with
+  `QQmlComponent::beginCreate`/`completeCreate`, so a signal spy counts the
+  pages built at start (`m_startPages`); the three "opens in saved mode"
+  tests expect 1 (2 before the change, failing in all three classes).
+- Totals unchanged: UiTests 88 passed and 1 skipped, FinanceUiTests 19,
+  SimpleUiTests 15.
+- Version 0.11.1 (PKGBUILD, main.cpp, README, SPEC).
+- Next step: `build/triple.sh v0111`, then the push checks. Resume with
+  `git checkout v0.11.1 && build/triple.sh v0111`.

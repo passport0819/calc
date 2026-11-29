@@ -15,5 +15,5 @@ RESOURCES += ../src/resources.qrc
 APP_SOURCES = $$files(../src/*.cpp)
 APP_SOURCES -= ../src/main.cpp
 SOURCES += main.cpp $$APP_SOURCES $$files(test_*.cpp)
-HEADERS += testregistry.h $$files(../src/*.h)
+HEADERS += testregistry.h uiwindow.h $$files(../src/*.h)
 DEFINES += CALC_SOURCE_DIR=\\\"$$clean_path($$PWD/..)\\\"
