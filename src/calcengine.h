@@ -45,6 +45,10 @@ public:
 
     bool scientific() const { return m_fPrecedence; }
     void setScientific(bool on);
+    // What a switch of the window's mode does when `scientific` stays as it
+    // is: the number shown stays, a calculation waiting for its second
+    // number is dropped and an error is cleared.
+    Q_INVOKABLE void dropPending();
     QString display() const { return m_primaryText; }
     QString expression() const { return m_expressionText; }
     bool error() const { return m_bError; }
@@ -166,6 +170,7 @@ private:
     void resolveHighestPrecedenceOperation();
     void checkAndAddLastBinOpToHistory(bool addToHistory = true);
     void displayNum();
+    void startAnew(bool precedence);
     void displayError(Error error);
     QString stringForDisplay(const Real &value) const;
     bool isNumberInvalid(const QString &numberString) const;

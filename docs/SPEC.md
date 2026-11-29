@@ -1102,14 +1102,17 @@ own (mode "simple", title "Simple"; `SimplePage.qml`).
   % is Windows's percent: with × or ÷ waiting x % is x / 100, with + or −
   it is that share of the first number.
 - It shares the engine object with Scientific and the notepad: the number
-  shown stays on a switch between Simple and Scientific (a calculation
-  still waiting for its second number is dropped, as on every switch of
-  `scientific`), and the memory and the history are the same list in both.
+  shown stays on a switch between Simple and Scientific, and the memory and
+  the history are the same list in both. Every switch of the window's mode
+  drops a calculation still waiting for its second number
+  (`CalcEngine::dropPending`), also between modes that leave `scientific`
+  as it is (Simple and the notepad, Programmer, …).
   History entries recall as in Scientific; the History key, the side pane
   from 640 px on, Ctrl+H, Ctrl+Shift+D, Ctrl+C, Ctrl+V and the right-click
   menu on the number work as there.
 - An error ("Cannot divide by zero") stays in the mode it happened in:
-  switching to any other mode clears it, as leaving Scientific always did.
+  switching to any other mode clears it (`dropPending` again), as leaving
+  Scientific always did.
   Otherwise the notepad, which shows no error of the engine, would have its
   history entries and memory keys greyed out. A number without an error
   stays on a switch.
@@ -1668,8 +1671,10 @@ gives it the keyboard.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
-history. CalcEngine's hidden Standard map is the Scientific one's first
-part: digits, `.`/`,`, `+ - * /`, Enter/Return/`=`, Esc → `C`, Delete → `CE`,
+history.
+
+Simple (CalcEngine with `scientific = false`; until 0.10 this map was built
+but not shown) has the first part of the Scientific map: digits, `.`/`,`, `+ - * /`, Enter/Return/`=`, Esc → `C`, Delete → `CE`,
 Backspace → `back`, F9 → `negate`, `R` → `inverse`, `@` → `sqrt`, `Q` →
 `square`, `%` → `%`, Ctrl+M/P/Q/R/L memory.
 

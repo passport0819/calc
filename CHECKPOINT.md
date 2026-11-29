@@ -203,3 +203,19 @@
 - Next step: `build/triple.sh v0110-fix1`, reaudit with
   `--baseline ~/reviews/calc-2026-11-29-wip-3.json`, CodeRabbit
   `--base-commit 14eac47`, pull request, `bin/package`.
+
+## 0.11.0 pull request #3 (cubic, CodeRabbit app)
+
+- cubic: 3 findings (1 P2, 2 P3), the CodeRabbit app: 1 minor, the same as
+  cubic's P2. All confirmed. A calculation waiting for its second number
+  survived a switch from Simple to the notepad and back: every mode switch
+  now calls `CalcEngine::dropPending` (the number stays, pending work and an
+  error go; `CalcEngineTests::dropPendingKeepsTheNumber`,
+  `SimpleUiTests::waitingCalculationGoesOnEverySwitch`, failing before).
+  `SessionTests::simpleModeSurvives` asserts that "standard" exists; the
+  SPEC's keyboard map names Simple instead of a hidden Standard map.
+- SonarQube on the pull request: quality gate failed on duplication (28.7 %
+  of the new code: the window helpers copied into `tests/test_ui_simple.cpp`).
+  Deferred to 0.11.1: one shared helper file for the three UI test files.
+- Next step: `build/triple.sh v0110-fix2`, push, wait for cubic, merge,
+  `bin/package` again.

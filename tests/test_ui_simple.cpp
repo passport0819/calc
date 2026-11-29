@@ -642,6 +642,31 @@ private slots:
         QCOMPARE(display(), QString("42"));
     }
 
+    // Review of 0.11.0 (cubic, CodeRabbit): a calculation waiting for its
+    // second number goes on every switch, not only on the one to
+    // Scientific; the number shown stays.
+    void waitingCalculationGoesOnEverySwitch() {
+        for (const char *other : {"standard", "programmer", "date", "finance", "converter", "scientific"}) {
+            type("7+2");
+            QVERIFY2(!textOf("expression").isEmpty(), other);
+            setMode(other);
+            setMode("simple");
+            QCOMPARE(display(), QString("2"));
+            QCOMPARE(textOf("expression"), QString());
+            press(Qt::Key_Return);
+            QCOMPARE(display(), QString("2"));
+            press(Qt::Key_Escape);
+        }
+        // By the keys, through the notepad.
+        type("7+2");
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        press(Qt::Key_6, Qt::AltModifier);
+        QCOMPARE(display(), QString("2"));
+        type("+1=");
+        QCOMPARE(display(), QString("3"));
+    }
+
     // F-002 (review of 0.11.0): behind the help or the navigation pane, which
     // cover the number, Ctrl+V pastes nothing and Ctrl+H opens nothing. The
     // history sheet leaves the number in view above it, so typing and

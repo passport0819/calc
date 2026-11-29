@@ -557,6 +557,41 @@ private slots:
         QCOMPARE(spy.count(), 2);
     }
 
+    // Review of 0.11.0: a switch between two modes that both run the engine
+    // without precedence (Simple and the notepad, Programmer, …) starts anew
+    // too. The number shown stays, a calculation waiting for its second
+    // number and an error go.
+    void dropPendingKeepsTheNumber() {
+        CalcEngine calc;
+        QSignalSpy spy(&calc, &CalcEngine::scientificChanged);
+        keys(calc, "7 + 2");
+        calc.dropPending();
+        QCOMPARE(calc.display(), QString("2"));
+        QCOMPARE(calc.expression(), QString());
+        keys(calc, "=");
+        QCOMPARE(calc.display(), QString("2"));
+        keys(calc, "+ 1 =");
+        QCOMPARE(calc.display(), QString("3"));
+        keys(calc, "C 7 / 0 =");
+        QVERIFY(calc.error());
+        calc.dropPending();
+        QVERIFY(!calc.error());
+        QCOMPARE(calc.display(), QString("0"));
+        QVERIFY(!calc.scientific());
+        // In Scientific the same, and it stays Scientific with its 32 digits.
+        calc.setScientific(true);
+        keys(calc, "1 / 3 = + 5");
+        calc.dropPending();
+        QVERIFY(calc.scientific());
+        QCOMPARE(calc.display(), QString("5"));
+        QCOMPARE(calc.expression(), QString());
+        QCOMPARE(calc.openParens(), 0);
+        keys(calc, "C 1 / 3 =");
+        calc.dropPending();
+        QCOMPARE(calc.display(), QString("0.33333333333333333333333333333333"));
+        QCOMPARE(spy.count(), 1);
+    }
+
     void scientificCommandsIgnoredInStandard() {
         CalcEngine calc;
         keys(calc, "9 sin ( pow");

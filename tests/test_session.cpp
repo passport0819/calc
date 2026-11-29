@@ -278,6 +278,7 @@ private slots:
     // G179: Simple is a mode the session keeps, and it comes right after
     // Standard in the list of modes.
     void simpleModeSurvives() {
+        QVERIFY(Session::modes().contains("standard"));
         QCOMPARE(Session::modes().indexOf("simple"), Session::modes().indexOf("standard") + 1);
         {
             App app(m_state, rates());

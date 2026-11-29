@@ -60,13 +60,14 @@ ApplicationWindow {
         // A tab stop that goes must not be where the keyboard is.
         if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date" && newMode !== "finance")
             keyHandler.forceActiveFocus()
-        // An error stays in the mode it happened in. The notepad and the
-        // other modes show no error of calc, and it would grey out the
-        // history and the memory keys there. (Leaving Scientific always
-        // cleared it, through the engine; Simple runs the engine as the
-        // notepad does, so nothing cleared it on the way there.)
-        if (calc.error && newMode !== mode)
-            calc.press("C")
+        // Every switch starts anew with the number shown: a calculation
+        // waiting for its second number is dropped and an error cleared.
+        // The engine does that itself when `scientific` changes; Simple
+        // runs it as the notepad and the other modes do, so here it is
+        // asked to. (An error of calc would grey out the notepad's history
+        // and memory keys, and the notepad shows none.)
+        if (newMode !== mode)
+            calc.dropPending()
         calc.scientific = newMode === "scientific"
         mode = newMode
         session.mode = newMode
