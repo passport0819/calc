@@ -587,6 +587,134 @@ private slots:
         QCOMPARE(focusName(), QString("keyHandler"));
         press(Qt::Key_Escape);
         QCOMPARE(display(), QString("0"));
+        // F-003: and Paste from the same menu.
+        clipboard->setText("77");
+        rightClick(find("display"));
+        QTRY_VERIFY(find("displayMenuPaste"));
+        click(find("displayMenuPaste"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("77"));
+        QCOMPARE(focusName(), QString("keyHandler"));
+        press(Qt::Key_Escape);
+    }
+
+    // F-001 (review of 0.11.0): an error stays in the mode it happened in.
+    // Before, "Cannot divide by zero" from Simple went along into the
+    // notepad, where nothing shows it, and greyed out its history and
+    // memory keys.
+    void errorDoesNotFollowIntoOtherModes() {
+        type("5+3=");
+        type("7/0=");
+        QVERIFY(m_calc->error());
+        // While it shows, the keys that need a number are off, as in
+        // Scientific; digits and C start anew.
+        for (const char *command : {"+", "%", "sqrt", "MS", "M+"})
+            QVERIFY2(!find(QString("key_") + command)->isEnabled(), command);
+        for (const char *command : {"7", "C", "CE"})
+            QVERIFY2(find(QString("key_") + command)->isEnabled(), command);
+        press(Qt::Key_1, Qt::AltModifier);
+        QCOMPARE(mode(), QString("standard"));
+        QVERIFY(!m_calc->error());
+        clickKey("history");
+        QTRY_VERIFY(find("history_0"));
+        QVERIFY(find("history_0")->isEnabled());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        // Back in Simple the error is gone too.
+        press(Qt::Key_6, Qt::AltModifier);
+        QVERIFY(!m_calc->error());
+        QCOMPARE(display(), QString("0"));
+        // The same on the way to every other mode, and to the notepad
+        // through one of them.
+        for (const char *other : {"programmer", "date", "finance", "converter", "scientific"}) {
+            type("7/0=");
+            QVERIFY2(m_calc->error(), other);
+            setMode(other);
+            QVERIFY2(!m_calc->error(), other);
+            setMode("standard");
+            QVERIFY2(!m_calc->error(), other);
+            setMode("simple");
+        }
+        // A number without an error stays on a switch, as before.
+        type("42");
+        setMode("programmer");
+        setMode("simple");
+        QCOMPARE(display(), QString("42"));
+    }
+
+    // F-002 (review of 0.11.0): behind the help or the navigation pane, which
+    // cover the number, Ctrl+V pastes nothing and Ctrl+H opens nothing. The
+    // history sheet leaves the number in view above it, so typing and
+    // pasting go on there (UiTests::memoryListAndItemButtons relies on it).
+    void shortcutsWaitBehindHelpAndNavigation() {
+        QClipboard *clipboard = QGuiApplication::clipboard();
+        QObject *help = root()->findChild<QObject *>("help");
+        QVERIFY(help);
+        type("7");
+        clipboard->setText("55");
+        press(Qt::Key_F1);
+        QTRY_VERIFY(help->property("visible").toBool());
+        press(Qt::Key_V, Qt::ControlModifier);
+        press(Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(!find("historyList"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("7"));
+
+        clickKey("nav");
+        QTRY_VERIFY(find("nav_simple"));
+        press(Qt::Key_V, Qt::ControlModifier);
+        press(Qt::Key_H, Qt::ControlModifier);
+        QVERIFY(!find("historyList"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("7"));
+        QCOMPARE(mode(), QString("simple"));
+
+        // With nothing in front both work, and the open history sheet
+        // leaves the number above it in view and typing to it.
+        press(Qt::Key_V, Qt::ControlModifier);
+        QCOMPARE(display(), QString("55"));
+        press(Qt::Key_H, Qt::ControlModifier);
+        QTRY_VERIFY(find("historyList"));
+        QQuickItem *number = find("display");
+        QQuickItem *list = find("historyList");
+        QVERIFY(number->mapRectToScene(QRectF(0, 0, number->width(), number->height())).center().y()
+                < list->mapToScene(QPointF(0, 0)).y());
+        type("9");
+        QCOMPARE(display(), QString("559"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(display(), QString("559"));
+    }
+
+    // F-003 (review of 0.11.0): a notepad line with a unit is in the shared
+    // history but cannot be recalled into a number display, here as in
+    // Scientific; in the notepad it can.
+    void notepadEntryWithUnitIsNotRecalled() {
+        setMode("standard");
+        QVERIFY(find("notepad"));
+        if (!find("notepad")->property("text").toString().isEmpty())
+            clickKey("C");
+        m_calc->clearHistory();
+        type("5 kg * 3");
+        press(Qt::Key_Return);
+        type("2 * 21");
+        press(Qt::Key_Return);
+        QCOMPARE(m_calc->history().size(), 2);
+        QCOMPARE(m_calc->history().value(1).toMap().value("recallable").toBool(), false);
+        setMode("simple");
+        clickKey("history");
+        QTRY_VERIFY(find("history_1"));
+        QVERIFY(!find("history_1")->isEnabled());
+        QVERIFY(find("history_0")->isEnabled());
+        click(find("history_0"));
+        QTRY_VERIFY(!find("history_0"));
+        QCOMPARE(display(), QString("42"));
+        setMode("standard");
+        clickKey("C");
+        setMode("simple");
     }
 
     // G182: nothing leaves the window, overlaps or is cut off, from the

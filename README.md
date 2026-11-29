@@ -131,8 +131,8 @@ of the sentence.
   sentences. It is stored in the desktop keyring, never in a file. The same
   dialog switches the feature off.
 
-Calc keeps the notepad with all its sheets, the history, the memory (Standard/Scientific and
-Programmer), the last mode and the converter category when it is closed, in
+Calc keeps the notepad with all its sheets, the history, the memory (one for Standard, Simple and
+Scientific, one for Programmer), the last mode and the converter category when it is closed, in
 `~/.local/state/calc/session.json` (`$XDG_STATE_HOME/calc/`), readable by your
 user only. Clearing the history or the memory removes it from that file too
 (a single history entry goes with its trash button or a right-click →

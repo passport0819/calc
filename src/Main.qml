@@ -60,6 +60,13 @@ ApplicationWindow {
         // A tab stop that goes must not be where the keyboard is.
         if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date" && newMode !== "finance")
             keyHandler.forceActiveFocus()
+        // An error stays in the mode it happened in. The notepad and the
+        // other modes show no error of calc, and it would grey out the
+        // history and the memory keys there. (Leaving Scientific always
+        // cleared it, through the engine; Simple runs the engine as the
+        // notepad does, so nothing cleared it on the way there.)
+        if (calc.error && newMode !== mode)
+            calc.press("C")
         calc.scientific = newMode === "scientific"
         mode = newMode
         session.mode = newMode
@@ -213,7 +220,8 @@ ApplicationWindow {
     Shortcut {
         sequence: "Ctrl+H"
         context: Qt.ApplicationShortcut
-        enabled: win.calculatorMode && !win.dialogOpen
+        // Not behind the help or the navigation pane, which cover the page.
+        enabled: win.calculatorMode && !win.dialogOpen && !help.visible && !navigation.visible
         onActivated: win.showList("history")
     }
     Shortcut {
@@ -238,7 +246,9 @@ ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.Paste]
         context: Qt.ApplicationShortcut
-        enabled: win.mode !== "standard" && !win.dialogOpen
+        // Like a typed key: no number changes behind the help or the
+        // navigation pane, where the user cannot see it.
+        enabled: win.mode !== "standard" && !win.dialogOpen && !help.visible && !navigation.visible
         onActivated: win.pasteNumber()
     }
 

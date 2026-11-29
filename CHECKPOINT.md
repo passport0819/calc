@@ -183,3 +183,23 @@
   change: Antigravity offered by click, CodeRabbit on the fixes, push as a
   pull request), `bin/package`.
 - Resume: `CALC_ONLY=SimpleUiTests bin/test`, `build/triple.sh v0110`.
+
+## 0.11.0 review (Antigravity wip-3)
+
+- Report `calc-2026-11-29-wip-3.json` on `14eac47`: 1 high, 1 medium,
+  2 low, no new privacy finding.
+- F-001 (high, confirmed): an error from Simple went along into the notepad
+  and greyed out its history and memory keys. Fixed: a mode switch clears
+  an error of calc (`SimpleUiTests::errorDoesNotFollowIntoOtherModes`,
+  failing before).
+- F-002 (medium, half confirmed): Ctrl+V and Ctrl+H worked behind the help
+  and the navigation pane; fixed
+  (`SimpleUiTests::shortcutsWaitBehindHelpAndNavigation`, failing before).
+  Typing with the history or memory sheet open is intended (the number
+  stays in view above the sheet; `UiTests::memoryListAndItemButtons`).
+- F-003 (low): tests added (error state, unit entry not recalled,
+  right-click paste). F-004 (low): package description, desktop comment,
+  README memory note; the render test was left as it is.
+- Next step: `build/triple.sh v0110-fix1`, reaudit with
+  `--baseline ~/reviews/calc-2026-11-29-wip-3.json`, CodeRabbit
+  `--base-commit 14eac47`, pull request, `bin/package`.

@@ -1108,6 +1108,11 @@ own (mode "simple", title "Simple"; `SimplePage.qml`).
   History entries recall as in Scientific; the History key, the side pane
   from 640 px on, Ctrl+H, Ctrl+Shift+D, Ctrl+C, Ctrl+V and the right-click
   menu on the number work as there.
+- An error ("Cannot divide by zero") stays in the mode it happened in:
+  switching to any other mode clears it, as leaving Scientific always did.
+  Otherwise the notepad, which shows no error of the engine, would have its
+  history entries and memory keys greyed out. A number without an error
+  stays on a switch.
 - Keys: digits, . or ,, + − * /, Enter or =, Esc (C), Delete (CE),
   Backspace, F9 (±), % (percent), R (1/x), @ (√x), Q (x²), Ctrl+M P Q R L.
   Scientific's letters and parentheses do nothing.
@@ -1639,7 +1644,10 @@ from the navigation pane. F1, or `?` outside the notepad, shows the shortcut
 overlay; Esc closes the topmost menu, list or dialog first. Ctrl+H shows the
 history in Standard, Simple and Scientific (the side pane's History tab when the
 window is wide, otherwise it opens or closes the history sheet). Ctrl+C
-copies and Ctrl+V pastes the number outside Standard. There is no
+copies and Ctrl+V pastes the number outside Standard. Since 0.11.0 Ctrl+V
+and Ctrl+H do nothing behind the help or the navigation pane, like typed
+keys; the history or memory sheet of a narrow window leaves the number in
+view above it, so typing and pasting still reach it there. There is no
 Q-to-quit (Q is x² in Windows); Omarchy closes windows with Super+W.
 Since 0.8.0 the navigation pane, once open, takes the arrow keys, Enter
 and Space (Enter alone, before an arrow, changes nothing).
