@@ -307,6 +307,10 @@ Item {
     function closeSheet(index) {
         if (notepad.sheets.length <= 1 || index < 0 || index >= notepad.sheets.length)
             return
+        // F-004: the question stands alone, no menu or list beside it.
+        sheetMenu.close()
+        resultMenu.close()
+        suggestions.close()
         if (notepad.sheetIsEmpty(index)) {
             notepad.closeSheet(index, editor.cursorPosition)
             editor.forceActiveFocus()

@@ -2885,6 +2885,16 @@ private slots:
         QTRY_VERIFY(!overlayBusy());
         QCOMPARE(m_notepad->sheets().size(), 2);
         QTRY_COMPARE(focusName(), QString("notepad"));
+        // F-004 (review of 0.10.2): Ctrl+W with the sheet menu open closes
+        // the menu; only the question stays.
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuCopy"));
+        press(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(find("sheetCloseBox"));
+        QTRY_VERIFY(!root()->findChild<QObject *>("sheetMenu")->property("visible").toBool());
+        clickKey("sheetCloseKeep");
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets().size(), 2);
         press(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(find("sheetCloseBox"));
         clickKey("sheetCloseKeep");
