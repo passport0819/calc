@@ -160,3 +160,62 @@
   the user's clicks. Then Simple mode (0.11.0): `tests/test_ui_simple.cpp`
   first.
 - Resume: `build/triple.sh v0104`, `bin/package`.
+
+## 0.10.4 packaged
+
+- `0e146f5` (CodeRabbit on `73fa278`: 1 minor finding, confirmed and fixed:
+  a plan row grows when an amount still wraps). `build/triple.sh v0104-cr`:
+  3,771 passed, 0 failed, 5 skipped in each run. Package built from
+  `0e146f5` (`pkgbuild/calc-omarchy-0.10.4-1-x86_64.pkg.tar.zst`); makepkg
+  needs to run outside the sandbox (inside, `pkgbuild/pkg` cannot be removed).
+- Not pushed, not installed: both wait for the user's clicks.
+
+## 0.11.0 Simple mode
+
+- Done: mode "simple" (`src/SimplePage.qml`: the 6 × 4 pad of calc 0.3.0 on
+  the engine with `scientific = false`), second entry of the navigation
+  pane, Alt+6, `Session::modes()`, help section "Simple", README, SPEC
+  ("Simple mode"). It shares the engine with Scientific: number, memory,
+  history. Tests first (`tests/test_ui_simple.cpp`, a window of its own
+  that opens in Simple: 9 failing before, 11 passing after;
+  `SessionTests::simpleModeSurvives`).
+- Next step: `build/triple.sh v0110`, then the review by size (a large
+  change: Antigravity offered by click, CodeRabbit on the fixes, push as a
+  pull request), `bin/package`.
+- Resume: `CALC_ONLY=SimpleUiTests bin/test`, `build/triple.sh v0110`.
+
+## 0.11.0 review (Antigravity wip-3)
+
+- Report `calc-2026-11-29-wip-3.json` on `14eac47`: 1 high, 1 medium,
+  2 low, no new privacy finding.
+- F-001 (high, confirmed): an error from Simple went along into the notepad
+  and greyed out its history and memory keys. Fixed: a mode switch clears
+  an error of calc (`SimpleUiTests::errorDoesNotFollowIntoOtherModes`,
+  failing before).
+- F-002 (medium, half confirmed): Ctrl+V and Ctrl+H worked behind the help
+  and the navigation pane; fixed
+  (`SimpleUiTests::shortcutsWaitBehindHelpAndNavigation`, failing before).
+  Typing with the history or memory sheet open is intended (the number
+  stays in view above the sheet; `UiTests::memoryListAndItemButtons`).
+- F-003 (low): tests added (error state, unit entry not recalled,
+  right-click paste). F-004 (low): package description, desktop comment,
+  README memory note; the render test was left as it is.
+- Next step: `build/triple.sh v0110-fix1`, reaudit with
+  `--baseline ~/reviews/calc-2026-11-29-wip-3.json`, CodeRabbit
+  `--base-commit 14eac47`, pull request, `bin/package`.
+
+## 0.11.0 pull request #3 (cubic, CodeRabbit app)
+
+- cubic: 3 findings (1 P2, 2 P3), the CodeRabbit app: 1 minor, the same as
+  cubic's P2. All confirmed. A calculation waiting for its second number
+  survived a switch from Simple to the notepad and back: every mode switch
+  now calls `CalcEngine::dropPending` (the number stays, pending work and an
+  error go; `CalcEngineTests::dropPendingKeepsTheNumber`,
+  `SimpleUiTests::waitingCalculationGoesOnEverySwitch`, failing before).
+  `SessionTests::simpleModeSurvives` asserts that "standard" exists; the
+  SPEC's keyboard map names Simple instead of a hidden Standard map.
+- SonarQube on the pull request: quality gate failed on duplication (28.7 %
+  of the new code: the window helpers copied into `tests/test_ui_simple.cpp`).
+  Deferred to 0.11.1: one shared helper file for the three UI test files.
+- Next step: `build/triple.sh v0110-fix2`, push, wait for cubic, merge,
+  `bin/package` again.

@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.10.4.
+This spec describes calc 0.11.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -49,9 +49,14 @@ src/main.cpp             Wiring: context properties theme, translator, calc,
                          programmer, converter, datecalc, finance, session,
                          notepad, keepOnTop; the version (`Version`), `--version`,
                          signals.
+src/SimplePage.qml       Simple mode (0.11.0): the 6 × 4 keypad on the engine with
+                         `scientific = false`.
 src/*.qml                The window (UI agent).
 tests/test_<module>.cpp  One Qt Test class per module, registered with CALC_TEST.
 tests/test_ui.cpp        Drives the real QML offscreen (UI agent).
+tests/test_ui_finance.cpp, tests/test_ui_simple.cpp
+                         The same for Finance and Simple, each in a window of
+                         its own that opens in that mode.
 tools/probe/             calc-probe: the engines on the command line, for checks.
 bin/package              Builds the Arch package (pkgbuild/) from a `git archive`
                          of the committed state (since 0.8.0); bin/install runs
@@ -166,9 +171,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.10.4" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.11.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.4".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1081,7 +1086,45 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
   (it starts with an empty notepad, the sheets stay in the .broken file).
 
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
-is still built and tested but no longer shown.
+is shown again since 0.11.0, as Simple mode.
+
+## Simple mode (CalcEngine, `scientific = false`; since 0.11.0)
+
+The keypad calculator that Standard was until 0.3.0, under a name of its
+own (mode "simple", title "Simple"; `SimplePage.qml`).
+
+- Immediate execution, as in Windows's Standard mode: an operator carries
+  out the one before it, so 2 + 3 × 4 = shows 5 when × is pressed and then
+  20 (Scientific: 14). No parentheses; 16 digits.
+- The page: the expression line and the number, the memory row (MC MR M+
+  M− MS, and M▾ while the side pane is not shown) and the 6 × 4 pad, row by
+  row: % CE C ⌫ / 1/x x² √x ÷ / 7 8 9 × / 4 5 6 − / 1 2 3 + / ± 0 . =.
+  % is Windows's percent: with × or ÷ waiting x % is x / 100, with + or −
+  it is that share of the first number.
+- It shares the engine object with Scientific and the notepad: the number
+  shown stays on a switch between Simple and Scientific, and the memory and
+  the history are the same list in both. Every switch of the window's mode
+  drops a calculation still waiting for its second number
+  (`CalcEngine::dropPending`), also between modes that leave `scientific`
+  as it is (Simple and the notepad, Programmer, …).
+  History entries recall as in Scientific; the History key, the side pane
+  from 640 px on, Ctrl+H, Ctrl+Shift+D, Ctrl+C, Ctrl+V and the right-click
+  menu on the number work as there.
+- An error ("Cannot divide by zero") stays in the mode it happened in:
+  switching to any other mode clears it (`dropPending` again), as leaving
+  Scientific always did.
+  Otherwise the notepad, which shows no error of the engine, would have its
+  history entries and memory keys greyed out. A number without an error
+  stays on a switch.
+- Keys: digits, . or ,, + − * /, Enter or =, Esc (C), Delete (CE),
+  Backspace, F9 (±), % (percent), R (1/x), @ (√x), Q (x²), Ctrl+M P Q R L.
+  Scientific's letters and parentheses do nothing.
+- In the navigation pane it is the second entry under "Calculator", right
+  under Standard. Its key is Alt+6: it came after the other modes had
+  theirs, and those stay as they are. `Session::modes()` holds "simple", so
+  calc opens in it again; an older calc that reads "simple" opens in
+  Standard.
+- Down to 320 × 500 every key is inside the window and none overlaps.
 
 ## Scientific mode (CalcEngine, `scientific = true`)
 
@@ -1598,12 +1641,16 @@ date page); typing goes into the field that has the keyboard, and
 
 Window (every mode): Alt+1 Standard, Alt+2 Scientific, Alt+3 Programmer,
 Alt+4 Date calculation (Windows has Graphing on Alt+3 — we skip graphing, so
-Programmer = Alt+3, Date = Alt+4), Alt+5 Finance (calc's own mode). The Converter has no key; it is opened
+Programmer = Alt+3, Date = Alt+4), Alt+5 Finance (calc's own mode), Alt+6
+Simple (since 0.11.0). The Converter has no key; it is opened
 from the navigation pane. F1, or `?` outside the notepad, shows the shortcut
 overlay; Esc closes the topmost menu, list or dialog first. Ctrl+H shows the
-history in Standard and Scientific (the side pane's History tab when the
+history in Standard, Simple and Scientific (the side pane's History tab when the
 window is wide, otherwise it opens or closes the history sheet). Ctrl+C
-copies and Ctrl+V pastes the number outside Standard. There is no
+copies and Ctrl+V pastes the number outside Standard. Since 0.11.0 Ctrl+V
+and Ctrl+H do nothing behind the help or the navigation pane, like typed
+keys; the history or memory sheet of a narrow window leaves the number in
+view above it, so typing and pasting still reach it there. There is no
 Q-to-quit (Q is x² in Windows); Omarchy closes windows with Super+W.
 Since 0.8.0 the navigation pane, once open, takes the arrow keys, Enter
 and Space (Enter alone, before an arrow, changes nothing).
@@ -1624,8 +1671,10 @@ gives it the keyboard.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
-history. CalcEngine's hidden Standard map is the Scientific one's first
-part: digits, `.`/`,`, `+ - * /`, Enter/Return/`=`, Esc → `C`, Delete → `CE`,
+history.
+
+Simple (CalcEngine with `scientific = false`; until 0.10 this map was built
+but not shown) has the first part of the Scientific map: digits, `.`/`,`, `+ - * /`, Enter/Return/`=`, Esc → `C`, Delete → `CE`,
 Backspace → `back`, F9 → `negate`, `R` → `inverse`, `@` → `sqrt`, `Q` →
 `square`, `%` → `%`, Ctrl+M/P/Q/R/L memory.
 
@@ -1706,12 +1755,12 @@ to do it: there the entry is disabled, with the tooltip "Only on Hyprland
 keep its window on top".
 
 Help (F1, `HelpOverlay.qml`): lists the keys per mode, each list only keys
-that work in it: Everywhere (Alt+1 … Alt+5, F1, Esc), Standard (notepad),
-Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab),
+that work in it: Everywhere (Alt+1 … Alt+6, F1, Esc), Standard (notepad),
+Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab),
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.10.4").
+(Qt's application version, "Calc 0.11.0").
 
 ## Corrections (13 Nov 2026)
 

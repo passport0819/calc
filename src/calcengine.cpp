@@ -379,6 +379,14 @@ void CalcEngine::setAngleUnit(const QString &unit) {
 void CalcEngine::setScientific(bool on) {
     if (on == m_fPrecedence)
         return;
+    startAnew(on);
+}
+
+void CalcEngine::dropPending() {
+    startAnew(m_fPrecedence);
+}
+
+void CalcEngine::startAnew(bool on) {
     // Windows resets the display when the mode changes; calc keeps the value
     // on screen (spec), but like Windows drops pending operations.
     Real value;
@@ -831,7 +839,7 @@ bool CalcEngine::handleKey(int key, const QString &text, int modifiers) {
     // by the character it typed.
     const bool altGr = (modifiers & Qt::GroupSwitchModifier) || (ctrl && alt);
     if (alt && !altGr)
-        return false; // Alt+1 … Alt+4 switch modes in the window.
+        return false; // Alt+1 … Alt+6 switch modes in the window.
     if (altGr) {
         if (text.isEmpty() || !text.front().isPrint() || text.front().isLetterOrNumber())
             return false;

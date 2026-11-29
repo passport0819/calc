@@ -37,6 +37,9 @@ current Omarchy theme and following theme changes live.
   or CSV, or saves all sheets in one Markdown file.
   Calculation by [libqalculate](https://qalculate.github.io/), linked in,
   with 40 significant digits; results show 16.
+- **Simple**: the classic keypad calculator. Every operation is carried out
+  at once, so `2 + 3 × 4 =` gives 20; with `%`, `1/x`, `x²`, `√x`, 16
+  digits. It shares the number, the memory and the history with Scientific.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
   inverse and hyperbolic functions, powers, roots, logarithms, `n!`, `mod`,
   F-E notation, 32 digits shown.
@@ -128,8 +131,8 @@ of the sentence.
   sentences. It is stored in the desktop keyring, never in a file. The same
   dialog switches the feature off.
 
-Calc keeps the notepad with all its sheets, the history, the memory (Standard/Scientific and
-Programmer), the last mode and the converter category when it is closed, in
+Calc keeps the notepad with all its sheets, the history, the memory (one for Standard, Simple and
+Scientific, one for Programmer), the last mode and the converter category when it is closed, in
 `~/.local/state/calc/session.json` (`$XDG_STATE_HOME/calc/`), readable by your
 user only. Clearing the history or the memory removes it from that file too
 (a single history entry goes with its trash button or a right-click →
@@ -139,7 +142,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.10.4); the help (`F1`) ends with it
+`calc --version` prints the version (0.11.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -154,17 +157,17 @@ are open they have the keyboard.
 
 | Keys | Action |
 |---|---|
-| `Alt+1` … `Alt+5` | Standard, Scientific, Programmer, Date calculation, Finance |
+| `Alt+1` … `Alt+6` | Standard, Scientific, Programmer, Date calculation, Finance, Simple |
 | `0`–`9`, `.` or `,` | Digits and decimal point (numpad too; in Programmer `.` is NAND) |
-| `+` `-` `*` `/`, `Enter` or `=` | Operators and equals (Scientific, Programmer) |
+| `+` `-` `*` `/`, `Enter` or `=` | Operators and equals (Simple, Scientific, Programmer) |
 | `Esc` / `Delete` / `Backspace` | Clear (closes an open menu first) / clear entry / delete last digit; in the Converter `Esc` and `Delete` clear the entry |
 | `F9` | Change sign (Converter: Temperature only) |
-| `%` | Mod (Scientific, Programmer) |
-| `R` `@` `Q` | 1/x, square root, square (Scientific) |
-| `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Scientific, Programmer) |
-| `Ctrl+H` | History (Standard, Scientific) |
-| `Ctrl+Shift+D` | Clear the history (Scientific) |
-| `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Scientific, Programmer, Converter) |
+| `%` | Percent (Simple); Mod (Scientific, Programmer) |
+| `R` `@` `Q` | 1/x, square root, square (Simple, Scientific) |
+| `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Simple, Scientific, Programmer) |
+| `Ctrl+H` | History (Standard, Simple, Scientific) |
+| `Ctrl+Shift+D` | Clear the history (Simple, Scientific) |
+| `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Simple, Scientific, Programmer, Converter) |
 | `Ctrl+Shift+C` | Copy the converted value (Converter) |
 | `Tab`, `Shift+Tab` | To the menu button and the unit lists (Converter; arrows choose, Space or Enter opens) and through the date and finance pages |
 | `Ctrl+T`, `Ctrl+W`, `Ctrl+PgUp`, `Ctrl+PgDn` | New sheet, close the sheet, the sheet before, the next sheet (Standard) |

@@ -21,6 +21,7 @@
         <file alias="ProgrammerPage.qml">ProgrammerPage.qml</file>
         <file alias="ScientificPage.qml">ScientificPage.qml</file>
         <file alias="SidePane.qml">SidePane.qml</file>
+        <file alias="SimplePage.qml">SimplePage.qml</file>
         <file alias="StandardPage.qml">StandardPage.qml</file>
         <file alias="UnitPicker.qml">UnitPicker.qml</file>
         <file alias="i18n/en.json">i18n/en.json</file>

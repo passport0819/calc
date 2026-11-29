@@ -22,9 +22,9 @@ ApplicationWindow {
     Material.foreground: theme.foreground
     Material.roundedScale: theme.radius
 
-    // "standard", "scientific", "programmer", "date", "finance" or "converter". Calc
-    // opens in the mode it was closed in (the session keeps it, and the
-    // converter category with it).
+    // "standard", "simple", "scientific", "programmer", "date", "finance" or
+    // "converter". Calc opens in the mode it was closed in (the session
+    // keeps it, and the converter category with it).
     property string mode: "standard"
     Component.onCompleted: {
         calc.scientific = session.mode === "scientific"
@@ -32,7 +32,9 @@ ApplicationWindow {
         Qt.callLater(restoreKeyFocus)
     }
     readonly property bool wide: width >= 640
-    readonly property bool calculatorMode: mode === "standard" || mode === "scientific"
+    // Standard's notepad, Simple and Scientific share one engine (calc), its
+    // memory and its history; only Scientific has precedence.
+    readonly property bool calculatorMode: mode === "standard" || mode === "simple" || mode === "scientific"
     readonly property bool paneShown: wide && (calculatorMode || mode === "programmer")
     readonly property var activeEngine: calculatorMode ? calc
                                       : mode === "programmer" ? programmer
@@ -41,6 +43,7 @@ ApplicationWindow {
     readonly property string modeTitle: {
         switch (mode) {
         case "standard": return qsTr("Standard")
+        case "simple": return qsTr("Simple")
         case "scientific": return qsTr("Scientific")
         case "programmer": return qsTr("Programmer")
         case "date": return qsTr("Date calculation")
@@ -57,6 +60,14 @@ ApplicationWindow {
         // A tab stop that goes must not be where the keyboard is.
         if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date" && newMode !== "finance")
             keyHandler.forceActiveFocus()
+        // Every switch starts anew with the number shown: a calculation
+        // waiting for its second number is dropped and an error cleared.
+        // The engine does that itself when `scientific` changes; Simple
+        // runs it as the notepad and the other modes do, so here it is
+        // asked to. (An error of calc would grey out the notepad's history
+        // and memory keys, and the notepad shows none.)
+        if (newMode !== mode)
+            calc.dropPending()
         calc.scientific = newMode === "scientific"
         mode = newMode
         session.mode = newMode
@@ -205,10 +216,13 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+3"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("programmer") }
     Shortcut { sequence: "Alt+4"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("date") }
     Shortcut { sequence: "Alt+5"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("finance") }
+    // Simple came after the others had their keys, so it took the next one.
+    Shortcut { sequence: "Alt+6"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("simple") }
     Shortcut {
         sequence: "Ctrl+H"
         context: Qt.ApplicationShortcut
-        enabled: win.calculatorMode && !win.dialogOpen
+        // Not behind the help or the navigation pane, which cover the page.
+        enabled: win.calculatorMode && !win.dialogOpen && !help.visible && !navigation.visible
         onActivated: win.showList("history")
     }
     Shortcut {
@@ -233,7 +247,9 @@ ApplicationWindow {
     Shortcut {
         sequences: [StandardKey.Paste]
         context: Qt.ApplicationShortcut
-        enabled: win.mode !== "standard" && !win.dialogOpen
+        // Like a typed key: no number changes behind the help or the
+        // navigation pane, where the user cannot see it.
+        enabled: win.mode !== "standard" && !win.dialogOpen && !help.visible && !navigation.visible
         onActivated: win.pasteNumber()
     }
 
@@ -356,6 +372,7 @@ ApplicationWindow {
                 anchors.fill: parent
                 sourceComponent: {
                     switch (win.mode) {
+                    case "simple": return simplePage
                     case "scientific": return scientificPage
                     case "programmer": return programmerPage
                     case "date": return datePage
@@ -394,6 +411,14 @@ ApplicationWindow {
         }
     }
     Component {
+        id: simplePage
+        SimplePage {
+            showMemoryListKey: !win.paneShown
+            onOpenMemoryList: win.showList("memory")
+            onDisplayMenuRequested: (item, position) => displayMenu.show(-1, item, position)
+        }
+    }
+    Component {
         id: scientificPage
         ScientificPage {
             showMemoryListKey: !win.paneShown
@@ -417,7 +442,8 @@ ApplicationWindow {
         }
     }
 
-    // Right-click on the number (Scientific) or on a value of the converter.
+    // Right-click on the number (Simple, Scientific) or on a value of the
+    // converter.
     // The notepad has the menu of a text field, with Copy and Paste in it.
     Menu {
         id: displayMenu
@@ -501,6 +527,7 @@ ApplicationWindow {
                 const items = [
                     {header: qsTr("Calculator")},
                     {mode: "standard", t: qsTr("Standard")},
+                    {mode: "simple", t: qsTr("Simple")},
                     {mode: "scientific", t: qsTr("Scientific")},
                     {mode: "programmer", t: qsTr("Programmer")},
                     {mode: "date", t: qsTr("Date calculation")},

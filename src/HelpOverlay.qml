@@ -31,7 +31,7 @@ Popup {
     // only what works in every mode.
     readonly property var sections: [
         {title: qsTr("Everywhere"), rows: [
-            ["Alt+1 … Alt+5", qsTr("Standard, Scientific, Programmer, Date calculation, Finance")],
+            ["Alt+1 … Alt+6", qsTr("Standard, Scientific, Programmer, Date calculation, Finance, Simple")],
             ["F1", qsTr("This list (? too, except in the notepad, where it is typed)")],
             ["Esc", qsTr("Close a menu or this list")]
         ]},
@@ -53,6 +53,18 @@ Popup {
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
             ["Ctrl+H", qsTr("History")]
+        ]},
+        {title: qsTr("Simple"), rows: [
+            ["0–9 . ,", qsTr("Digits and decimal point")],
+            ["+ − * /", qsTr("Add, subtract, multiply, divide; each one is carried out at once: 2 + 3 × 4 = 20")],
+            ["Enter, =", qsTr("Equals")],
+            ["Esc / Delete / Backspace", qsTr("C / CE / delete last digit")],
+            ["F9", qsTr("Change sign")],
+            ["%", qsTr("Percent")],
+            ["R  @  Q", qsTr("1/x, square root, square")],
+            ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC (shared with Scientific)")],
+            ["Ctrl+H / Ctrl+Shift+D", qsTr("History (shared with Scientific) / clear history")],
+            ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
         ]},
         {title: qsTr("Scientific"), rows: [
             ["0–9 . ,", qsTr("Digits and decimal point")],

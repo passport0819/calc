@@ -112,7 +112,7 @@ Popup {
                 // remove the saved key).
                 onAccepted: if (keyField.text.trim().length > 0) saveButton.clicked()
                 // An Alt combination types nothing here: with the window's
-                // Alt+1 … Alt+4 off behind the dialog, a TextField would
+                // Alt+1 … Alt+6 off behind the dialog, a TextField would
                 // take Alt+1 as "1", unseen in the masked field, and save it
                 // with the key. AltGr ("@", "€" on a German keyboard) is not
                 // Alt: it arrives without the Alt modifier, or with the

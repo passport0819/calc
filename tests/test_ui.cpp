@@ -4066,13 +4066,13 @@ private slots:
                 all[titles.last()] += row.toList().value(0).toString() + " — " + row.toList().value(1).toString() + "\n";
             }
         }
-        QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Scientific", "Programmer", "Converter",
-                                      "Date calculation", "Finance"}));
+        QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Simple", "Scientific", "Programmer",
+                                      "Converter", "Date calculation", "Finance"}));
         // Everywhere: only what works in every mode.
-        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+5", "F1", "Esc"}));
+        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+6", "F1", "Esc"}));
         QVERIFY(!all["Everywhere"].contains("clear"));
         // History where there is one, the memory keys where they work.
-        for (const char *mode : {"Standard (notepad)", "Scientific"})
+        for (const char *mode : {"Standard (notepad)", "Simple", "Scientific"})
             QVERIFY2(keys[mode].join('|').contains("Ctrl+H"), mode);
         for (const char *mode : {"Programmer", "Converter", "Date calculation"})
             QVERIFY2(!all[mode].contains("Ctrl+H"), mode);
