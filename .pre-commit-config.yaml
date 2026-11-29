@@ -1,0 +1,22 @@
+# Local checks. All hooks use programs installed on this machine (repo: local), nothing is downloaded.
+# On commit: secrets in the staged changes. On push: pruef-ablauf checks what the push adds
+# (gitleaks, ruff, shellcheck, qmllint, actionlint, zizmor offline, osv-scanner offline;
+# only findings in changed lines stop the push).
+# Set up once per clone: pre-commit install
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks (secrets in staged changes)
+        entry: gitleaks git --pre-commit --staged --redact --no-banner .
+        language: system
+        pass_filenames: false
+      - id: pruef-ablauf
+        name: pruef-ablauf (checks on what the push adds)
+        entry: pruef-ablauf pre-push
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
