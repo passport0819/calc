@@ -160,3 +160,26 @@
   the user's clicks. Then Simple mode (0.11.0): `tests/test_ui_simple.cpp`
   first.
 - Resume: `build/triple.sh v0104`, `bin/package`.
+
+## 0.10.4 packaged
+
+- `0e146f5` (CodeRabbit on `73fa278`: 1 minor finding, confirmed and fixed:
+  a plan row grows when an amount still wraps). `build/triple.sh v0104-cr`:
+  3,771 passed, 0 failed, 5 skipped in each run. Package built from
+  `0e146f5` (`pkgbuild/calc-omarchy-0.10.4-1-x86_64.pkg.tar.zst`); makepkg
+  needs to run outside the sandbox (inside, `pkgbuild/pkg` cannot be removed).
+- Not pushed, not installed: both wait for the user's clicks.
+
+## 0.11.0 Simple mode
+
+- Done: mode "simple" (`src/SimplePage.qml`: the 6 × 4 pad of calc 0.3.0 on
+  the engine with `scientific = false`), second entry of the navigation
+  pane, Alt+6, `Session::modes()`, help section "Simple", README, SPEC
+  ("Simple mode"). It shares the engine with Scientific: number, memory,
+  history. Tests first (`tests/test_ui_simple.cpp`, a window of its own
+  that opens in Simple: 9 failing before, 11 passing after;
+  `SessionTests::simpleModeSurvives`).
+- Next step: `build/triple.sh v0110`, then the review by size (a large
+  change: Antigravity offered by click, CodeRabbit on the fixes, push as a
+  pull request), `bin/package`.
+- Resume: `CALC_ONLY=SimpleUiTests bin/test`, `build/triple.sh v0110`.

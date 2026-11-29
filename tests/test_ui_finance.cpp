@@ -927,7 +927,7 @@ private slots:
         unfocus();
     }
 
-    // The help lists Finance's keys and Alt+5.
+    // The help lists Finance's keys and the Alt keys.
     void helpNamesFinance() {
         QObject *help = root()->findChild<QObject *>("help");
         QVERIFY(help);
@@ -945,7 +945,7 @@ private slots:
             }
         }
         QCOMPARE(titles.last(), QString("Finance"));
-        QVERIFY(everywhere.contains("Alt+1 … Alt+5") && everywhere.contains("Finance"));
+        QVERIFY(everywhere.contains("Alt+1 … Alt+6") && everywhere.contains("Finance"));
         QVERIFY(financeKeys.contains("Tab / Shift+Tab") && financeKeys.contains("Ctrl+C"));
         // F-006: and the keys of 0.10.2.
         QVERIFY(financeKeys.contains("Ctrl+Shift+Backspace") && financeKeys.contains("Copy plan"));

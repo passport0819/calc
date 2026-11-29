@@ -275,6 +275,19 @@ private slots:
         QCOMPARE(app.session.mode(), QString("finance"));
     }
 
+    // G179: Simple is a mode the session keeps, and it comes right after
+    // Standard in the list of modes.
+    void simpleModeSurvives() {
+        QCOMPARE(Session::modes().indexOf("simple"), Session::modes().indexOf("standard") + 1);
+        {
+            App app(m_state, rates());
+            app.session.setMode("simple");
+            QCOMPARE(app.session.mode(), QString("simple"));
+        }
+        App app(m_state, rates());
+        QCOMPARE(app.session.mode(), QString("simple"));
+    }
+
     // G36: what is deleted stays deleted, also in the file.
     void deletionsStayDeleted() {
         {

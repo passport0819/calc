@@ -40,8 +40,8 @@ class ProgrammerEngine;
 // ever lost by going back to an older calc.
 class Session : public QObject {
     Q_OBJECT
-    // "standard", "scientific", "programmer", "date" or "converter"; QML
-    // opens it at start and writes every mode change back.
+    // One of modes() ("standard", "simple", "scientific", …); QML opens it
+    // at start and writes every mode change back.
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
 
 public:
