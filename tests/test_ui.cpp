@@ -204,6 +204,7 @@ private slots:
     void opensInSavedMode() {
         QCOMPARE(m_startMode, QString("scientific"));
         QVERIFY(m_startScientific);
+        QCOMPARE(m_startPage, QString("ScientificPage"));
         QCOMPARE(m_startPages, qsizetype(1));
         setMode("programmer");
         QCOMPARE(m_session->mode(), QString("programmer"));

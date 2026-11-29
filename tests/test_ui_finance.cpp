@@ -141,6 +141,7 @@ private slots:
     // other on the way.
     void opensInSavedFinanceMode() {
         QCOMPARE(m_startMode, QString("finance"));
+        QCOMPARE(m_startPage, QString("FinancePage"));
         QCOMPARE(m_startPages, qsizetype(1));
         QCOMPARE(textOf("modeTitle"), QString("Finance"));
         QVERIFY(find("key_fincalc"));

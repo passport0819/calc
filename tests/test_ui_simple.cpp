@@ -65,6 +65,7 @@ private slots:
         QCOMPARE(m_startMode, QString("simple"));
         QVERIFY(!m_startScientific);
         // G185: the Simple page and no other was built on the way.
+        QCOMPARE(m_startPage, QString("SimplePage"));
         QCOMPARE(m_startPages, qsizetype(1));
         QCOMPARE(mode(), QString("simple"));
         QCOMPARE(textOf("modeTitle"), QString("Simple"));

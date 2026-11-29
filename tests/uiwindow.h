@@ -56,10 +56,12 @@ protected:
     QList<QStringList> m_hyprReads;
     // What KeepOnTop would have run; the tests never reach a compositor.
     QList<QStringList> m_commands;
-    // The mode and the engine's kind right after the window was built, and
-    // how many pages it built on the way there.
+    // The mode, the engine's kind and the page (its QML type, as in
+    // "SimplePage") right after the window was built, and how many pages it
+    // built on the way there.
     QString m_startMode;
     bool m_startScientific = false;
+    QString m_startPage;
     qsizetype m_startPages = -1;
     QQmlApplicationEngine *m_engine = nullptr;
     QObject *m_root = nullptr;
@@ -182,6 +184,9 @@ protected:
         QVERIFY2(!component.isError(), qPrintable(component.errorString()));
         m_startMode = mode();
         m_startScientific = m_calc->scientific();
+        // The type of a page from "SimplePage.qml" is "SimplePage_QMLTYPE_<n>".
+        if (const QObject *page = pageLoader->property("item").value<QObject *>())
+            m_startPage = QString::fromLatin1(page->metaObject()->className()).section("_QMLTYPE_", 0, 0);
         m_window = qobject_cast<QQuickWindow *>(m_root);
         QVERIFY(m_window);
         m_window->show();
