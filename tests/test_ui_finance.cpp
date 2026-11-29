@@ -851,6 +851,38 @@ private slots:
         unfocus();
     }
 
+    // 0.10.4 (CodeRabbit on the baseline change): an amount too long even at
+    // half the size wraps, and then its row grows; no row reaches into the
+    // next one.
+    void planRowsGrowWhenAnAmountWraps() {
+        setMode("finance");
+        resize(320, 700);
+        // The largest savings: balances of up to 58 digits.
+        fill(Finance::Savings, {{"savings.deposit", "1e15"}, {"savings.rate", "100"}, {"savings.years", "100"},
+                                {"savings.start", "1e15"}});
+        QVERIFY(m_finance->ok());
+        settle();
+        QMap<QQuickItem *, QRectF> rows;
+        bool wrapped = false;
+        for (QQuickItem *item : allItems()) {
+            if (item->objectName() != "financePlanCell" || !item->isVisible())
+                continue;
+            wrapped |= item->property("lineCount").toInt() > 1;
+            const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            QRectF &row = rows[item->parentItem()];
+            row = row.isNull() ? r : row.united(r);
+        }
+        QCOMPARE(rows.size(), 102);
+        QVERIFY(wrapped);
+        QList<QRectF> ordered = rows.values();
+        std::sort(ordered.begin(), ordered.end(), [](const QRectF &a, const QRectF &b) { return a.top() < b.top(); });
+        for (int i = 0; i + 1 < ordered.size(); ++i)
+            QVERIFY2(ordered.at(i).bottom() <= ordered.at(i + 1).top() + 0.5,
+                     qPrintable(QString("row %1 reaches %2 into the next").arg(i)
+                                    .arg(ordered.at(i).bottom() - ordered.at(i + 1).top())));
+        unfocus();
+    }
+
     // 0.10.3 (I-001): a long page has a scroll bar, and a mouse wheel notch
     // moves it three lines at once.
     void pageScrollsWithTheWheel() {

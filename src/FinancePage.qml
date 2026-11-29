@@ -298,8 +298,9 @@ Item {
                         readonly property bool total: index === planTable.rows.length - 1
                         spacing: planTable.gap
                         // The row is as high as its text at full size, and
-                        // an amount made smaller stands on the same line.
-                        height: Math.ceil(planFont.height)
+                        // an amount made smaller stands on the same line;
+                        // one that still wraps makes its row taller.
+                        height: Math.max(Math.ceil(planFont.height), Math.ceil(childrenRect.y + childrenRect.height))
                         Repeater {
                             model: planTable.columns
                             Label {

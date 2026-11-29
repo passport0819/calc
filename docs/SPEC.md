@@ -1532,9 +1532,9 @@ shown.
   field only changes the texts of the cells, it does not build them anew.
   The page has a scroll bar when it is taller than the window, and a mouse
   wheel notch moves it three lines, as in the notepad and the lists.
-- Since 0.10.4 every row of the plan is as high as its text at full size,
-  and an amount shown smaller stands on the same line as the rest of its
-  row. Bringing a field reached with Tab into view never scrolls past the
+- Since 0.10.4 every row of the plan is at least as high as its text at
+  full size, and an amount shown smaller stands on the same line as the rest
+  of its row; an amount that still wraps makes its row taller. Bringing a field reached with Tab into view never scrolls past the
   ends of the page.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
