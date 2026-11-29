@@ -5,7 +5,9 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJSValue>
 #include <QJsonObject>
+#include <QPointer>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlProperty>
@@ -13,7 +15,9 @@
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTemporaryDir>
+#include <QWheelEvent>
 
 #include "calcengine.h"
 #include "converter.h"
@@ -757,6 +761,109 @@ private slots:
         unfocus();
     }
 
+    // 0.10.3 (I-002, FEAT-002): the plan's columns line up, a long amount
+    // gets smaller instead of breaking between its digits, and a key typed
+    // in a field changes the cells' texts without building them anew.
+    void planTableLinesUp() {
+        setMode("finance");
+        resize(320, 700);
+        fill(Finance::Loan, {{"loan.amount", "10000000000000"}, {"loan.rate", "5"}, {"loan.years", "30"}});
+        QVERIFY(m_finance->ok());
+        settle();
+        const auto cellsNow = [this] {
+            QList<QQuickItem *> cells;
+            for (QQuickItem *item : allItems())
+                if (item->objectName() == "financePlanCell" && item->isVisible())
+                    cells << item;
+            return cells;
+        };
+        const QList<QQuickItem *> cells = cellsNow();
+        // Header, 30 years and Total, four columns each.
+        QCOMPARE(cells.size(), 32 * 4);
+        QSet<QPair<int, int>> columns;
+        bool smaller = false;
+        for (QQuickItem *cell : cells) {
+            const QRectF r = cell->mapRectToScene(QRectF(0, 0, cell->width(), cell->height()));
+            columns.insert({qRound(r.left()), qRound(r.width())});
+            QCOMPARE(cell->property("lineCount").toInt(), 1);
+            QVERIFY(cell->property("paintedWidth").toReal() <= cell->width() + 0.5);
+            // The size Qt chose to fit (fontInfo), against the size asked for.
+            const int shown = cell->property("fontInfo").value<QJSValue>().property("pixelSize").toInt();
+            QVERIFY(shown > 0);
+            smaller |= shown < cell->property("font").value<QFont>().pixelSize();
+        }
+        QCOMPARE(columns.size(), 4);
+        QVERIFY(smaller);
+        // F-002 (review of 0.10.3): the scroll bar lies right of the plan.
+        QObject *bar = root()->findChild<QObject *>("financeScrollBar");
+        if (bar && bar->property("visible").toBool()) {
+            auto *barItem = qobject_cast<QQuickItem *>(bar);
+            const qreal barLeft = barItem->mapToScene(QPointF(0, 0)).x();
+            for (QQuickItem *cell : cells)
+                QVERIFY(cell->mapRectToScene(QRectF(0, 0, cell->width(), cell->height())).right() <= barLeft + 0.5);
+        }
+        // Another amount, the same years: the same cells, new texts.
+        const QString before = cells.at(5)->property("text").toString();
+        QList<QPointer<QQuickItem>> kept;
+        for (QQuickItem *cell : cells)
+            kept << cell;
+        m_finance->setInput("loan.amount", "20000000000000");
+        settle();
+        QCOMPARE(cellsNow(), cells);
+        for (const QPointer<QQuickItem> &cell : std::as_const(kept))
+            QVERIFY(cell);
+        QVERIFY(cells.at(5)->property("text").toString() != before);
+        // Other years: as many rows as years.
+        m_finance->setInput("loan.years", "2");
+        settle();
+        QCOMPARE(cellsNow().size(), 4 * 4);
+        unfocus();
+    }
+
+    // 0.10.3 (I-001): a long page has a scroll bar, and a mouse wheel notch
+    // moves it three lines at once.
+    void pageScrollsWithTheWheel() {
+        setMode("finance");
+        resize(400, 300);
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "5"}, {"loan.years", "40"}});
+        settle();
+        QQuickItem *f = flick();
+        QVERIFY(f->property("interactive").toBool());
+        QObject *bar = root()->findChild<QObject *>("financeScrollBar");
+        QVERIFY(bar);
+        QVERIFY(bar->property("visible").toBool());
+        f->setProperty("contentY", 0);
+        settle();
+        const QPointF inside = f->mapToScene(QPointF(f->width() / 2, f->height() - 10));
+        QWheelEvent event(inside, m_window->mapToGlobal(inside), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
+                          Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized, QPointingDevice::primaryPointingDevice());
+        QCoreApplication::sendEvent(m_window, &event);
+        settle();
+        const qreal row = qRound(m_theme->fontSize() * 1.6);
+        QCOMPARE(f->property("contentY").toReal(), row * 3);
+        f->setProperty("contentY", 0);
+        settle();
+        unfocus();
+    }
+
+    // F-006: with the help open, Ctrl+Shift+Backspace clears nothing.
+    void clearKeyWaitsBehindTheHelp() {
+        setMode("finance");
+        resize(500, 700);
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "5"}, {"loan.years", "2"}});
+        unfocus();
+        press(Qt::Key_F1);
+        QObject *help = root()->findChild<QObject *>("help");
+        QTRY_VERIFY(help->property("visible").toBool());
+        press(Qt::Key_Backspace, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(m_finance->inputs().value("loan.amount").toString(), QString("10000"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+        press(Qt::Key_Backspace, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!m_finance->inputs().contains("loan.amount"));
+        unfocus();
+    }
+
     // The help lists Finance's keys and Alt+5.
     void helpNamesFinance() {
         QObject *help = root()->findChild<QObject *>("help");
@@ -777,6 +884,8 @@ private slots:
         QCOMPARE(titles.last(), QString("Finance"));
         QVERIFY(everywhere.contains("Alt+1 … Alt+5") && everywhere.contains("Finance"));
         QVERIFY(financeKeys.contains("Tab / Shift+Tab") && financeKeys.contains("Ctrl+C"));
+        // F-006: and the keys of 0.10.2.
+        QVERIFY(financeKeys.contains("Ctrl+Shift+Backspace") && financeKeys.contains("Copy plan"));
         QVERIFY(!financeKeys.contains("Ctrl+H"));
     }
 };

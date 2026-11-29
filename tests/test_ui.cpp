@@ -2917,6 +2917,26 @@ private slots:
         QTRY_COMPARE(focusName(), QString("notepad"));
         type("0");
         QCOMPARE(notepadText(), QString("1 + 100"));
+        // 0.10.3 (FEAT-001): the "⋯" menu brings a closed sheet back too,
+        // enabled only while one waits.
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuReopen"));
+        QCOMPARE(find("sheetMenuReopen")->isEnabled(), m_notepad->canReopenSheet());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        press(Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(find("sheetCloseBox"));
+        clickKey("sheetCloseYes");
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1"}));
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuReopen"));
+        QVERIFY(find("sheetMenuReopen")->isEnabled());
+        click(find("sheetMenuReopen"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_notepad->sheets(), QStringList({"Holiday", "Sheet 1"}));
+        QCOMPARE(notepadText(), QString("1 + 100"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
         // With two sheets the menu saves them all, as Markdown.
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuSaveAll"));
@@ -2933,6 +2953,32 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "exportTarget", Q_RETURN_ARG(QVariant, target),
                                           Q_ARG(QVariant, QUrl("file:///tmp/Plan.md")), Q_ARG(QVariant, 1)));
         QCOMPARE(target.toUrl(), QUrl("file:///tmp/Plan.md"));
+        // F-006 / I-004: all sheets onto a file that exists asks first, and
+        // the file dialog closing after it leaves the keyboard on the question.
+        QVERIFY(QDir(m_dir.path()).mkpath("out"));
+        const QString allPath = m_dir.filePath("out/All sheets.md");
+        {
+            QFile old(allPath);
+            QVERIFY(old.open(QIODevice::WriteOnly));
+            old.write("keep me");
+        }
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "saveWithResults",
+                                          Q_ARG(QVariant, QUrl::fromLocalFile(allPath)), Q_ARG(QVariant, 1)));
+        settle();
+        QTRY_VERIFY(find("replaceBox"));
+        const QString asking = focusName();
+        QVERIFY2(asking != "notepad", qPrintable(asking));
+        QVERIFY(QMetaObject::invokeMethod(dialog, "visibleChanged"));
+        settle();
+        QCOMPARE(focusName(), asking);
+        clickKey("replaceYes");
+        QTRY_VERIFY(!find("replaceBox"));
+        {
+            QFile written(allPath);
+            QVERIFY(written.open(QIODevice::ReadOnly));
+            QCOMPARE(QString::fromUtf8(written.readAll()), m_notepad->exportAllText());
+        }
+        QTRY_COMPARE(focusName(), QString("notepad"));
         dialog->setProperty("allSheets", false);
         oneSheetAgain();
     }
@@ -4039,6 +4085,8 @@ private slots:
         // G154: the sheets' keys in Standard, and only there.
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+T / Ctrl+W"));
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+PgUp / Ctrl+PgDn"));
+        // F-006: and bringing a closed sheet back (0.10.2).
+        QVERIFY(keys["Standard (notepad)"].contains("Ctrl+Shift+T"));
         for (const QString &title : std::as_const(titles))
             if (title != "Standard (notepad)")
                 QVERIFY2(!all[title].contains("Ctrl+T") && !all[title].contains("Ctrl+W")

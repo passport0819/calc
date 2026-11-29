@@ -2110,6 +2110,8 @@ void Notepad::restoreState(const QJsonObject &state) {
     for (Sheet &sheet : m_sheets)
         if (sheet.title.isEmpty())
             sheet.title = freeSheetTitle();
+    // Closed sheets belong to the state they were closed in (I-003).
+    m_closedSheets.clear();
     showSheet(current);
 }
 

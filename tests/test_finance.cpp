@@ -494,6 +494,49 @@ private slots:
         QCOMPARE(finance.inputs().value("loan.years").toString(), QString("20"));
     }
 
+    // F-006 (review of 0.10.2): clearing empty fields changes nothing and
+    // says nothing.
+    void clearShownOnEmptyFields() {
+        Finance finance;
+        finance.setCalculation(Finance::Loan);
+        finance.setInput("savings.deposit", "100");
+        QSignalSpy inputs(&finance, &Finance::inputsChanged);
+        QSignalSpy result(&finance, &Finance::resultChanged);
+        finance.clearShown();
+        QCOMPARE(inputs.size(), 0);
+        QCOMPARE(result.size(), 0);
+        QCOMPARE(finance.inputs().value("savings.deposit").toString(), QString("100"));
+        finance.setCalculation(Finance::Compound);
+        inputs.clear();
+        finance.clearShown();
+        QCOMPARE(inputs.size(), 0);
+        QCOMPARE(finance.compounding(), 0);
+    }
+
+    // F-006: a savings plan at 0 % over a year and a half (the last year
+    // has six deposits), and the longest plans for savings and compound
+    // interest, whose Total row is the main result.
+    void yearlyPlanEdges() {
+        Map savings{{"savings.deposit", "100"}, {"savings.rate", "0"}, {"savings.years", "1.5"}, {"savings.start", "1000"}};
+        Finance::Outcome out = run(Finance::Savings, savings);
+        QVERIFY(out.ok);
+        QCOMPARE(out.plan, QList<QStringList>({{"1", "0.00", "2,200.00"}, {"2", "0.00", "2,800.00"},
+                                               {"Total", "0.00", "2,800.00"}}));
+        QCOMPARE(out.plan.last().at(2), out.mainValue);
+        savings = {{"savings.deposit", "1000"}, {"savings.rate", "8"}, {"savings.years", "100"}, {"savings.start", "0"}};
+        out = run(Finance::Savings, savings);
+        QVERIFY(out.ok);
+        QCOMPARE(out.plan.size(), 101);
+        QCOMPARE(out.plan.last().at(0), QString("Total"));
+        QCOMPARE(out.plan.last().at(2), out.mainValue);
+        QCOMPARE(out.plan.at(99).at(2), out.mainValue);
+        out = run(Finance::Compound, compound("1e12", "50", "100", 12));
+        QVERIFY(out.ok);
+        QCOMPARE(out.plan.size(), 101);
+        QCOMPARE(out.plan.last().at(2), out.mainValue);
+        QCOMPARE(out.plan.at(99).at(2), out.mainValue);
+    }
+
     // 0.10.2: the year-by-year plan. Expected values worked out month by
     // month with Python's decimal module at 50 digits (annuity formula as
     // above, interest each month on the balance), rounded to cents.

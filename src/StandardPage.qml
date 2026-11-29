@@ -182,6 +182,12 @@ Item {
             enabled: notepad.sheets.length > 1
             onTriggered: page.closeSheet(notepad.currentSheet)
         }
+        MenuItem {
+            objectName: "sheetMenuReopen"
+            text: qsTr("Reopen closed sheet")
+            enabled: notepad.canReopenSheet
+            onTriggered: page.reopenSheet()
+        }
     }
 
     Menu {
@@ -252,7 +258,8 @@ Item {
         // All sheets (0.10.2): one Markdown file, a heading per sheet.
         property bool allSheets: false
         onAccepted: page.saveWithResults(selectedFile, allSheets ? 1 : selectedNameFilter.index)
-        onVisibleChanged: if (!visible) editor.forceActiveFocus()
+        // Not when a popup opened right after it (replaceConfirm) has the keyboard.
+        onVisibleChanged: if (!visible && !page.sheetDialogOpen) editor.forceActiveFocus()
     }
 
     // Sheets (G154): several notepads as tabs above the notepad. Switching

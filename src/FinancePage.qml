@@ -78,13 +78,17 @@ Item {
         contentHeight: column.implicitHeight + 16
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
-        ScrollIndicator.vertical: ScrollIndicator {}
+        ScrollBar.vertical: ScrollBar { id: financeBar; objectName: "financeScrollBar"; policy: ScrollBar.AsNeeded }
+        // Three rows per mouse wheel notch, like the notepad and the lists.
+        FastWheel { view: flick; row: Math.round(theme.fontSize * 1.6) }
 
         ColumnLayout {
             id: column
             x: 8
             y: 8
-            width: page.width - 16
+            // The scroll bar takes its own strip at the right, so it never
+            // lies over the plan's right-aligned last column.
+            width: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
             spacing: 4
 
             UnitPicker {
@@ -254,36 +258,59 @@ Item {
                 font.pixelSize: Math.round(theme.fontSize * 0.9)
                 wrapMode: Text.Wrap
             }
-            GridLayout {
-                id: planGrid
+            // One row of cells per year. The rows are counted, not rebuilt:
+            // while the number of years stays the same, a key typed in a
+            // field only changes the texts (a 100-year plan has about 400 cells).
+            // Every column has a fixed width, so the rows line up; a long
+            // amount gets smaller to fit its column instead of breaking
+            // between its digits, and wraps only past half the size.
+            Column {
+                id: planTable
                 objectName: "financePlan"
                 visible: finance.plan.length > 0
                 Layout.fillWidth: true
                 Layout.maximumWidth: page.columnWidth
-                columns: Math.max(1, finance.planHeader.length)
-                columnSpacing: 8
-                rowSpacing: 2
+                spacing: 2
+
+                readonly property var rows: finance.plan.length > 0 ? [finance.planHeader].concat(finance.plan) : []
+                readonly property int columns: Math.max(1, finance.planHeader.length)
+                readonly property int cellSize: Math.round(theme.fontSize * 0.95)
+                readonly property real gap: 8
+                readonly property real firstWidth: {
+                    let widest = 0
+                    for (let r = 0; r < rows.length; ++r)
+                        widest = Math.max(widest, planFont.advanceWidth(String(rows[r][0] ?? "")))
+                    return Math.min(Math.ceil(widest) + 2, width * 0.3)
+                }
+                readonly property real cellWidth: columns > 1 ? Math.max(1, (width - firstWidth - gap * (columns - 1)) / (columns - 1)) : width
+
+                FontMetrics { id: planFont; font.family: theme.fontFamily; font.pixelSize: planTable.cellSize; font.weight: Font.DemiBold }
+
                 Repeater {
-                    // Header, then every row, cell by cell.
-                    model: {
-                        const cells = []
-                        const rows = [finance.planHeader].concat(finance.plan)
-                        for (let r = 0; r < rows.length; ++r)
-                            for (let c = 0; c < rows[r].length; ++c)
-                                cells.push({text: rows[r][c], head: r === 0, total: r === rows.length - 1, first: c === 0})
-                        return cells
-                    }
-                    Label {
-                        required property var modelData
-                        objectName: "financePlanCell"
-                        Layout.fillWidth: !modelData.first
-                        Layout.preferredWidth: modelData.first ? -1 : 1
-                        horizontalAlignment: modelData.first ? Text.AlignLeft : Text.AlignRight
-                        text: modelData.text
-                        color: modelData.head ? theme.muted : theme.foreground
-                        font.pixelSize: Math.round(theme.fontSize * 0.95)
-                        font.weight: modelData.total ? Font.DemiBold : Font.Normal
-                        wrapMode: Text.WrapAnywhere
+                    model: planTable.rows.length
+                    Row {
+                        id: planRow
+                        required property int index
+                        readonly property var cells: planTable.rows[index] ?? []
+                        readonly property bool head: index === 0
+                        readonly property bool total: index === planTable.rows.length - 1
+                        spacing: planTable.gap
+                        Repeater {
+                            model: planTable.columns
+                            Label {
+                                required property int index
+                                objectName: "financePlanCell"
+                                width: index === 0 ? planTable.firstWidth : planTable.cellWidth
+                                horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
+                                text: String(planRow.cells[index] ?? "")
+                                color: planRow.head ? theme.muted : theme.foreground
+                                font.pixelSize: planTable.cellSize
+                                font.weight: planRow.total ? Font.DemiBold : Font.Normal
+                                fontSizeMode: Text.HorizontalFit
+                                minimumPixelSize: Math.max(6, Math.round(planTable.cellSize * 0.5))
+                                wrapMode: Text.WrapAnywhere
+                            }
+                        }
                     }
                 }
             }

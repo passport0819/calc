@@ -176,8 +176,8 @@ struct Parsed {
 Parsed parseReply(const QByteArray &body, Options::Form form = Options::Expression, const QStringList &names = {});
 
 // The providers calc allows (the owner, 15.11.2026: none with seat or servers in
-// China; unclear locations are not allowed). tools/ai-bench/providers.json
-// gives the sources.
+// China; unclear locations are not allowed, 29.11.2026: except Mistral as an
+// EU company). tools/ai-bench/providers.json gives the sources.
 QStringList allowedProviders();
 
 } // namespace Ai

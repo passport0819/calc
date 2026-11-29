@@ -86,6 +86,8 @@ class Notepad : public QObject {
     // The sheets (G154): their titles in order, and the one shown.
     Q_PROPERTY(QStringList sheets READ sheets NOTIFY sheetsChanged)
     Q_PROPERTY(int currentSheet READ currentSheet NOTIFY sheetsChanged)
+    // 0.10.3: a closed sheet waits and there is room for it (reopenSheet).
+    Q_PROPERTY(bool canReopenSheet READ canReopenSheet NOTIFY sheetsChanged)
 
 public:
     // An empty settingsPath means $XDG_CONFIG_HOME/calc/settings.json.
@@ -234,6 +236,7 @@ public:
     static constexpr int MaxSheets = 20;
     static constexpr int MaxTitleLength = 40;
     QStringList sheets() const;
+    bool canReopenSheet() const { return !m_closedSheets.isEmpty() && m_sheets.size() < MaxSheets; }
     int currentSheet() const { return m_currentSheet; }
     // False for the sheet shown or one that is not there.
     Q_INVOKABLE bool switchSheet(int index, int cursorPosition = -1);

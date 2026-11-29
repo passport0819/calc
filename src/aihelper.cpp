@@ -2007,11 +2007,14 @@ QString defaultModel() {
     return QStringLiteral("openai/gpt-6.1-terra");
 }
 
+// No seat, parent company or servers in China; server locations published,
+// or (Mistral) an EU company. Together left on 29.11.2026: US company, no
+// server locations published (tools/ai-bench/providers.json).
 QStringList allowedProviders() {
     return {QStringLiteral("mistral"),   QStringLiteral("google-vertex"),  QStringLiteral("google-ai-studio"),
             QStringLiteral("openai"),    QStringLiteral("azure"),          QStringLiteral("amazon-bedrock"),
             QStringLiteral("anthropic"), QStringLiteral("deepinfra"),      QStringLiteral("groq"),
-            QStringLiteral("together"),  QStringLiteral("coreweave")};
+            QStringLiteral("coreweave")};
 }
 
 } // namespace Ai

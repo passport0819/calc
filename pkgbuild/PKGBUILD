@@ -1,5 +1,5 @@
 pkgname=calc-omarchy
-pkgver=0.10.2
+pkgver=0.10.3
 pkgrel=1
 pkgdesc='Calculator with a notepad, scientific, programmer, date, finance and unit conversion modes'
 url='https://github.com/passport0819/calc'

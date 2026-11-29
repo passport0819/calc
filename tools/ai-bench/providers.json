@@ -1,6 +1,6 @@
 {
   "checked": "2026-11-15",
-  "rule": "No provider with headquarters, parent company or servers in mainland China (the owner, 2026-11-15). Unclear server location = not allowed.",
+  "rule": "No provider with headquarters, parent company or servers in mainland China (the owner, 2026-11-15). Unclear server location = not allowed, except Mistral as an EU company (the owner, 2026-11-29).",
   "source": "https://openrouter.ai/api/v1/providers (headquarters/datacenters fields, fetched 2026-11-15) plus the notes per provider",
   "allow": [
     {"slug": "mistral",          "name": "Mistral",          "hq": "FR", "servers": "not published; EU company", "note": "no China link found"},
@@ -12,7 +12,6 @@
     {"slug": "anthropic",        "name": "Anthropic",        "hq": "US", "servers": "US/EU via AWS and Google", "note": "no China link"},
     {"slug": "deepinfra",        "name": "DeepInfra",        "hq": "US", "servers": "own US data centres, Toronto (storagenewsletter.com/?p=303790)", "note": "no China link"},
     {"slug": "groq",             "name": "Groq",             "hq": "US", "servers": "US, Canada, Helsinki, Sydney, Dammam (groq.com news)", "note": "no China link"},
-    {"slug": "together",         "name": "Together",         "hq": "US", "servers": "not published", "note": "no China link found"},
     {"slug": "coreweave",        "name": "CoreWeave",        "hq": "US", "servers": "US (OpenRouter datacenters field)", "note": "no China link"}
   ],
   "excluded_china": [
@@ -21,6 +20,7 @@
     {"name": "Alibaba, DeepSeek, Moonshot, Z.ai, MiniMax, Xiaomi, Baidu, Tencent, ByteDance, Inclusion AI", "why": "Chinese companies running their own endpoints"}
   ],
   "excluded_unclear": [
+    {"name": "Together", "why": "US company, no server locations published (removed 2026-11-29)"},
     {"name": "Parasail", "why": "orchestrates GPU capacity worldwide, no server locations published"},
     {"name": "PrimeIntellect", "why": "routes to other providers, location unknown"},
     {"name": "Darkbloom", "why": "Macs of operators worldwide"},
