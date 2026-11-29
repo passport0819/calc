@@ -245,6 +245,19 @@ public:
     // The last sheet stays. Closing the sheet shown shows the next one (the
     // one before, at the end).
     Q_INVOKABLE bool closeSheet(int index);
+    // 0.10.2: brings back the sheet closed last (Ctrl+Shift+T) at the place
+    // it had, with its title, text and answers, and shows it. Only sheets
+    // with text are kept, the last MaxSheets, for this run only. Its index,
+    // or -1 when none is waiting or MaxSheets are open.
+    Q_INVOKABLE int reopenSheet(int cursorPosition = -1);
+    // 0.10.2: every sheet with text as one Markdown file, "## title" and the
+    // table "Save as …" writes for it, in the order of the tabs. The sheets
+    // not shown are calculated for it without the AI (nothing leaves the
+    // computer for an export); the sheet shown is as it is. Nothing is
+    // switched and no signal is sent. cursorPosition: as in switchSheet.
+    Q_INVOKABLE QString exportAllText(int cursorPosition = -1);
+    // Writes that to a local file, whole or not at all; nothing, or why not.
+    Q_INVOKABLE QString saveAllExport(const QUrl &file, int cursorPosition = -1);
     // Nothing but spaces and empty lines in it; false for no such sheet.
     Q_INVOKABLE bool sheetIsEmpty(int index) const;
 
@@ -458,6 +471,9 @@ private:
     };
     QList<Sheet> m_sheets;
     int m_currentSheet = 0;
+    // Closed sheets with text, the last closed at the end, with the index
+    // each had (reopenSheet).
+    QList<QPair<int, Sheet>> m_closedSheets;
     // Where the cursor was after the last change, for the sheet's cursor.
     int m_cursorPosition = 0;
     // Counted up whenever another sheet is shown: a line left before that

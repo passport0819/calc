@@ -10,6 +10,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSignalBlocker>
 #include <QTextStream>
 #include <QTimer>
 
@@ -2214,6 +2215,14 @@ bool Notepad::renameSheet(int index, const QString &title) {
 bool Notepad::closeSheet(int index) {
     if (index < 0 || index >= m_sheets.size() || m_sheets.size() <= 1)
         return false;
+    // Kept for reopenSheet, with what was typed on it up to now.
+    if (index == m_currentSheet)
+        storeSheet(-1);
+    if (!m_sheets.at(index).text.trimmed().isEmpty()) {
+        m_closedSheets.append({index, m_sheets.at(index)});
+        while (m_closedSheets.size() > MaxSheets)
+            m_closedSheets.removeFirst();
+    }
     m_sheets.removeAt(index);
     if (index == m_currentSheet) {
         // The line being typed on it goes with it.
@@ -2225,6 +2234,112 @@ bool Notepad::closeSheet(int index) {
     }
     emit stateChanged();
     return true;
+}
+
+int Notepad::reopenSheet(int cursorPosition) {
+    if (m_closedSheets.isEmpty() || m_sheets.size() >= MaxSheets)
+        return -1;
+    storeSheet(cursorPosition);
+    const QPair<int, Sheet> closed = m_closedSheets.takeLast();
+    const int at = qBound(0, closed.first, int(m_sheets.size()));
+    m_sheets.insert(at, closed.second);
+    showSheet(at);
+    emit stateChanged();
+    return at;
+}
+
+namespace {
+
+// A sheet's title as a Markdown heading: nothing in it is formatting.
+QString markdownHeading(const QString &title) {
+    QString out;
+    for (const QChar c : title) {
+        if (QStringLiteral("\\`*_[]<>#|~").contains(c))
+            out += QLatin1Char('\\');
+        out += c;
+    }
+    return QStringLiteral("## ") + out + QStringLiteral("\n\n");
+}
+
+} // namespace
+
+QString Notepad::exportAllText(int cursorPosition) {
+    storeSheet(cursorPosition);
+    // The sheet shown, to put back as it is. Nothing of this reaches the
+    // page: it sees no switch and no change.
+    const QSignalBlocker blocker(this);
+    const int current = m_currentSheet;
+    const QString text = m_text;
+    const QStringList lineTexts = m_lineTexts;
+    const auto choices = m_lineChoices;
+    const QVariantList lines = m_lines;
+    const auto calculated = m_calculated;
+    const int cursor = m_cursorPosition;
+    const int cursorLine = m_cursorLine;
+    const bool edited = m_edited;
+    const QString editedText = m_editedText;
+    const auto retried = m_retried;
+    const bool ai = m_aiEnabled;
+
+    QString out;
+    for (int i = 0; i < m_sheets.size(); ++i) {
+        const Sheet &sheet = m_sheets.at(i);
+        if (sheet.text.trimmed().isEmpty())
+            continue;
+        QString table;
+        if (i == current) {
+            table = NotepadExport::render(NotepadExport::rows(lineTexts, lines), NotepadExport::Format::Markdown);
+        } else {
+            // As the sheet would show, with its line being typed, but
+            // without the AI: an export sends nothing out.
+            m_aiEnabled = false;
+            m_currentSheet = i;
+            m_text = sheet.text;
+            m_lineTexts = m_text.split(QLatin1Char('\n'));
+            m_lineChoices = sheet.choices;
+            m_cursorPosition = qBound(0, sheet.cursor, int(m_text.size()));
+            m_cursorLine = lineAt(m_cursorPosition);
+            m_edited = sheet.edited && m_lineTexts.value(m_cursorLine) == sheet.editedText;
+            m_editedText = m_edited ? sheet.editedText : QString();
+            m_lines.clear();
+            m_calculated.clear();
+            recalculate(0);
+            table = NotepadExport::render(NotepadExport::rows(m_lineTexts, m_lines), NotepadExport::Format::Markdown);
+        }
+        if (!out.isEmpty())
+            out += QLatin1Char('\n');
+        out += markdownHeading(sheet.title) + table;
+    }
+
+    m_aiEnabled = ai;
+    m_currentSheet = current;
+    m_text = text;
+    m_lineTexts = lineTexts;
+    m_lineChoices = choices;
+    m_cursorPosition = cursor;
+    m_cursorLine = cursorLine;
+    m_edited = edited;
+    m_editedText = editedText;
+    m_retried = retried;
+    // The other sheets put their values into calc's slots: every named line
+    // of this one stores its own again (a line that did not change keeps
+    // its result, see recalculate).
+    m_lines = lines;
+    m_calculated = calculated;
+    recalculate(0);
+    return out;
+}
+
+QString Notepad::saveAllExport(const QUrl &file, int cursorPosition) {
+    if (!file.isLocalFile() || file.toLocalFile().isEmpty())
+        return QStringLiteral("Could not save: choose a file on this computer");
+    const QString path = file.toLocalFile();
+    const QString name = QFileInfo(path).fileName();
+    const QByteArray data = exportAllText(cursorPosition).toUtf8();
+    QSaveFile out(path);
+    if (!out.open(QIODevice::WriteOnly) || out.write(data) != data.size() || !out.commit())
+        return QStringLiteral("Could not save “%1”: %2").arg(name, out.errorString());
+    return {};
 }
 
 bool Notepad::sheetIsEmpty(int index) const {

@@ -191,6 +191,13 @@ ApplicationWindow {
         enabled: win.sheetKeys
         onActivated: pageLoader.item.closeSheet(notepad.currentSheet)
     }
+    Shortcut {
+        sequence: "Ctrl+Shift+Backspace"
+        context: Qt.ApplicationShortcut
+        enabled: mode === "finance" && !dialogOpen && !help.visible && !navigation.visible
+        onActivated: pageLoader.item.clearFields()
+    }
+    Shortcut { sequence: "Ctrl+Shift+T"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.reopenSheet() }
     Shortcut { sequence: "Ctrl+PgUp"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.stepSheet(-1) }
     Shortcut { sequence: "Ctrl+PgDown"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.stepSheet(1) }
     Shortcut { sequence: "Alt+1"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("standard") }

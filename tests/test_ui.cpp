@@ -2899,6 +2899,31 @@ private slots:
         QTRY_COMPARE(focusName(), QString("notepad"));
         type("0");
         QCOMPARE(notepadText(), QString("2 + 20"));
+        // 0.10.2: Ctrl+Shift+T brings it back where it was, and typing goes on.
+        press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(m_notepad->sheets(), QStringList({"Holiday", "Sheet 1"}));
+        QCOMPARE(m_notepad->currentSheet(), 0);
+        QCOMPARE(notepadText(), QString("1 + 10"));
+        QTRY_COMPARE(focusName(), QString("notepad"));
+        type("0");
+        QCOMPARE(notepadText(), QString("1 + 100"));
+        // With two sheets the menu saves them all, as Markdown.
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuSaveAll"));
+        QVERIFY(find("sheetMenuSaveAll")->isEnabled());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QObject *dialog = find("standardPage")->findChild<QObject *>("saveDialog");
+        QVERIFY(dialog);
+        dialog->setProperty("allSheets", true);
+        QVariant target;
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "exportTarget", Q_RETURN_ARG(QVariant, target),
+                                          Q_ARG(QVariant, QUrl("file:///tmp/Plan.csv")), Q_ARG(QVariant, 2)));
+        QCOMPARE(target.toUrl(), QUrl("file:///tmp/Plan.csv.md"));
+        QVERIFY(QMetaObject::invokeMethod(find("standardPage"), "exportTarget", Q_RETURN_ARG(QVariant, target),
+                                          Q_ARG(QVariant, QUrl("file:///tmp/Plan.md")), Q_ARG(QVariant, 1)));
+        QCOMPARE(target.toUrl(), QUrl("file:///tmp/Plan.md"));
+        dialog->setProperty("allSheets", false);
         oneSheetAgain();
     }
 

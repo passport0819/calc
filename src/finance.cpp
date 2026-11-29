@@ -352,7 +352,63 @@ Finance::Outcome Finance::evaluate(int calculation, const QVariantMap &inputs) {
         return fail(tr("The result cannot be calculated"));
     }
     out.mainValue = money(out.main);
+    const int n = calculation == Compound ? int((values[2] * Real(perYear)).denoised().toLongLong())
+                                          : int((values[2] * Real(12)).denoised().toLongLong());
+    buildPlan(calculation, values, perYear, n, &out);
     return out;
+}
+
+// The year-by-year plan, period by period on the balance (see Outcome).
+void Finance::buildPlan(int calculation, const std::vector<Real> &values, int perYear, int periods, Outcome *out) {
+    if (calculation == Depreciation || periods <= 0)
+        return;
+    const auto cents = [](const Real &v) { return v.abs() < Real(0.005) ? Real(0) : v; };
+    QList<QList<Real>> years;
+    QStringList labels;
+    QList<Real> total;
+    const bool loan = calculation == Loan;
+    const int perPlanYear = calculation == Compound ? perYear : 12;
+    const Real rate = calculation == Compound ? values[1] / Real(100) / Real(perYear) : values[1] / Real(1200);
+    Real balance = calculation == Savings ? values[3] : values[0];
+    for (int start = 0, year = 1; start < periods; start += perPlanYear, ++year) {
+        Real interest(0), repaid(0);
+        for (int p = start; p < periods && p < start + perPlanYear; ++p) {
+            const Real due = balance * rate;
+            interest += due;
+            if (loan) {
+                repaid += out->main - due;
+                balance -= out->main - due;
+            } else {
+                balance += due + (calculation == Savings ? values[0] : Real(0));
+            }
+        }
+        labels << QString::number(year);
+        years << (loan ? QList<Real>{interest, repaid, cents(balance)} : QList<Real>{interest, balance});
+    }
+    if (loan) {
+        out->planHeader = {tr("Year"), tr("Interest"), tr("Repayment"), tr("Balance")};
+        total = {out->main * Real(periods) - values[0], values[0]};
+    } else {
+        out->planHeader = {tr("Year"), tr("Interest"), tr("Balance")};
+        const Real paidIn = calculation == Savings ? values[3] + values[0] * Real(periods) : values[0];
+        total = {out->main - paidIn, out->main};
+    }
+    const auto line = [&](const QString &label, const QList<Real> &row, bool shown) {
+        QStringList texts{label};
+        for (const Real &v : row)
+            texts << (shown ? money(v) : plainMoney(v));
+        while (texts.size() < out->planHeader.size())
+            texts << QString();
+        return texts;
+    };
+    QStringList copy{out->planHeader.join(QLatin1Char('\t'))};
+    for (int i = 0; i < years.size(); ++i) {
+        out->plan << line(labels.at(i), years.at(i), true);
+        copy << line(labels.at(i), years.at(i), false).join(QLatin1Char('\t'));
+    }
+    out->plan << line(tr("Total"), total, true);
+    copy << line(tr("Total"), total, false).join(QLatin1Char('\t'));
+    out->planText = copy.join(QLatin1Char('\n')) + QLatin1Char('\n');
 }
 
 // ---- The model ----
@@ -422,6 +478,27 @@ void Finance::setInput(const QString &key, const QString &text) {
     m_inputs.insert(key, text);
     emit inputsChanged();
     update();
+}
+
+void Finance::clearShown() {
+    bool changed = false;
+    for (const Spec &spec : specs(m_calculation))
+        changed |= m_inputs.remove(QString::fromLatin1(spec.key)) > 0;
+    if (m_calculation == Compound && m_compounding != 0) {
+        m_compounding = 0;
+        changed = true;
+    }
+    if (!changed)
+        return;
+    emit inputsChanged();
+    update();
+}
+
+QVariantList Finance::plan() const {
+    QVariantList list;
+    for (const QStringList &row : m_outcome.plan)
+        list.append(row);
+    return list;
 }
 
 void Finance::clear() {

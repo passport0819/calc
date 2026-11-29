@@ -463,6 +463,96 @@ private slots:
         QVERIFY(!finance.ok());
     }
 
+    // 0.10.2: "Clear fields" empties the calculation shown; what was typed
+    // for the others stays.
+    void clearShownKeepsTheOthers() {
+        Finance finance;
+        finance.setCalculation(Finance::Loan);
+        finance.setInput("loan.amount", "200000");
+        finance.setInput("loan.rate", "3.5");
+        finance.setInput("loan.years", "20");
+        finance.setCalculation(Finance::Compound);
+        finance.setInput("compound.principal", "1000");
+        finance.setCompounding(3);
+        finance.setCalculation(Finance::Savings);
+        finance.setInput("savings.deposit", "100");
+        QSignalSpy inputs(&finance, &Finance::inputsChanged);
+        finance.clearShown();
+        QCOMPARE(inputs.size(), 1);
+        QVERIFY(!finance.inputs().contains("savings.deposit"));
+        QCOMPARE(finance.inputs().value("loan.amount").toString(), QString("200000"));
+        QCOMPARE(finance.inputs().value("compound.principal").toString(), QString("1000"));
+        QCOMPARE(finance.compounding(), 3);
+        QVERIFY(!finance.ok());
+        finance.setCalculation(Finance::Loan);
+        QVERIFY(finance.ok());
+        // Compound's own picker goes back to yearly with its fields.
+        finance.setCalculation(Finance::Compound);
+        finance.clearShown();
+        QCOMPARE(finance.compounding(), 0);
+        QVERIFY(!finance.inputs().contains("compound.principal"));
+        QCOMPARE(finance.inputs().value("loan.years").toString(), QString("20"));
+    }
+
+    // 0.10.2: the year-by-year plan. Expected values worked out month by
+    // month with Python's decimal module at 50 digits (annuity formula as
+    // above, interest each month on the balance), rounded to cents.
+    void yearlyPlan() {
+        Finance::Outcome out = run(Finance::Loan, loan("10000", "12", "2"));
+        QCOMPARE(out.planHeader, QStringList({"Year", "Interest", "Repayment", "Balance"}));
+        QCOMPARE(out.plan, QList<QStringList>({{"1", "946.97", "4,701.84", "5,298.16"},
+                                               {"2", "350.66", "5,298.16", "0.00"},
+                                               {"Total", "1,297.63", "10,000.00", ""}}));
+        QCOMPARE(out.plan.last().at(1), row(out, "Total interest"));
+        QCOMPARE(out.planText, QString("Year\tInterest\tRepayment\tBalance\n1\t946.97\t4701.84\t5298.16\n"
+                                       "2\t350.66\t5298.16\t0.00\nTotal\t1297.63\t10000.00\t\n"));
+        // A term that ends within a year: the last year has its months only.
+        out = run(Finance::Loan, loan("10000", "12", "1.5"));
+        QCOMPARE(out.plan, QList<QStringList>({{"1", "852.05", "6,465.80", "3,534.20"},
+                                               {"2", "124.72", "3,534.20", "0.00"},
+                                               {"Total", "976.77", "10,000.00", ""}}));
+        QCOMPARE(out.plan.last().at(1), row(out, "Total interest"));
+        out = run(Finance::Loan, loan("1200", "0", "1"));
+        QCOMPARE(out.plan, QList<QStringList>({{"1", "0.00", "1,200.00", "0.00"}, {"Total", "0.00", "1,200.00", ""}}));
+
+        Map savings{{"savings.deposit", "100"}, {"savings.rate", "6"}, {"savings.years", "2"}, {"savings.start", "1000"}};
+        out = run(Finance::Savings, savings);
+        QCOMPARE(out.planHeader, QStringList({"Year", "Interest", "Balance"}));
+        QCOMPARE(out.plan.mid(0, 2), QList<QStringList>({{"1", "95.23", "2,295.23"}, {"2", "175.12", "3,670.36"}}));
+        QCOMPARE(out.plan.last(), QStringList({"Total", row(out, "Interest earned"), out.mainValue}));
+
+        out = run(Finance::Compound, compound("1000", "5", "3"));
+        QCOMPARE(out.plan, QList<QStringList>({{"1", "50.00", "1,050.00"}, {"2", "52.50", "1,102.50"},
+                                               {"3", "55.13", "1,157.63"}, {"Total", "157.63", "1,157.63"}}));
+        QCOMPARE(out.plan.last().at(1), row(out, "Interest earned"));
+        out = run(Finance::Compound, compound("1000", "4", "1.5", 4));
+        QCOMPARE(out.plan.mid(0, 2), QList<QStringList>({{"1", "40.60", "1,040.60"}, {"2", "20.92", "1,061.52"}}));
+
+        // No plan for depreciation, and none without a result.
+        out = run(Finance::Depreciation, {{"depreciation.cost", "12000"}, {"depreciation.life", "5"}});
+        QVERIFY(out.ok);
+        QVERIFY(out.plan.isEmpty() && out.planHeader.isEmpty() && out.planText.isEmpty());
+        out = run(Finance::Loan, loan("10000", "12", ""));
+        QVERIFY(!out.ok);
+        QVERIFY(out.plan.isEmpty() && out.planText.isEmpty());
+        // The largest term: one row a year, the last balance paid off.
+        out = run(Finance::Loan, loan("1e15", "100", "100"));
+        QVERIFY(out.ok);
+        QCOMPARE(out.plan.size(), 101);
+        QCOMPARE(out.plan.at(99).at(3), QString("0.00"));
+
+        // The model hands the plan to the page.
+        Finance finance;
+        finance.setCalculation(Finance::Loan);
+        finance.setInput("loan.amount", "10000");
+        finance.setInput("loan.rate", "12");
+        finance.setInput("loan.years", "2");
+        QCOMPARE(finance.planHeader(), QStringList({"Year", "Interest", "Repayment", "Balance"}));
+        QCOMPARE(finance.plan().size(), 3);
+        QCOMPARE(finance.plan().at(0).toStringList(), QStringList({"1", "946.97", "4,701.84", "5,298.16"}));
+        QVERIFY(finance.planText().startsWith("Year\tInterest"));
+    }
+
     void fieldsAndAssumptions() {
         Finance finance;
         const QStringList expected[] = {

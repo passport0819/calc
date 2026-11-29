@@ -97,3 +97,28 @@
 - Next step: CodeRabbit on this fix commit only, then package, push and
   install after the user's clicks.
 - Resume: `CALC_ONLY=RetryTests bin/test`, `CALC_ONLY=AboveTests bin/test`.
+
+## 0.10.2 sheets (G168, G169)
+
+- Done (uncommitted): `Notepad::reopenSheet` (Ctrl+Shift+T, closed sheets
+  with text kept for this run, back at their index), `exportAllText` /
+  `saveAllExport` (one Markdown file, `## title` per sheet; sheets not shown
+  calculated without the AI under a QSignalBlocker, then the shown sheet is
+  recalculated so calc's slots hold its own names again). Menu item
+  "Save all sheets as …", help rows. Tests: `SheetTests::reopenBringsClosedSheetsBack`,
+  `SheetTests::exportAllSheets`, `UiTests::sheetsRenameAndClose` (counter-check
+  without the shortcut fails). All SheetTests green.
+- Next step: finance G170 (clear the fields shown), G171 (year-by-year plan).
+- Resume: `CALC_ONLY=SheetTests bin/test`, `CALC_ONLY=FinanceTests bin/test`.
+
+## 0.10.2 finance (G170, G171) and version
+
+- Done (uncommitted): `Finance::clearShown` ("Clear fields" key under the
+  fields, Ctrl+Shift+Backspace), the year-by-year plan (`Outcome::plan`,
+  `planHeader`, `planText`; `FinanceTests::yearlyPlan` against Python decimal
+  values, `FinanceTests::clearShownKeepsTheOthers`,
+  `FinanceUiTests::clearFieldsAndPlan`; `checkGeometry` lets a key below the
+  fold of a scrolling page pass on its sides). Version 0.10.2, SPEC, README,
+  help.
+- Next step: `build/triple.sh v0102`, CodeRabbit on the change, package.
+- Resume: `build/triple.sh v0102`.

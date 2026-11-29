@@ -31,9 +31,10 @@ current Omarchy theme and following theme changes live.
   of its kind and writes the choice into the line. While a word is typed, a
   small list offers your names, units and functions (Tab takes one). Several
   sheets as tabs above the notepad (`Ctrl+T` new, `Ctrl+W` close,
-  `Ctrl+PgUp`/`PgDn` switch, double-click renames), each with its own lines
-  and names. The menu `⋯` copies the notepad with its results or saves it
-  as text, a Markdown table or CSV.
+  `Ctrl+Shift+T` brings the last closed one back, `Ctrl+PgUp`/`PgDn` switch,
+  double-click renames), each with its own lines and names. The menu `⋯`
+  copies the notepad with its results or saves it as text, a Markdown table
+  or CSV, or saves all sheets in one Markdown file.
   Calculation by [libqalculate](https://qalculate.github.io/), linked in,
   with 40 significant digits; results show 16.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
@@ -47,7 +48,9 @@ current Omarchy theme and following theme changes live.
 - **Finance**: compound interest, loan payment, savings plan and
   straight-line depreciation. Fill in the fields and read the result; the
   assumptions stand on the page, and a field that is empty or out of range
-  gives a reason, never a number.
+  gives a reason, never a number. A loan, savings plan or compound interest
+  also shows its plan year by year ("Copy plan" for a spreadsheet); "Clear
+  fields" empties the calculation shown.
 - **Converter**: currency (about 150 currencies, Bitcoin and precious
   metals), volume, length, weight and mass, temperature, energy, area, speed,
   time, power, data, pressure and angle. `Ctrl+Shift+C` copies the
@@ -135,7 +138,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.10.1); the help (`F1`) ends with it
+`calc --version` prints the version (0.10.2); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -164,6 +167,8 @@ are open they have the keyboard.
 | `Ctrl+Shift+C` | Copy the converted value (Converter) |
 | `Tab`, `Shift+Tab` | To the menu button and the unit lists (Converter; arrows choose, Space or Enter opens) and through the date and finance pages |
 | `Ctrl+T`, `Ctrl+W`, `Ctrl+PgUp`, `Ctrl+PgDn` | New sheet, close the sheet, the sheet before, the next sheet (Standard) |
+| `Ctrl+Shift+T` | Bring back the sheet closed last, while calc is open (Standard) |
+| `Ctrl+Shift+Backspace` | Clear the fields of the calculation shown (Finance) |
 | `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |

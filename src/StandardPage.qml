@@ -77,6 +77,9 @@ Item {
     function exportTarget(file, filterIndex) {
         const text = file.toString()
         const name = text.substring(text.lastIndexOf("/") + 1)
+        // All sheets are always Markdown: "Plan.csv" becomes "Plan.csv.md".
+        if (saveDialog.allSheets)
+            return /\.(md|markdown)$/i.test(name) ? file : Qt.url(text + ".md")
         if (/\.(txt|md|markdown|csv)$/i.test(name))
             return file
         return Qt.url(text + "." + exportSuffixes[Math.max(0, Math.min(2, filterIndex))])
@@ -96,7 +99,8 @@ Item {
         saveExportTo(target)
     }
     function saveExportTo(target) {
-        const error = notepad.saveExport(target)
+        const error = saveDialog.allSheets ? notepad.saveAllExport(target, editor.cursorPosition)
+                                           : notepad.saveExport(target)
         exportFailed = error !== ""
         const text = target.toString()
         exportNote = exportFailed ? error : qsTr("Saved as %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
@@ -160,6 +164,12 @@ Item {
             objectName: "sheetMenuSave"
             text: qsTr("Save as …")
             onTriggered: page.openSaveDialog()
+        }
+        MenuItem {
+            objectName: "sheetMenuSaveAll"
+            text: qsTr("Save all sheets as …")
+            enabled: notepad.sheets.length > 1
+            onTriggered: page.openSaveDialog(true)
         }
         MenuItem {
             objectName: "sheetMenuRename"
@@ -235,10 +245,13 @@ Item {
         objectName: "saveDialog"
         title: qsTr("Save the notepad with its results")
         fileMode: FileDialog.SaveFile
-        nameFilters: [qsTr("Text (*.txt)"), qsTr("Markdown table (*.md)"), qsTr("CSV for spreadsheets (*.csv)")]
-        defaultSuffix: page.exportSuffixes[Math.max(0, selectedNameFilter.index)]
+        nameFilters: allSheets ? [qsTr("Markdown, a table per sheet (*.md)")]
+                               : [qsTr("Text (*.txt)"), qsTr("Markdown table (*.md)"), qsTr("CSV for spreadsheets (*.csv)")]
+        defaultSuffix: allSheets ? "md" : page.exportSuffixes[Math.max(0, selectedNameFilter.index)]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: page.saveWithResults(selectedFile, selectedNameFilter.index)
+        // All sheets (0.10.2): one Markdown file, a heading per sheet.
+        property bool allSheets: false
+        onAccepted: page.saveWithResults(selectedFile, allSheets ? 1 : selectedNameFilter.index)
         onVisibleChanged: if (!visible) editor.forceActiveFocus()
     }
 
@@ -275,6 +288,11 @@ Item {
         if (count > 1)
             switchSheet((notepad.currentSheet + step + count) % count)
     }
+    // Brings back the sheet closed last (0.10.2); nothing when none waits.
+    function reopenSheet() {
+        if (notepad.reopenSheet(editor.cursorPosition) >= 0)
+            editor.forceActiveFocus()
+    }
     function addSheet() {
         notepad.addSheet(editor.cursorPosition)
         editor.forceActiveFocus()
@@ -305,8 +323,10 @@ Item {
         const name = title.replace(/[\/\\:*?"<>|\u0000-\u001f]/g, "-").replace(/^[.\s]+/, "").trim()
         return name === "" ? qsTr("Notepad") : name
     }
-    function openSaveDialog() {
-        saveDialog.selectedFile = saveDialog.currentFolder.toString() + "/" + encodeURIComponent(page.exportFileName())
+    function openSaveDialog(allSheets) {
+        saveDialog.allSheets = allSheets === true
+        const name = saveDialog.allSheets ? qsTr("Notepad") : page.exportFileName()
+        saveDialog.selectedFile = saveDialog.currentFolder.toString() + "/" + encodeURIComponent(name)
         saveDialog.open()
     }
 
@@ -504,7 +524,7 @@ Item {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 color: theme.foreground
-                text: qsTr("Close “%1”? Its text is gone then.").arg(notepad.sheets[sheetCloseConfirm.index] || "")
+                text: qsTr("Close “%1”? Ctrl+Shift+T brings it back while calc is open.").arg(notepad.sheets[sheetCloseConfirm.index] || "")
             }
             RowLayout {
                 Layout.fillWidth: true

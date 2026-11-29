@@ -247,6 +247,127 @@ private slots:
         QCOMPARE(pad.sheets(), QStringList({"Sheet 2", "Sheet 1"}));
     }
 
+    // 0.10.2: Ctrl+Shift+T brings closed sheets back, the last closed first,
+    // at the place they had, with title and text; an empty sheet is not
+    // kept, and nothing is kept past the run.
+    void reopenBringsClosedSheetsBack() {
+        Notepad pad(settings());
+        QCOMPARE(pad.reopenSheet(), -1);
+        pad.setText("1 + 1");
+        QVERIFY(pad.renameSheet(0, "Rent"));
+        pad.addSheet();
+        pad.setText("2 + 2");
+        pad.addSheet();
+        // Typed on the sheet shown and not stored anywhere else yet.
+        pad.setText("3 + 3");
+        QVERIFY(pad.closeSheet(2));
+        QVERIFY(pad.closeSheet(0));
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
+        QSignalSpy saved(&pad, &Notepad::stateChanged);
+        QSignalSpy switched(&pad, &Notepad::sheetSwitched);
+        QCOMPARE(pad.reopenSheet(), 0);
+        QCOMPARE(pad.sheets(), QStringList({"Rent", "Sheet 1"}));
+        QCOMPARE(pad.currentSheet(), 0);
+        QCOMPARE(pad.text(), QString("1 + 1"));
+        QCOMPARE(result(pad, 0), QString("2"));
+        QVERIFY(!saved.isEmpty());
+        QCOMPARE(switched.size(), 1);
+        QCOMPARE(pad.reopenSheet(), 2);
+        QCOMPARE(pad.sheets(), QStringList({"Rent", "Sheet 1", "Sheet 2"}));
+        QCOMPARE(pad.text(), QString("3 + 3"));
+        QCOMPARE(result(pad, 0), QString("6"));
+        QCOMPARE(pad.reopenSheet(), -1);
+        QCOMPARE(pad.sheets().size(), 3);
+        // An empty sheet is not worth bringing back.
+        pad.addSheet();
+        pad.setText(" \n ");
+        QVERIFY(pad.closeSheet(3));
+        QCOMPARE(pad.reopenSheet(), -1);
+        // A sheet that closes the one before it in the list goes back where it was.
+        QVERIFY(pad.switchSheet(1));
+        QVERIFY(pad.closeSheet(1));
+        QCOMPARE(pad.sheets(), QStringList({"Rent", "Sheet 2"}));
+        QCOMPARE(pad.reopenSheet(), 1);
+        QCOMPARE(pad.sheets(), QStringList({"Rent", "Sheet 1", "Sheet 2"}));
+        QCOMPARE(pad.text(), QString("2 + 2"));
+        // With MaxSheets open nothing comes back, and the closed one waits.
+        pad.closeSheet(2);
+        while (pad.sheets().size() < Notepad::MaxSheets)
+            pad.addSheet();
+        QCOMPARE(pad.reopenSheet(), -1);
+        pad.closeSheet(pad.currentSheet());
+        QCOMPARE(pad.reopenSheet(), 2);
+        QCOMPARE(pad.text(), QString("3 + 3"));
+        // A notepad started anew has nothing to bring back.
+        Notepad again(settings());
+        QCOMPARE(again.reopenSheet(), -1);
+    }
+
+    // 0.10.2: every sheet with text into one Markdown file, a heading per
+    // sheet, each sheet as "Save as …" would write it. The sheets not shown
+    // are calculated for it without the AI, and the sheet shown stays as it
+    // was: nothing is switched, nothing goes out.
+    void exportAllSheets() {
+        FakeServer server(200, says("N2 * N1%"));
+        AiClient client(server.url());
+        Notepad pad(settings());
+        pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        pad.setAi(&client);
+        // The same name on two sheets: calc keeps a name's value in a slot,
+        // and the sheet shown must still find its own value afterwards.
+        pad.setText("Miete = 850\nMiete × 12");
+        QVERIFY(pad.renameSheet(0, "Rent *2026*"));
+        pad.addSheet();
+        pad.addSheet();
+        // The sentence is the line being typed: it was never sent.
+        const QString typed = "2 + 2\n19 Prozent Mehrwertsteuer auf 240";
+        pad.edit(typed, int(typed.size()));
+        pad.addSheet(int(typed.size()));
+        pad.setText("Miete = 5\nMiete * 3");
+        QCOMPARE(server.requests, 0);
+        // What each sheet gives alone.
+        pad.switchSheet(0);
+        const QString rent = pad.exportText("markdown");
+        pad.switchSheet(2);
+        const QString sentence = pad.exportText("markdown");
+        pad.switchSheet(3);
+        const QString shown = pad.exportText("markdown");
+        QVERIFY(rent.contains("10,200"));
+        QVERIFY(shown.contains("| `Miete = 5` | 5 |"));
+        QVERIFY(shown.contains("| `Miete * 3` | 15 |"));
+        const int requests = server.requests;
+        QSignalSpy switched(&pad, &Notepad::sheetSwitched);
+        QSignalSpy text(&pad, &Notepad::textChanged);
+        QSignalSpy sheets(&pad, &Notepad::sheetsChanged);
+        const QVariantList before = pad.lines();
+        const QString all = pad.exportAllText(4);
+        QCOMPARE(all, QString("## Rent \\*2026\\*\n\n" + rent + "\n## Sheet 2\n\n" + sentence
+                              + "\n## Sheet 3\n\n" + shown));
+        // The sentence was not read by the AI for it.
+        QVERIFY(!all.contains("45.6"));
+        QVERIFY(all.contains("| `2 + 2` | 4 |"));
+        QTest::qWait(200);
+        QCOMPARE(server.requests, requests);
+        QCOMPARE(switched.size(), 0);
+        QCOMPARE(text.size(), 0);
+        QCOMPARE(sheets.size(), 0);
+        QCOMPARE(pad.currentSheet(), 3);
+        QCOMPARE(pad.lines(), before);
+        // Miete is still this sheet's 5 when typing goes on (not 850).
+        const QString more = "Miete = 5\nMiete * 3\nMiete * 2";
+        pad.edit(more, int(more.size()));
+        QCOMPARE(result(pad, 2), QString("10"));
+        QCOMPARE(result(pad, 1), QString("15"));
+        // Saved as a file, whole.
+        const QString path = m_dir.filePath("all sheets.md");
+        QCOMPARE(pad.saveAllExport(QUrl::fromLocalFile(path), 5), QString());
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(file.readAll()), pad.exportAllText(5));
+        QVERIFY(pad.saveAllExport(QUrl::fromLocalFile(m_dir.filePath("no/such/dir.md")), 5).startsWith("Could not save"));
+        pad.setAi(nullptr);
+    }
+
     // Leaving a sheet does not leave the line being typed: it does not go
     // into the history, and it is still being typed when the sheet comes
     // back (leaving it then puts it in, as on a single sheet).

@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.10.1.
+This spec describes calc 0.10.2.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -166,9 +166,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.10.1" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.10.2" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.1".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.2".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1019,11 +1019,25 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
   ends are trimmed, at most 40 characters are kept; an empty title keeps the
   old one.
 - Close: "⋯" → "Close sheet" or Ctrl+W. A sheet with text in it is closed
-  only after a popup asked ("Close “…”? Its text is gone then.", "Keep it" /
+  only after a popup asked ("Close “…”? Ctrl+Shift+T brings it back while
+  calc is open.", "Keep it" /
   "Close sheet", Escape keeps it); an empty one (spaces and empty lines
   only) closes at once. The last sheet cannot be closed (the menu item is
   disabled, Ctrl+W does nothing). Closing the sheet shown shows the next
   one, or the one before at the end.
+- Reopen (since 0.10.2): Ctrl+Shift+T brings back the sheet closed last, at
+  the place it had (or the end), with its title, text, "this time" answers
+  and cursor, and shows it; pressed again, the one closed before. Only
+  sheets with text are kept, the last 20, for this run only (not in the
+  session file: a closed sheet is meant to be gone, a restart makes it so).
+  With 20 sheets open, or none waiting, it does nothing.
+- Save all (since 0.10.2): "⋯" → "Save all sheets as …" (with two sheets or
+  more) writes one Markdown file: per sheet with text, in the order of the
+  tabs, "## title" (Markdown's own characters escaped) and the table "Save
+  as …" writes for it; a name without .md/.markdown gets ".md". The sheets
+  not shown are calculated for it as they would show, but without the AI:
+  an export sends nothing out, so a line only the AI reads has no result
+  there. The sheet shown stays as it is; nothing is switched.
 - The popups keep the keyboard while open: nothing is typed into the
   notepad behind them, Escape closes them, and the window's shortcuts
   (Alt+1 …, F1, Ctrl+H, the sheet keys) are off meanwhile. The sheet keys
@@ -1486,8 +1500,25 @@ fields themselves are not saved.
 `Finance` (src/finance.*) has static, QObject-free functions on `Real` (never
 double) and a model the page binds to (`calculation`, `fields`, `inputs`,
 `compounding`, `ok`, `reason`, `mainLabel`, `mainValue`, `rows`,
-`assumption`; `setInput(key, text)`, `clear()`, `copyText()`). Nothing is
-rounded until it is shown.
+`assumption`, `planHeader`, `plan`; `setInput(key, text)`, `clear()`,
+`clearShown()`, `copyText()`, `planText()`). Nothing is rounded until it is
+shown.
+
+- Since 0.10.2 "Clear fields" (under the fields) and Ctrl+Shift+Backspace
+  empty the fields of the calculation shown (compound interest: also back to
+  yearly); what was typed for the other calculations stays. The keyboard
+  goes to the first field.
+- Since 0.10.2 a loan, savings plan or compound interest with a result shows
+  its plan year by year under the result: loan Year, Interest, Repayment,
+  Balance; savings and compound interest Year, Interest, Balance. It is
+  worked out period by period on the balance (loan: the monthly payment
+  before rounding), each value rounded only when shown; a term that ends
+  within a year has a last, shorter year, and a balance under half a cent
+  shows as 0.00. A "Total" row closes it with the same values as the rows
+  above the plan (Total interest, Interest earned, the final amount), so
+  the two always agree; a sum of the rounded yearly values may differ by a
+  cent. "Copy plan" copies it tab-separated with plain numbers ("4701.84")
+  and a header line, for a spreadsheet. Depreciation has no plan.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
   (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount

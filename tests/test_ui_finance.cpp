@@ -191,10 +191,14 @@ class FinanceUiTests : public QObject {
             const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
             if (name.startsWith("key_") || name.startsWith("field_")) {
                 QVERIFY2(r.width() >= 8 && r.height() >= 8, qPrintable(QString("%1: %2 collapsed").arg(label, name)));
-                QVERIFY2(window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r),
+                // On a page that scrolls, a key below is reached by scrolling:
+                // only its sides must be in the window.
+                const bool below = scrolls && inPage.contains(item);
+                QVERIFY2(below ? (r.left() >= -0.5 && r.right() <= window.right() + 0.5)
+                               : window.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r),
                          qPrintable(QString("%1: %2 outside the window: %3,%4 %5x%6").arg(label, name)
                                         .arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height())));
-                if (inPage.contains(item))
+                if (inPage.contains(item) && !below)
                     QVERIFY2(pageRect.adjusted(-0.5, -0.5, 0.5, 0.5).contains(r),
                              qPrintable(QString("%1: %2 outside the page").arg(label, name)));
                 if (QQuickItem *content = item->property("contentItem").value<QQuickItem *>())
@@ -651,7 +655,9 @@ private slots:
             checkGeometry(name + ", empty");
             fill(c, filled[c]);
             QVERIFY(m_finance->ok());
-            checkGeometry(name + ", filled");
+            // 0.10.2: the plan year by year may make the page scroll.
+            settle();
+            checkGeometry(name + ", filled", flick()->property("interactive").toBool());
             QVariantMap wrong = filled[c];
             wrong.insert(wrong.firstKey(), "1,234,5");
             fill(c, wrong);
@@ -702,6 +708,52 @@ private slots:
             settle();
             QVERIFY(visible("key_compounding"));
         }
+        unfocus();
+    }
+
+    // 0.10.2: "Clear" and Ctrl+Shift+Backspace empty the calculation shown;
+    // the plan shows year by year and "Copy plan" copies it.
+    void clearFieldsAndPlan() {
+        setMode("finance");
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "12"}, {"loan.years", "2"}});
+        QVERIFY(find("financePlan") && find("financePlan")->isVisible());
+        QStringList cells;
+        for (QQuickItem *item : allItems())
+            if (item->objectName() == "financePlanCell" && item->isVisible())
+                cells << item->property("text").toString();
+        QCOMPARE(cells.size(), 16);
+        QVERIFY(cells.contains("4,701.84") && cells.contains("Total") && cells.contains("Repayment"));
+        QGuiApplication::clipboard()->clear();
+        click(find("key_financeplancopy"));
+        QTRY_COMPARE(QGuiApplication::clipboard()->text(), m_finance->planText());
+        QVERIFY(QGuiApplication::clipboard()->text().startsWith("Year\tInterest\tRepayment\tBalance\n1\t946.97"));
+        QVERIFY(find("financePlanNote") && find("financePlanNote")->isVisible());
+        m_finance->setInput("loan.rate", "6");
+        QVERIFY(m_finance->inputs().value("loan.rate") == "6");
+        m_finance->setInput("loan.rate", "12");
+        settle();
+        QVERIFY(!find("financePlanNote") || !find("financePlanNote")->isVisible());
+        // Savings typed earlier stay.
+        m_finance->setCalculation(Finance::Savings);
+        m_finance->setInput("savings.deposit", "100");
+        m_finance->setCalculation(Finance::Loan);
+        settle();
+        click(find("key_financeclear"));
+        QVERIFY(!m_finance->inputs().contains("loan.amount"));
+        QCOMPARE(m_finance->inputs().value("savings.deposit").toString(), QString("100"));
+        QCOMPARE(textOf("financeResult"), QString("—"));
+        QVERIFY(!find("financePlan") || !find("financePlan")->isVisible());
+        QCOMPARE(focusName(), QString("field_loan_amount"));
+        // The key, also from inside a field.
+        type("5000");
+        m_finance->setInput("loan.rate", "12");
+        m_finance->setInput("loan.years", "2");
+        settle();
+        QVERIFY(m_finance->ok());
+        press(Qt::Key_Backspace, Qt::ControlModifier | Qt::ShiftModifier);
+        QVERIFY(!m_finance->inputs().contains("loan.amount"));
+        QVERIFY(!m_finance->ok());
+        QCOMPARE(focusName(), QString("field_loan_amount"));
         unfocus();
     }
 

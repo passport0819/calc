@@ -6,6 +6,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <optional>
+#include <vector>
 
 #include "real.h"
 
@@ -46,6 +47,11 @@ class Finance : public QObject {
     Q_PROPERTY(QString mainValue READ mainValue NOTIFY resultChanged)
     // The further results: [{label, value}], empty when ok is false.
     Q_PROPERTY(QVariantList rows READ rows NOTIFY resultChanged)
+    // 0.10.2: the year-by-year plan (loan, savings, compound interest): the
+    // column names and one list of texts a year, then a "Total" row; empty
+    // without a result and for depreciation.
+    Q_PROPERTY(QStringList planHeader READ planHeader NOTIFY resultChanged)
+    Q_PROPERTY(QVariantList plan READ plan NOTIFY resultChanged)
 
 public:
     enum Calculation { Compound, Loan, Savings, Depreciation, CalculationCount };
@@ -69,6 +75,13 @@ public:
         QString mainValue;     // "1,159.92", or "—"
         Real main;             // the main result before rounding (ok true)
         QList<Row> rows;       // "Total paid", "Total interest", …
+        // The plan year by year: a loan's interest, repayment and balance
+        // at the year's end; savings' and compound interest's interest and
+        // balance. A term that ends within a year has a last, shorter year.
+        // The "Total" row uses the same values as rows, so the two agree.
+        QStringList planHeader;
+        QList<QStringList> plan;
+        QString planText;      // the same, tab-separated with plain numbers, for a spreadsheet
     };
 
     explicit Finance(QObject *parent = nullptr);
@@ -129,11 +142,18 @@ public:
     QString mainLabel() const { return m_outcome.mainLabel; }
     QString mainValue() const { return m_outcome.mainValue; }
     QVariantList rows() const;
+    QStringList planHeader() const { return m_outcome.planHeader; }
+    QVariantList plan() const;
+    Q_INVOKABLE QString planText() const { return m_outcome.planText; }
 
     // Sets one field's text and works the result out again.
     Q_INVOKABLE void setInput(const QString &key, const QString &text);
     // Empties every field and puts compounding back to yearly.
     Q_INVOKABLE void clear();
+    // 0.10.2: empties the fields of the calculation shown (and puts
+    // compounding back to yearly for compound interest); the others keep
+    // what was typed.
+    Q_INVOKABLE void clearShown();
     // The main result without grouping ("1159.92"); empty with no result.
     Q_INVOKABLE QString copyText() const;
     // Finance has no calculator keys: typing goes into the focused field,
@@ -146,6 +166,7 @@ signals:
     void resultChanged();
 
 private:
+    static void buildPlan(int calculation, const std::vector<Real> &values, int perYear, int periods, Outcome *out);
     void update();
 
     int m_calculation = Compound;
