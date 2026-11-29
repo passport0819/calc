@@ -110,7 +110,8 @@ of the sentence.
   words Calc cannot read as numbers („zehn zwanzig“, „5 hundert“, „zwei
   Komma fünf“) is not sent at all.
 - Requests go only to providers with no seat, parent company or servers in
-  China and with known server locations (`tools/ai-bench/providers.json`),
+  China and with known server locations, plus Mistral, an EU company that
+  does not publish its server locations (`tools/ai-bench/providers.json`),
   without cookies.
 - Readings are remembered by wording in `~/.local/state/calc/ai-cache.json`
   (the newest 2,000, without your numbers). When the AI finds no calculation

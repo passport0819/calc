@@ -1306,7 +1306,8 @@ calculates; calc calculates its line like a typed one.
   `https://openrouter.ai/api/v1/chat/completions`, user agent "calc", no
   cookies, no redirects, with `provider.only` set to the allowed providers
   (`Ai::allowedProviders()`: none with seat, parent or servers in China, none
-  with unknown server locations; sources in `tools/ai-bench/providers.json`),
+  with unknown server locations except Mistral, an EU company; Together left
+  in 0.10.3; sources in `tools/ai-bench/providers.json`),
   `allow_fallbacks: false`, `require_parameters: true` and a strict JSON
   schema `{understood, expression}`. Time limit 8 s.
 - **Checks before calculating:** the answer must be the agreed JSON; every

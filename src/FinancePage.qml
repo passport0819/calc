@@ -78,7 +78,7 @@ Item {
         contentHeight: column.implicitHeight + 16
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { objectName: "financeScrollBar"; policy: ScrollBar.AsNeeded }
+        ScrollBar.vertical: ScrollBar { id: financeBar; objectName: "financeScrollBar"; policy: ScrollBar.AsNeeded }
         // Three rows per mouse wheel notch, like the notepad and the lists.
         FastWheel { view: flick; row: Math.round(theme.fontSize * 1.6) }
 
@@ -86,7 +86,9 @@ Item {
             id: column
             x: 8
             y: 8
-            width: page.width - 16
+            // The scroll bar takes its own strip at the right, so it never
+            // lies over the plan's right-aligned last column.
+            width: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
             spacing: 4
 
             UnitPicker {
@@ -282,7 +284,7 @@ Item {
                 }
                 readonly property real cellWidth: columns > 1 ? Math.max(1, (width - firstWidth - gap * (columns - 1)) / (columns - 1)) : width
 
-                FontMetrics { id: planFont; font.pixelSize: planTable.cellSize; font.weight: Font.DemiBold }
+                FontMetrics { id: planFont; font.family: theme.fontFamily; font.pixelSize: planTable.cellSize; font.weight: Font.DemiBold }
 
                 Repeater {
                     model: planTable.rows.length

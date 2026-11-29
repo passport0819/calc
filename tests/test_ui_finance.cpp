@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJSValue>
 #include <QJsonObject>
 #include <QPointer>
 #include <QQmlApplicationEngine>
@@ -766,7 +767,7 @@ private slots:
     void planTableLinesUp() {
         setMode("finance");
         resize(320, 700);
-        fill(Finance::Loan, {{"loan.amount", "1000000000"}, {"loan.rate", "5"}, {"loan.years", "30"}});
+        fill(Finance::Loan, {{"loan.amount", "10000000000000"}, {"loan.rate", "5"}, {"loan.years", "30"}});
         QVERIFY(m_finance->ok());
         settle();
         const auto cellsNow = [this] {
@@ -786,17 +787,27 @@ private slots:
             columns.insert({qRound(r.left()), qRound(r.width())});
             QCOMPARE(cell->property("lineCount").toInt(), 1);
             QVERIFY(cell->property("paintedWidth").toReal() <= cell->width() + 0.5);
-            if (cell->property("text").toString().size() >= 14)
-                smaller |= cell->property("fontInfo").value<QFont>().pixelSize() < cell->property("font").value<QFont>().pixelSize();
+            // The size Qt chose to fit (fontInfo), against the size asked for.
+            const int shown = cell->property("fontInfo").value<QJSValue>().property("pixelSize").toInt();
+            QVERIFY(shown > 0);
+            smaller |= shown < cell->property("font").value<QFont>().pixelSize();
         }
         QCOMPARE(columns.size(), 4);
         QVERIFY(smaller);
+        // F-002 (review of 0.10.3): the scroll bar lies right of the plan.
+        QObject *bar = root()->findChild<QObject *>("financeScrollBar");
+        if (bar && bar->property("visible").toBool()) {
+            auto *barItem = qobject_cast<QQuickItem *>(bar);
+            const qreal barLeft = barItem->mapToScene(QPointF(0, 0)).x();
+            for (QQuickItem *cell : cells)
+                QVERIFY(cell->mapRectToScene(QRectF(0, 0, cell->width(), cell->height())).right() <= barLeft + 0.5);
+        }
         // Another amount, the same years: the same cells, new texts.
         const QString before = cells.at(5)->property("text").toString();
         QList<QPointer<QQuickItem>> kept;
         for (QQuickItem *cell : cells)
             kept << cell;
-        m_finance->setInput("loan.amount", "2000000000");
+        m_finance->setInput("loan.amount", "20000000000000");
         settle();
         QCOMPARE(cellsNow(), cells);
         for (const QPointer<QQuickItem> &cell : std::as_const(kept))
