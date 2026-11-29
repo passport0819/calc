@@ -715,6 +715,27 @@ private slots:
         unfocus();
     }
 
+    // 0.10.4 (F-005, review of 0.10.3): bringing an item into view never
+    // scrolls past the ends of the content, not even for an item below a
+    // page that fits its window.
+    void revealStaysInsideTheContent() {
+        setMode("finance");
+        resize(500, 900);
+        fill(Finance::Compound, {});
+        QQuickItem *f = flick();
+        QVERIFY(!f->property("interactive").toBool());
+        QQuickItem *content = f->property("contentItem").value<QQuickItem *>();
+        QVERIFY(content);
+        QQuickItem below(content);
+        below.setY(f->height() + 100);
+        below.setSize(QSizeF(20, 20));
+        QVERIFY(QMetaObject::invokeMethod(f->parentItem(), "reveal", Q_ARG(QVariant, QVariant::fromValue<QQuickItem *>(&below))));
+        settle();
+        QCOMPARE(f->property("contentY").toReal(), 0.0);
+        f->setProperty("contentY", 0);
+        unfocus();
+    }
+
     // 0.10.2: "Clear" and Ctrl+Shift+Backspace empty the calculation shown;
     // the plan shows year by year and "Copy plan" copies it.
     void clearFieldsAndPlan() {
@@ -794,6 +815,16 @@ private slots:
         }
         QCOMPARE(columns.size(), 4);
         QVERIFY(smaller);
+        // 0.10.4 (I-001): a smaller amount stands on the line of its row.
+        QMap<QQuickItem *, QList<qreal>> baselines;
+        for (QQuickItem *cell : cells)
+            baselines[cell->parentItem()] << cell->mapToScene(QPointF(0, cell->baselineOffset())).y();
+        QCOMPARE(baselines.size(), 32);
+        for (const QList<qreal> &row : std::as_const(baselines)) {
+            const auto ends = std::minmax_element(row.begin(), row.end());
+            QVERIFY2(*ends.second - *ends.first <= 0.75,
+                     qPrintable(QString("baselines of one row differ by %1").arg(*ends.second - *ends.first)));
+        }
         // F-002 (review of 0.10.3): the scroll bar lies right of the plan.
         QObject *bar = root()->findChild<QObject *>("financeScrollBar");
         if (bar && bar->property("visible").toBool()) {

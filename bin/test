@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 # The single-window test starts the app itself.
 "$ROOT/bin/build" >/dev/null
 mkdir -p "$ROOT/build/tests"
@@ -9,4 +9,4 @@ cd "$ROOT/build/tests"
 
 qmake6 "$ROOT/tests/calc_tests.pro"
 make -j"$(nproc)"
-QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= QT_FORCE_STDERR_LOGGING=1 ./calc_tests "$@"
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME='' QT_FORCE_STDERR_LOGGING=1 ./calc_tests "$@"
