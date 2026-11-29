@@ -348,17 +348,26 @@ private slots:
         QCOMPARE(pad.reopenSheet(), -1);
         pad.closeSheet(pad.currentSheet());
         QVERIFY(pad.canReopenSheet());
-        // All MaxSheets closed ones came back in the end, no more.
+        // cubic on 0.10.3: the waiting list itself keeps MaxSheets, the
+        // newest; the oldest closed ones are gone. Each sheet brought back is
+        // emptied and closed again, so there is always room and an emptied
+        // sheet does not wait again.
         Notepad other(settings());
         for (int i = 0; i < Notepad::MaxSheets + 2; ++i) {
             other.addSheet();
             other.setText(QString::number(i));
-            other.closeSheet(other.currentSheet());
+            QVERIFY(other.closeSheet(other.currentSheet()));
         }
-        int reopened = 0;
-        while (other.reopenSheet() >= 0)
-            ++reopened;
-        QCOMPARE(reopened, Notepad::MaxSheets - 1);
+        QStringList reopened;
+        while (other.reopenSheet() >= 0) {
+            reopened << other.text();
+            other.setText("");
+            QVERIFY(other.closeSheet(other.currentSheet()));
+        }
+        QCOMPARE(reopened.size(), int(Notepad::MaxSheets));
+        QCOMPARE(reopened.first(), QString::number(Notepad::MaxSheets + 1));
+        QCOMPARE(reopened.last(), QString("2"));
+        QVERIFY(!other.canReopenSheet());
         QFile::remove(settings());
     }
 
