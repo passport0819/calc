@@ -31,7 +31,7 @@ current Omarchy theme and following theme changes live.
   of its kind and writes the choice into the line. While a word is typed, a
   small list offers your names, units and functions (Tab takes one). Several
   sheets as tabs above the notepad (`Ctrl+T` new, `Ctrl+W` close,
-  `Ctrl+Shift+T` brings the last closed one back, `Ctrl+PgUp`/`PgDn` switch,
+  `Ctrl+Shift+T` or `⋯` brings the last closed one back, `Ctrl+PgUp`/`PgDn` switch,
   double-click renames), each with its own lines and names. The menu `⋯`
   copies the notepad with its results or saves it as text, a Markdown table
   or CSV, or saves all sheets in one Markdown file.
@@ -138,7 +138,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.10.2); the help (`F1`) ends with it
+`calc --version` prints the version (0.10.3); the help (`F1`) ends with it
 too.
 
 ## Keyboard

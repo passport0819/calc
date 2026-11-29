@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.10.2.
+This spec describes calc 0.10.3.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -166,9 +166,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.10.2" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.10.3" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.2".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.10.3".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1030,14 +1030,19 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
   and cursor, and shows it; pressed again, the one closed before. Only
   sheets with text are kept, the last 20, for this run only (not in the
   session file: a closed sheet is meant to be gone, a restart makes it so).
-  With 20 sheets open, or none waiting, it does nothing.
+  With 20 sheets open, or none waiting, it does nothing. Since 0.10.3 the
+  "⋯" menu has it too, "Reopen closed sheet", enabled only while a sheet
+  waits and fewer than 20 are open. Restoring a saved state (at start)
+  forgets the sheets closed before it.
 - Save all (since 0.10.2): "⋯" → "Save all sheets as …" (with two sheets or
   more) writes one Markdown file: per sheet with text, in the order of the
   tabs, "## title" (Markdown's own characters escaped) and the table "Save
   as …" writes for it; a name without .md/.markdown gets ".md". The sheets
   not shown are calculated for it as they would show, but without the AI:
   an export sends nothing out, so a line only the AI reads has no result
-  there. The sheet shown stays as it is; nothing is switched.
+  there. The sheet shown stays as it is; nothing is switched. When the file
+  dialog closes, the keyboard goes back to the notepad, unless a question
+  opened right after it (a file of that name exists) has it (since 0.10.3).
 - The popups keep the keyboard while open: nothing is typed into the
   notepad behind them, Escape closes them, and the window's shortcuts
   (Alt+1 …, F1, Ctrl+H, the sheet keys) are off meanwhile. The sheet keys
@@ -1519,6 +1524,13 @@ shown.
   the two always agree; a sum of the rounded yearly values may differ by a
   cent. "Copy plan" copies it tab-separated with plain numbers ("4701.84")
   and a header line, for a spreadsheet. Depreciation has no plan.
+- Since 0.10.3 the plan's columns have fixed widths (the first as wide as its
+  widest text, the others equal), so the rows line up; an amount too long
+  for its column is shown smaller, down to half the size, and wraps only
+  beyond that. While the number of years stays the same, a key typed in a
+  field only changes the texts of the cells, it does not build them anew.
+  The page has a scroll bar when it is taller than the window, and a mouse
+  wheel notch moves it three lines, as in the notepad and the lists.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
   (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount
@@ -1692,8 +1704,9 @@ Help (F1, `HelpOverlay.qml`): lists the keys per mode, each list only keys
 that work in it: Everywhere (Alt+1 … Alt+5, F1, Esc), Standard (notepad),
 Scientific, Programmer, Converter (since 0.8.0 with Ctrl+Shift+C and Tab),
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
-PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C). It ends with the line "Calc <version>" (Qt's
-application version, "Calc 0.8.1").
+PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
+"Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
+(Qt's application version, "Calc 0.10.3").
 
 ## Corrections (13 Nov 2026)
 

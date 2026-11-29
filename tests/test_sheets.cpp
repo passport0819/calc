@@ -306,6 +306,95 @@ private slots:
         QCOMPARE(again.reopenSheet(), -1);
     }
 
+    // F-006 (review of 0.10.2): a reopened sheet keeps its "this time"
+    // answers; only the last MaxSheets closed ones wait; canReopenSheet
+    // (0.10.3, the "⋯" menu) says when one can come back.
+    void reopenKeepsAnswersAndLimit() {
+        QFile::remove(settings());
+        Notepad pad(settings());
+        QVERIFY(!pad.canReopenSheet());
+        pad.setText("1,000 + 1");
+        QCOMPARE(state(pad, 0), QString("question"));
+        pad.answer(0, "comma3", "thousands", false);
+        QCOMPARE(result(pad, 0), QString("1,001"));
+        QSignalSpy sheets(&pad, &Notepad::sheetsChanged);
+        pad.addSheet();
+        QVERIFY(pad.closeSheet(0));
+        QVERIFY(!sheets.isEmpty());
+        QVERIFY(pad.canReopenSheet());
+        QCOMPARE(pad.reopenSheet(), 0);
+        QVERIFY(!pad.canReopenSheet());
+        QCOMPARE(result(pad, 0), QString("1,001"));
+        // The answer was this sheet's only: a new sheet asks again.
+        pad.addSheet();
+        pad.setText("1,000 + 1");
+        QCOMPARE(state(pad, 0), QString("question"));
+        // MaxSheets + 5 closed, one after the other: the last MaxSheets wait,
+        // the newest first.
+        for (int i = 0; i < Notepad::MaxSheets + 5; ++i) {
+            pad.addSheet();
+            pad.setText(QString::number(i) + " + 0");
+            QVERIFY(pad.closeSheet(pad.currentSheet()));
+        }
+        QStringList back;
+        while (pad.sheets().size() < Notepad::MaxSheets && pad.canReopenSheet()) {
+            QVERIFY(pad.reopenSheet() >= 0);
+            back << pad.text();
+        }
+        QCOMPARE(back.first(), QString::number(Notepad::MaxSheets + 4) + " + 0");
+        QCOMPARE(pad.sheets().size(), Notepad::MaxSheets);
+        // Full: one waits, but there is no room for it.
+        QVERIFY(!pad.canReopenSheet());
+        QCOMPARE(pad.reopenSheet(), -1);
+        pad.closeSheet(pad.currentSheet());
+        QVERIFY(pad.canReopenSheet());
+        // All MaxSheets closed ones came back in the end, no more.
+        Notepad other(settings());
+        for (int i = 0; i < Notepad::MaxSheets + 2; ++i) {
+            other.addSheet();
+            other.setText(QString::number(i));
+            other.closeSheet(other.currentSheet());
+        }
+        int reopened = 0;
+        while (other.reopenSheet() >= 0)
+            ++reopened;
+        QCOMPARE(reopened, Notepad::MaxSheets - 1);
+        QFile::remove(settings());
+    }
+
+    // I-003 (review of 0.10.2): a state restored forgets the sheets closed
+    // before it; they belonged to the notepad as it was.
+    void restoreForgetsClosedSheets() {
+        Notepad pad(settings());
+        pad.setText("1 + 1");
+        pad.addSheet();
+        pad.setText("2 + 2");
+        const QJsonObject saved = pad.saveState();
+        QVERIFY(pad.closeSheet(0));
+        QVERIFY(pad.canReopenSheet());
+        QSignalSpy sheets(&pad, &Notepad::sheetsChanged);
+        pad.restoreState(saved);
+        QVERIFY(!sheets.isEmpty());
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1", "Sheet 2"}));
+        QVERIFY(!pad.canReopenSheet());
+        QCOMPARE(pad.reopenSheet(), -1);
+    }
+
+    // F-006: sheets with nothing on them give an empty export; a sheet with
+    // text between empty ones is the only one in it.
+    void exportAllSkipsEmptySheets() {
+        Notepad pad(settings());
+        pad.setText("  \n");
+        pad.addSheet();
+        QCOMPARE(pad.exportAllText(), QString());
+        pad.setText("2 + 3");
+        pad.addSheet();
+        const QString all = pad.exportAllText();
+        QVERIFY(all.startsWith("## Sheet 2\n\n"));
+        QVERIFY(all.contains("| `2 + 3` | 5 |"));
+        QVERIFY(!all.contains("## Sheet 1") && !all.contains("## Sheet 3"));
+    }
+
     // 0.10.2: every sheet with text into one Markdown file, a heading per
     // sheet, each sheet as "Save as …" would write it. The sheets not shown
     // are calculated for it without the AI, and the sheet shown stays as it
