@@ -1,6 +1,8 @@
 #include <QtTest>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 
 #include <cerrno>
@@ -69,6 +71,59 @@ class ThemeTests : public QObject {
     }
 
 private slots:
+    // G216 (0.12.0): grey text (theme.muted) reaches 4.5 : 1 (WCAG AA for
+    // small text) on the window's background and on menus and lists
+    // (lighter_background). Where the theme's grey falls short, calc moves
+    // it towards the foreground only as far as needed; where it is enough,
+    // the theme's colour stays exactly.
+    void greyTextIsReadable() {
+        struct Case {
+            const char *name;
+            bool dark;
+            const char *background, *surface, *foreground, *muted;
+            bool changes;
+        };
+        const QList<Case> cases {
+            // A black theme: 4.89 on black, 4.05 on the menus.
+            {"black", true, "#000000", "#1a1a1a", "#ffffff", "#7a7a7a", true},
+            {"enough already", true, "#101014", "#1c1c22", "#e8e8ec", "#9a9aa4", false},
+            {"light", false, "#f4f4f4", "#ffffff", "#1a1a1a", "#9a9a9a", true},
+            {"tinted", true, "#1e1e2e", "#313244", "#cdd6f4", "#6c7086", true},
+        };
+        for (const Case &c : cases) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            QVERIFY(QDir().mkpath(dir.filePath("current/theme")));
+            QFile colors(dir.filePath("current/theme/colors.toml"));
+            QVERIFY(colors.open(QIODevice::WriteOnly));
+            colors.write(QStringLiteral("mode = \"%1\"\nbackground = \"%2\"\nlighter_background = \"%3\"\n"
+                                        "foreground = \"%4\"\nmuted = \"%5\"\n")
+                             .arg(c.dark ? "dark" : "light", c.background, c.surface, c.foreground, c.muted).toUtf8());
+            colors.close();
+            Theme theme(dir.filePath("current"), nullptr, "/nonexistent/hyprctl", "/nonexistent/socket");
+            const QColor muted = theme.muted();
+            const double onBackground = Theme::contrast(muted, theme.background());
+            const double onSurface = Theme::contrast(muted, theme.surface());
+            QVERIFY2(onBackground >= 4.5 && onSurface >= 4.5,
+                     qPrintable(QStringLiteral("%1: %2 gives %3 and %4").arg(c.name, muted.name()).arg(onBackground).arg(onSurface)));
+            if (!c.changes) {
+                QCOMPARE(muted, QColor(c.muted));
+                continue;
+            }
+            QVERIFY2(muted != QColor(c.muted), c.name);
+            // Only as far as needed: one step less would fall short.
+            QVERIFY2(qMin(onBackground, onSurface) < 4.65,
+                     qPrintable(QStringLiteral("%1: %2 is more than needed (%3)").arg(c.name, muted.name())
+                                    .arg(qMin(onBackground, onSurface))));
+            // Lighter on a dark theme, darker on a light one.
+            QVERIFY2(c.dark ? muted.lightnessF() > QColor(c.muted).lightnessF()
+                            : muted.lightnessF() < QColor(c.muted).lightnessF(), c.name);
+        }
+        // The formula itself: black on white is 21 : 1, a colour on itself 1 : 1.
+        QCOMPARE(qRound(Theme::contrast(QColor("#000000"), QColor("#ffffff")) * 100), 2100);
+        QCOMPARE(Theme::contrast(QColor("#777777"), QColor("#777777")), 1.0);
+    }
+
     void roundingFollowsHyprlandReloadsOnly() {
         QVERIFY(m_dir.isValid() && m_themeDir.isValid());
         const QString socketPath = m_dir.filePath("events.sock");

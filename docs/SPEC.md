@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.11.4.
+This spec describes calc 0.12.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -43,7 +43,15 @@ src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV 
 src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
 src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later).
-src/session.{h,cpp}      What survives closing calc; the single-window lock.
+src/session.{h,cpp}      What survives closing calc; the single-window lock;
+                         a further window that keeps nothing (0.12.0).
+src/sheetlist.{h,cpp}    The sheets of one mode other than Standard, each a
+                         list of finished calculations, and their exports (0.12.0).
+src/modesheets.{h,cpp}   One SheetList per mode and the converter's list;
+                         fills them from the engines and the pages (0.12.0).
+src/SheetBar.qml, src/SheetTape.qml
+                         The tabs and "⋯" menu above a mode's page, and the
+                         list of the sheet shown (0.12.0).
 src/keepontop.{h,cpp}    "Keep on top" (0.8.0): hyprctl on Hyprland, the window hint on X11.
 src/main.cpp             Wiring: context properties theme, translator, calc,
                          programmer, converter, datecalc, finance, session,
@@ -156,7 +164,10 @@ as main-row keys. Both Return and Enter mean `=`.
   notepad's text and its "this time" answers by line text). A file without it
   (0.3.0) opens an empty notepad; the version number stays 1. Since the
   sheets (G154) the file is version 2 and `notepad` holds every sheet (see
-  "Sheets"); version 1 files are still read. A restored
+  "Sheets"); version 1 files are still read. Since 0.12.0 it is version 3
+  with `sheets` (the other modes' sheets and the converter's list, see
+  "Sheets in the other modes"); version 2 files open with one empty
+  "Sheet 1" in each mode. A restored
   value is the stored value exactly, and Scientific's rules depend on that
   value alone (see "Scientific mode"), so nothing changes with a restart.
   Since 0.11.1 the window's mode is the session's (`readonly property string
@@ -179,12 +190,23 @@ as main-row keys. Both Return and Enter mean `=`.
   lock held by a running calc is never taken (also one on another machine
   sharing the home folder, as long as the share supports file locking; on
   NFS without locking it can be).
+- Further windows (0.12.0, G214): `calc --new-window` (Super+Calculator in
+  Hyprland) opens a window beside a running calc, also a third or more. It
+  starts in Standard with nothing in it, reads no `session.json`, takes no
+  lock, writes nothing, never asks another calc to come forward and is not
+  asked itself (`Session::Kind::Scratch`). Its title is "Calc (scratch)",
+  its Wayland app_id `calc-scratch`, and the top bar says "not saved", so
+  the Calculator key's rule that focuses a window with class or title
+  "calc" still finds the first window. The settings (the AI, the "always"
+  answers) and the rate cache are not part of the session and are the same
+  there. It prints "calc: a further window (--new-window): it starts empty
+  and is not saved".
 - Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit like
   closing the window (the session is written, the lock released); a second
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.11.4" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.12.0" and exits without opening a
   window or touching the session. The version is named once, in
   `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.2".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
@@ -1119,6 +1141,79 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
   that knows only version 1, so going back to an older calc loses no sheet
   (it starts with an empty notepad, the sheets stay in the .broken file).
 
+### Sheets in the other modes (0.12.0, G210 to G213)
+
+Simple, Scientific, Programmer, Date calculation and Finance have sheets as
+the notepad has (the user's choice: "every mode its own tabs"). A sheet is
+a list of finished calculations, not a calculator of its own: the number,
+a calculation going on and the fields belong to the mode, and switching
+sheets changes none of them (a calculation finished after a switch goes
+into the sheet shown then). `SheetList` holds one mode's sheets,
+`ModeSheets` all of them (QML: `sheets.simple`, …, `sheets.converter`).
+
+- Above the page: the tabs, "+" and "⋯" (`SheetBar.qml`), as in Standard
+  (tabs scroll sideways, the tab shown is bold with an accent line, a long
+  title shortened on its tab). Under them the calculations of the sheet
+  shown (`SheetTape.qml`), oldest at the top, the newest at the bottom and
+  in view, "2 + 3 = 5" with the result at the right (Programmer adds the
+  number base, "42 DEC"); an empty list says how calculations come in. The
+  list is as many rows high as the page has room for besides its keys
+  (Simple, Scientific, Programmer: one row per 200 pixels of page height,
+  1 to 4; Finance and the converter: one per 220, 1 to 3; Date: the room
+  left under the result). A right-click on a calculation: "Copy" (the line
+  "2 + 3 = 5") and "Delete".
+- What comes in: Simple, Scientific and Programmer take every calculation
+  that is complete where Windows completes a history line
+  (`calculationDone` of the engines; "=" and a finished run of functions):
+  Simple's into Simple's sheet shown, Scientific's into Scientific's,
+  although they share the engine; notepad lines into neither. Date, Finance
+  and the converter have no "=": "Add to list" in the bar, Ctrl+Enter, Enter
+  (Date and the converter: only while the window's key handler has the
+  keyboard, not a date field or list, whose Enter opens it; Finance: Enter
+  in a field) and copying the result (Ctrl+C, the display's "Copy", the
+  converter's Ctrl+Shift+C) put the calculation shown in
+  (`ModeSheets::keep`). Nothing without a result, and never the same as the
+  last one again. Date: "From Monday, November 30, 2026 to Thursday,
+  December 24, 2026 = 3 weeks, 3 days (24 days)" or "Monday, November 30,
+  2026 + 1 year, 2 days = Thursday, December 2, 2027" (− for Subtract).
+  Finance: "Loan payment: Loan amount 12000, Annual rate (%) 0, Term
+  (years) 2 = Monthly payment 500.00", the fields as typed in their order
+  (an empty optional one left out, compound interest with "Compounding
+  Monthly"), the further results as the note, and the inputs kept with it.
+  Converter: "5 km = 3.107 mi" (the field typed into first; the unit's
+  symbol, else its name); currencies note the date of the rates.
+- Keys: "+" or Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+PgUp/PgDn, rename by
+  double-click or "⋯", close with the question when the sheet has
+  calculations, at most 20 sheets, closed sheets with calculations kept for
+  this run: all as in Standard ("Sheets"). In Scientific Ctrl+T and
+  Ctrl+Shift+T are the sheet keys now instead of Windows's tanh and atanh
+  (the user's choice "exactly as in Standard" goes first); tanh and atanh
+  stay on the trigonometry key. The keys are off behind help, the
+  navigation pane, the history sheet and a popup.
+- "⋯": "Copy with results", "Save as …" (Text, Markdown, CSV as in Standard,
+  with the column titles "Calculation | Result | Note"; enabled while the
+  sheet has calculations), "Save all sheets as …" (Markdown, "## title" and
+  the table of every sheet with calculations), Finance's "Include plans"
+  (a check; then each finance calculation's year-by-year plan follows the
+  table: in text as indented columns under "1. <calculation>", in Markdown
+  as a table under "**1. …**", in CSV as rows after an empty line, the plan
+  worked out again from the kept inputs), "Rename sheet …", "Close sheet",
+  "Reopen closed sheet". What became of a copy or save stands under the
+  list until the list or the sheet changes ("Saved as …", errors in the
+  error colour). "Save as …" suggests the sheet's title, "Save all" the
+  mode's name.
+- The converter has no sheets but one list, "Recent conversions", the last
+  50 (`SheetList` with kind "converter"); its "⋯" has "Copy with results",
+  "Save as …" and "Clear the list". Ctrl+T and the other sheet keys do
+  nothing there.
+- At most 500 calculations a sheet, the oldest go first. The session file
+  (version 3) keeps `sheets: {simple: {sheets: [{title, entries: [{expression,
+  result, note, calculation?, inputs?}]}], current, withPlans?}, …,
+  converter: …}`, read leniently like the notepad's.
+- The history sheet of a narrow window starts below the number (it used to
+  start at 30 % of the window height, at most 60 % now), so the number
+  stays in view although the sheets above moved it down.
+
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
 is shown again since 0.11.0, as Simple mode.
 
@@ -1745,6 +1840,8 @@ not matter; symbols by the character typed):
   `abs`, `[` → `floor`, `]` → `ceil`.
 - `S` `O` `T` → sin cos tan, `U` `I` `J` → sec csc cot; Shift for the
   inverse, Ctrl for the hyperbolic, Ctrl+Shift for the inverse hyperbolic.
+  Since 0.12.0 Ctrl+T and Ctrl+Shift+T are the window's sheet keys, so
+  tanh and atanh come from the trigonometry key only.
 - `L` → `log`, Shift+L → `logy`, `N` → `ln`, Ctrl+N → `exp` (eˣ), `G` →
   `pow2`, Ctrl+G → `pow10`, `P` → `pi`, Shift+E → `e` (`E` alone does
   nothing), `X` → `EE`, `V` → `F-E`, `M` → `dms`.
@@ -1785,6 +1882,14 @@ navigation pane with the "Calculator" and "Converter" sections; the mode
 title next to it; history/memory pane on the right when the window is wide
 (≥ 640 px), behind a history button when narrow. The display number shrinks
 its font to fit instead of eliding. Minimum window 320 × 500.
+Grey text (`theme.muted`, since 0.12.0, G216; the user's choice "help
+automatically") reaches the WCAG contrast of 4.5 : 1 on the window's
+background and on menus and lists (`lighter_background`, `theme.surface`):
+where the theme's grey falls short, `Theme::readable` mixes it towards the
+theme's foreground (towards white or black where even that falls short)
+only as far as it takes; where it is enough, the theme's grey stays exactly.
+In a black theme #7a7a7a on #1a1a1a (4.05 : 1) becomes about
+#828282. The theme's red is not changed.
 Wheel (FastWheel.qml, since 0.6.2 also history, memory and notepad): a
 touchpad step counts four times, a mouse wheel notch moves three rows.
 Since 0.11.2 the view's scroll bar shows while the wheel turns and fades a

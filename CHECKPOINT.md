@@ -367,3 +367,46 @@
 - No shipped script uses it: a script that names a real theme only plays
   where that theme is.
 - `build/triple.sh v0114p` three times 3812 / 0 / 6.
+
+## 0.12.0, package 1: tabs as lists, session version 3, further windows
+
+- `SheetList` (src/sheetlist.*): the tabs of one mode, each a list of
+  finished calculations (expression, result, note; Finance also its inputs
+  for the plan). Text/Markdown/CSV through `NotepadExport` with the titles
+  "Calculation | Result | Note"; "Include plans" writes Finance's plans
+  after the table. 20 tabs, 500 entries a tab, 50 for the converter.
+- `ModeSheets` (src/modesheets.*): one list per mode; `CalcEngine` and
+  `ProgrammerEngine` emit `calculationDone` where a history line is
+  complete; `keep(mode)` builds Date, Finance and converter entries.
+- Session version 3 with `sheets`; version 1 and 2 open with one empty tab
+  per mode. `Session::Kind::Scratch` and `calc --new-window`: no read, no
+  lock, no write, no raise; app_id `calc-scratch`.
+- Tests first: `SheetListTests` 13 of 13 failed on stubs
+  (build/before-sheetlist.log), session/new-window tests failed
+  (build/before-session-v3.log); now SheetListTests 15, SessionTests 36,
+  SingleWindowTests 7 green (build/after-session-v3.log).
+- Next: the QML (SheetBar component, list under it, pages, Main.qml keys),
+  then the converter list, the Hyprland key, the grey contrast.
+- Resume: `CALC_ONLY=SheetListTests bin/test`.
+
+## 0.12.0, package 2: the window (sheets, lists, keys), grey text, scratch key
+
+- `SheetBar.qml` (tabs, "+", "Add to list", "⋯" with copy/save/save all,
+  plans, rename/close/reopen, the three popups) and `SheetTape.qml` (the
+  list; date and finance entries on two lines) on the Simple, Scientific,
+  Programmer, Date, Finance and Converter pages. Main.qml: the sheet keys in
+  every mode but the converter, Ctrl+Enter/Enter/copy keep, the history
+  sheet starts below the number, the scratch window's title and note.
+- Found and fixed with tests: the "⋯" menu took the keyboard back from the
+  rename/close popup (`SheetUiTests::menuPopupsKeepTheKeyboard` failed
+  first); Enter on a unit list or date field must not keep (Main checks the
+  key handler has the focus); the converter tab test's pointer rested under
+  the opened list.
+- G216: `Theme::readable`/`contrast`; the theme's grey is kept in
+  `m_themeMuted`. Own theme: #7a7a7a → #828282, 4.53 on the menus.
+- Hyprland: `SUPER + XF86Calculator` → `calc --new-window`, window rule for
+  `calc-scratch`; backup and way back in RUECKWEG.md.
+- Suite once: 3843 passed, 1 failed (a help test expecting Finance last;
+  fixed), 6 skipped (build/full-v0120a.log).
+- Next: `build/triple.sh v0120`, qmllint, privacy check, commit, package.
+- Resume: `build/triple.sh v0120`.

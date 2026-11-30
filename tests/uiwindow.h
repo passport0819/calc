@@ -21,6 +21,7 @@
 #include "datecalc.h"
 #include "finance.h"
 #include "keepontop.h"
+#include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
 #include "ratetable.h"
@@ -50,6 +51,7 @@ protected:
     Finance *m_finance = nullptr;
     Session *m_session = nullptr;
     Notepad *m_notepad = nullptr;
+    ModeSheets *m_sheets = nullptr;
     KeepOnTop *m_keepOnTop = nullptr;
     // What the fake "hyprctl clients -j" answers; empty: no answer.
     QByteArray m_hyprClients;
@@ -157,7 +159,9 @@ protected:
         // One rate table for both, as in main().
         connect(m_converter->rateTable(), &RateTable::ratesChanged, m_notepad, &Notepad::ratesChanged);
         m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
+        m_sheets = new ModeSheets(m_calc, m_programmer, m_datecalc, m_finance, m_converter);
         m_session->attachNotepad(m_notepad);
+        m_session->attachSheets(m_sheets);
 
         m_keepOnTop = new KeepOnTop;
         m_keepOnTop->setBackend(KeepOnTop::Hyprland);
@@ -182,6 +186,7 @@ protected:
         context->setContextProperty("finance", m_finance);
         context->setContextProperty("session", m_session);
         context->setContextProperty("notepad", m_notepad);
+        context->setContextProperty("sheets", m_sheets);
         context->setContextProperty("keepOnTop", m_keepOnTop);
 
         // Created in two steps, so that every page the window builds while
@@ -221,6 +226,7 @@ protected:
         m_engine = nullptr;
         QCoreApplication::processEvents();
         delete m_session;
+        delete m_sheets;
         delete m_keepOnTop;
         delete m_notepad;
         delete m_finance;

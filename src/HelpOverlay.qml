@@ -77,7 +77,7 @@ Popup {
             ["R / Shift+R", qsTr("1/x / random number")],
             ["@  Q", qsTr("Square root, square")],
             ["^ Y / Ctrl+Y", qsTr("xʸ / ʸ√x")],
-            ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic)")],
+            ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic, except tanh: it is on the trigonometry key)")],
             ["U I J", qsTr("sec csc cot (Shift: inverse, Ctrl: hyperbolic)")],
             ["L / Shift+L", qsTr("log / logᵧx")],
             ["N / Ctrl+N", qsTr("ln / eˣ")],
@@ -114,6 +114,7 @@ Popup {
             [qsTr("Click a value"), qsTr("Type into that field")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")],
             ["Ctrl+Shift+C", qsTr("Copy the converted value")],
+            ["Enter, Ctrl+Enter", qsTr("Add the conversion shown to the list of recent conversions (copying adds it too)")],
             ["Tab / Shift+Tab", qsTr("To the menu button and the unit lists: arrows choose, Space or Enter opens")]
         ]},
         {title: qsTr("Date calculation"), rows: [
@@ -122,13 +123,23 @@ Popup {
             ["Space, Enter", qsTr("Open the calendar or a list, choose")],
             ["← → ↑ ↓", qsTr("In the calendar: another day")],
             ["PgUp / PgDn", qsTr("In the calendar: another month, with Shift another year (Home/End: its first or last day)")],
-            ["Ctrl+C", qsTr("Copy the result")]
+            ["Ctrl+C", qsTr("Copy the result")],
+            ["Enter, Ctrl+Enter", qsTr("Add the calculation shown to the sheet (Enter: when no date field or list has the keyboard; copying adds it too)")]
         ]},
         {title: qsTr("Finance"), rows: [
             ["Tab / Shift+Tab", qsTr("To the calculation list and the fields; type or paste the numbers there (decimal comma or point)")],
             ["Ctrl+C", qsTr("Copy the main result (in a field: the selected text)")],
             ["Ctrl+Shift+Backspace", qsTr("Clear the fields of this calculation (the others keep theirs)")],
-            [qsTr("Copy plan"), qsTr("The plan year by year, tab-separated for a spreadsheet")]
+            [qsTr("Copy plan"), qsTr("The plan year by year, tab-separated for a spreadsheet")],
+            ["Enter, Ctrl+Enter", qsTr("Add the calculation shown, with its inputs, to the sheet (copying adds it too)")]
+        ]},
+        // 0.12.0: the sheets of the other modes, as the notepad's.
+        {title: qsTr("Sheets and the converter's list"), rows: [
+            ["⋯", qsTr("Above the list: copy the sheet with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, rename, close or reopen a sheet; in Finance also “Include plans”")],
+            ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has calculations); double-click a tab to rename it")],
+            ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open")],
+            ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; every mode but the converter has its own sheets")],
+            [qsTr("Right-click"), qsTr("On a calculation in the list: copy it or delete it")]
         ]}
     ]
 

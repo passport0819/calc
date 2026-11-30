@@ -13,6 +13,7 @@
 
 #include "calcengine.h"
 #include "converter.h"
+#include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
 
@@ -35,11 +36,20 @@ QString defaultDir(const QString &stateDir) {
 
 Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *converter,
                  const QString &stateDir, QObject *parent)
-    : QObject(parent), m_calc(calc), m_programmer(programmer), m_converter(converter),
+    : Session(calc, programmer, converter, stateDir, Kind::Normal, parent) {}
+
+Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *converter,
+                 const QString &stateDir, Kind kind, QObject *parent)
+    : QObject(parent), m_calc(calc), m_programmer(programmer), m_converter(converter), m_kind(kind),
       m_dir(defaultDir(stateDir)), m_lock(m_dir + QStringLiteral("/session.json.lock")) {
     // A lock left by a crashed calc is detected by its process id, never by
     // age, so a calc that stays open for days keeps it.
     m_lock.setStaleLockTime(0);
+    if (m_kind == Kind::Scratch) {
+        // Nothing read, nothing locked, nothing written, nobody watched.
+        m_writable = false;
+        return;
+    }
     QDir().mkpath(m_dir);
     // A second calc reads what was saved but never writes, and never moves
     // a file aside that the first one is using.
@@ -96,7 +106,8 @@ QString Session::stateDirectory(const QString &stateDir) {
 }
 
 qint64 Session::otherInstance() const {
-    if (m_lock.isLocked())
+    // A scratch window runs beside the others (G214).
+    if (m_lock.isLocked() || m_kind == Kind::Scratch)
         return 0;
     // A calc starting at the same moment may have created the lock file but
     // not yet written its process id: look again for a moment.
@@ -123,6 +134,18 @@ bool Session::requestRaise(const QString &stateDir) {
 void Session::checkRaiseRequest() {
     if (QFile::remove(m_dir + QLatin1Char('/') + RaiseFile))
         emit raiseRequested();
+}
+
+void Session::attachSheets(ModeSheets *sheets) {
+    m_sheets = sheets;
+    m_sheets->restoreState(m_savedSheets);
+    m_written = serialize();
+    // Copied at every change, as the notepad is.
+    connect(m_sheets, &ModeSheets::stateChanged, this, [this, sheets] {
+        m_savedSheets = sheets->saveState();
+        scheduleSave();
+    });
+    connect(m_sheets, &QObject::destroyed, this, [this] { m_sheets = nullptr; });
 }
 
 void Session::attachNotepad(Notepad *notepad) {
@@ -194,6 +217,9 @@ void Session::load() {
     m_calc->restoreState(root.value(QStringLiteral("calculator")).toObject());
     m_programmer->restoreState(root.value(QStringLiteral("programmer")).toObject());
     m_savedNotepad = root.value(QStringLiteral("notepad")).toObject();
+    // Since version 3 (0.12.0); an older file has none and every mode
+    // starts with one empty "Sheet 1".
+    m_savedSheets = root.value(QStringLiteral("sheets")).toObject();
     m_written = serialize();
 }
 
@@ -229,6 +255,8 @@ QByteArray Session::serialize() const {
     };
     if (!m_savedNotepad.isEmpty())
         root.insert(QStringLiteral("notepad"), m_savedNotepad);
+    if (!m_savedSheets.isEmpty())
+        root.insert(QStringLiteral("sheets"), m_savedSheets);
     return QJsonDocument(root).toJson(QJsonDocument::Indented);
 }
 

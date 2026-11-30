@@ -11,6 +11,7 @@
 
 class CalcEngine;
 class Converter;
+class ModeSheets;
 class Notepad;
 class ProgrammerEngine;
 
@@ -37,16 +38,25 @@ class ProgrammerEngine;
 // empty notepad. Since version 2 the notepad holds every sheet; a version 1
 // file (0.9.0 and before) opens as one sheet "Sheet 1". A calc that only
 // knows version 1 moves a version 2 file aside as .broken, so no sheet is
-// ever lost by going back to an older calc.
+// ever lost by going back to an older calc. Version 3 (0.12.0) adds the tabs
+// of the other modes and the converter's list (attachSheets()); a version 2
+// file opens with one empty tab in each.
 class Session : public QObject {
     Q_OBJECT
     // One of modes() ("standard", "simple", "scientific", …); QML opens it
     // at start and writes every mode change back.
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
+    // A further window that keeps nothing (G214).
+    Q_PROPERTY(bool scratch READ scratch CONSTANT)
 
 public:
-    // 2 since the notepad has sheets (G154); files of version 1 are read too.
-    static constexpr int Version = 2;
+    // 2 since the notepad has sheets (G154), 3 since the other modes have
+    // tabs (0.12.0); files of version 1 and 2 are read too.
+    static constexpr int Version = 3;
+    // Scratch (0.12.0, G214): a further window ("calc --new-window"). It
+    // reads no state, takes no lock, writes nothing and asks no calc to
+    // come forward.
+    enum class Kind { Normal, Scratch };
     // How long after a change the file is written, at the latest.
     static constexpr int SaveDelayMs = 400;
     static constexpr int RetryDelayMs = 5000;
@@ -54,6 +64,8 @@ public:
     // An empty stateDir means $XDG_STATE_HOME/calc, or ~/.local/state/calc.
     Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *converter,
             const QString &stateDir = {}, QObject *parent = nullptr);
+    Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *converter,
+            const QString &stateDir, Kind kind, QObject *parent = nullptr);
     // Writes any pending change.
     ~Session() override;
 
@@ -75,6 +87,9 @@ public:
 
     // Restores the notepad from the file and saves it from now on.
     void attachNotepad(Notepad *notepad);
+    // The same for the tabs of the other modes and the converter's list.
+    void attachSheets(ModeSheets *sheets);
+    bool scratch() const { return m_kind == Kind::Scratch; }
 
     // The process id of the calc that holds the lock, or 0 when this one
     // holds it (or nobody could be found).
@@ -103,6 +118,10 @@ private:
     // The notepad as read from the file, then as of its last change (written
     // back unchanged by a session without a notepad).
     QJsonObject m_savedNotepad;
+    // The same for the other modes' tabs (ModeSheets).
+    QJsonObject m_savedSheets;
+    ModeSheets *m_sheets = nullptr;
+    Kind m_kind = Kind::Normal;
     QFileSystemWatcher m_watcher;
     QString m_dir;
     QString m_mode = QStringLiteral("standard");

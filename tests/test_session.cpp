@@ -19,6 +19,9 @@
 
 #include "calcengine.h"
 #include "converter.h"
+#include "datecalc.h"
+#include "finance.h"
+#include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
 #include "real.h"
@@ -452,10 +455,10 @@ private slots:
 
         // A file from a newer calc is not overwritten either, and the first
         // .broken file stays.
-        writeFile(file(), R"({"version": 3, "calculator": {"history": []}})");
+        writeFile(file(), R"({"version": 4, "calculator": {"history": []}})");
         App app(m_state, rates());
         QVERIFY(app.session.brokenFilePath().startsWith(file() + ".broken-"));
-        QVERIFY(readFile(app.session.brokenFilePath()).contains("\"version\": 3"));
+        QVERIFY(readFile(app.session.brokenFilePath()).contains("\"version\": 4"));
         QCOMPARE(readFile(file() + ".broken"), QByteArray("{ this is not json"));
     }
 
@@ -578,7 +581,7 @@ private slots:
             QVERIFY(notepad.switchSheet(1, 3));
             QVERIFY(app.session.flush());
             const QJsonObject root = readJson(file());
-            QCOMPARE(root.value("version").toInt(), 2);
+            QCOMPARE(root.value("version").toInt(), Session::Version);
             const QJsonObject saved = root.value("notepad").toObject();
             QCOMPARE(saved.value("current").toInt(), 1);
             QCOMPARE(saved.value("sheets").toArray().size(), 3);
@@ -601,7 +604,8 @@ private slots:
     }
 
     // G154: a file of 0.9.0 (version 1, one notepad) opens as one sheet
-    // "Sheet 1" with its text and answers, and is written back as version 2.
+    // "Sheet 1" with its text and answers, and is written back as the
+    // version of today (3 since 0.12.0).
     void version1NotepadOpensAsOneSheet() {
         writeFile(file(), R"({"version": 1, "mode": "standard", "calculator": {"history": [], "memory": []},
                               "notepad": {"text": "1,000 + 1\nMiete = 850\nMiete × 2",
@@ -617,7 +621,7 @@ private slots:
         notepad.addSheet();
         QVERIFY(app.session.flush());
         const QJsonObject root = readJson(file());
-        QCOMPARE(root.value("version").toInt(), 2);
+        QCOMPARE(root.value("version").toInt(), 3);
         const QJsonArray sheets = root.value("notepad").toObject().value("sheets").toArray();
         QCOMPARE(sheets.size(), 2);
         QCOMPARE(sheets.at(0).toObject().value("text").toString(), QString("1,000 + 1\nMiete = 850\nMiete × 2"));
@@ -628,7 +632,7 @@ private slots:
     // G154: a file from a newer calc is moved aside with all its sheets,
     // never read in part or overwritten.
     void newerFileKeepsItsSheets() {
-        const QByteArray newer = R"({"version": 3, "mode": "standard", "notepad": {"sheets": [{"title": "A", "text": "1 + 1"},)"
+        const QByteArray newer = R"({"version": 4, "mode": "standard", "notepad": {"sheets": [{"title": "A", "text": "1 + 1"},)"
                                  R"( {"title": "B", "text": "2 + 2"}], "current": 1}})";
         writeFile(file(), newer);
         {
@@ -645,6 +649,123 @@ private slots:
         QVERIFY(readFile(file()).contains("3 + 3"));
         QVERIFY(QFileInfo::exists(file() + ".broken"));
         QCOMPARE(readFile(file() + ".broken"), newer);
+    }
+
+    // 0.12.0 (G210 to G213): the tabs of the other modes and the converter's
+    // list are saved, as version 3, and come back after a restart.
+    void modeSheetsSurviveRestart() {
+        DateCalc date;
+        Finance finance;
+        {
+            App app(m_state, rates());
+            ModeSheets sheets(&app.calc, &app.programmer, &date, &finance, &app.converter);
+            app.session.attachSheets(&sheets);
+            keys(app.calc, "5 + 3 =");
+            sheets.simple()->renameSheet(0, "Shopping");
+            sheets.simple()->addSheet();
+            sheets.programmer()->addEntry("F + 1", "10", "HEX");
+            sheets.converter()->addEntry("5 km", "3.107 mi");
+            QVERIFY(app.session.flush());
+            const QJsonObject root = readJson(file());
+            QCOMPARE(root.value("version").toInt(), 3);
+            QCOMPARE(root.value("sheets").toObject().value("simple").toObject().value("sheets").toArray().size(), 2);
+        }
+        App app(m_state, rates());
+        ModeSheets sheets(&app.calc, &app.programmer, &date, &finance, &app.converter);
+        app.session.attachSheets(&sheets);
+        QCOMPARE(sheets.simple()->sheets(), QStringList({"Shopping", "Sheet 1"}));
+        QCOMPARE(sheets.simple()->currentSheet(), 1);
+        sheets.simple()->switchSheet(0);
+        QCOMPARE(sheets.simple()->entryText(0), QString("5 + 3 = 8"));
+        QCOMPARE(sheets.programmer()->entryText(0), QString("F + 1 = 10"));
+        QCOMPARE(sheets.converter()->entryText(0), QString("5 km = 3.107 mi"));
+        // A switch alone is saved too.
+        QVERIFY(app.session.flush());
+        QCOMPARE(readJson(file()).value("sheets").toObject().value("simple").toObject().value("current").toInt(), 0);
+    }
+
+    // A file of 0.10 to 0.11 (version 2) opens without loss: the notepad's
+    // sheets and the history as they were, every other mode with one empty
+    // "Sheet 1"; it is written back as version 3 with the notepad unchanged.
+    void version2FileOpensWithEmptyTabs() {
+        writeFile(file(), R"({"version": 2, "mode": "scientific", "calculator": {"history": [], "memory": []},
+                              "notepad": {"sheets": [{"title": "Rent", "text": "850 * 12"}, {"title": "B", "text": "2 + 2"}],
+                                          "current": 1}})");
+        DateCalc date;
+        Finance finance;
+        App app(m_state, rates());
+        QCOMPARE(app.session.brokenFilePath(), QString());
+        QCOMPARE(app.session.mode(), QString("scientific"));
+        Notepad notepad(m_dir.filePath("settings-none.json"));
+        app.session.attachNotepad(&notepad);
+        ModeSheets sheets(&app.calc, &app.programmer, &date, &finance, &app.converter);
+        app.session.attachSheets(&sheets);
+        QCOMPARE(notepad.sheets(), QStringList({"Rent", "B"}));
+        QCOMPARE(notepad.text(), QString("2 + 2"));
+        for (const char *mode : {"simple", "scientific", "programmer", "date", "finance", "converter"}) {
+            QCOMPARE(sheets.forMode(mode)->sheets(), QStringList{"Sheet 1"});
+            QVERIFY(sheets.forMode(mode)->entries().isEmpty());
+        }
+        keys(app.calc, "1 + 1 =");
+        QVERIFY(app.session.flush());
+        const QJsonObject root = readJson(file());
+        QCOMPARE(root.value("version").toInt(), 3);
+        QCOMPARE(root.value("notepad").toObject().value("sheets").toArray().size(), 2);
+        QCOMPARE(root.value("sheets").toObject().value("simple").toObject().value("sheets").toArray().at(0)
+                     .toObject().value("entries").toArray().size(), 1);
+    }
+
+    // G214: the window Super+Calculator opens is a scratch pad. It reads no
+    // state, takes no lock, writes nothing and asks nobody to come forward;
+    // the calc that runs keeps its lock and its file.
+    void scratchSessionTouchesNothing() {
+        App first(m_state, rates());
+        keys(first.calc, "12 + 34 =");
+        first.session.setMode("programmer");
+        QVERIFY(first.session.flush());
+        const QByteArray saved = readFile(file());
+        DateCalc date;
+        Finance finance;
+        {
+            CalcEngine calc;
+            ProgrammerEngine programmer;
+            Converter converter(rates(), QUrl::fromLocalFile(rates() + "/none.json"),
+                                QUrl::fromLocalFile(rates() + "/none-market.json"), QString());
+            Session scratch(&calc, &programmer, &converter, m_state, Session::Kind::Scratch);
+            QVERIFY(scratch.scratch());
+            QVERIFY(!scratch.saving());
+            QCOMPARE(scratch.otherInstance(), qint64(0));
+            QCOMPARE(scratch.mode(), QString("standard"));
+            QVERIFY(calc.history().isEmpty());
+            Notepad notepad(m_dir.filePath("settings-none.json"));
+            scratch.attachNotepad(&notepad);
+            QCOMPARE(notepad.text(), QString());
+            ModeSheets sheets(&calc, &programmer, &date, &finance, &converter);
+            scratch.attachSheets(&sheets);
+            keys(calc, "7 * 6 =");
+            notepad.setText("1 + 1");
+            scratch.setMode("finance");
+            QVERIFY(!scratch.flush());
+        }
+        QCOMPARE(readFile(file()), saved);
+        QVERIFY(!QFile::exists(m_state + "/raise-request"));
+        QVERIFY(first.session.saving());
+        first.calc.clearHistory();
+        QVERIFY(first.session.flush());
+        QVERIFY(!readFile(file()).contains("12 + 34"));
+
+        // With no calc running it creates nothing at all.
+        const QString empty = m_dir.filePath(QStringLiteral("scratch-only%1").arg(m_run));
+        {
+            CalcEngine calc;
+            ProgrammerEngine programmer;
+            Converter converter(rates(), QUrl::fromLocalFile(rates() + "/none.json"),
+                                QUrl::fromLocalFile(rates() + "/none-market.json"), QString());
+            Session scratch(&calc, &programmer, &converter, empty, Session::Kind::Scratch);
+            keys(calc, "1 + 1 =");
+            QVERIFY(!scratch.flush());
+        }
+        QVERIFY(!QFileInfo::exists(empty));
     }
 
     // G55: a second calc finds the first one and asks it to come forward.
@@ -973,6 +1094,79 @@ private slots:
         first.terminate();
         QVERIFY(first.waitForFinished(StartMs));
         qInfo("second start quit after %lld ms at best", fastest);
+    }
+
+    // G214: "calc --new-window" (Super+Calculator) opens a further window
+    // beside the first, also a third: each starts empty, never asks the first
+    // to come forward and leaves the session file and the lock alone.
+    void newWindowRunsBesideTheFirst() {
+        const QString app = QCoreApplication::applicationDirPath() + "/../calc";
+        QVERIFY2(QFileInfo::exists(app), qPrintable("build the app first (bin/build): " + app));
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QProcessEnvironment env = appEnvironment(dir);
+        const QString session = dir.filePath("state/calc/session.json");
+        const QString lock = session + ".lock";
+        QVERIFY(QDir().mkpath(dir.filePath("state/calc")));
+        const QByteArray saved = R"({"version": 2, "mode": "programmer", "calculator": {"history": [], "memory": []}})";
+        {
+            QFile file(session);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(saved);
+        }
+
+        QProcess first;
+        first.setProcessEnvironment(env);
+        first.setProcessChannelMode(QProcess::MergedChannels);
+        first.start(app, {});
+        QVERIFY(first.waitForStarted(StartMs));
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(lock), StartMs);
+        QByteArray lockBefore;
+        {
+            QFile file(lock);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            lockBefore = file.readAll();
+        }
+
+        QList<QProcess *> scratch;
+        for (int i = 0; i < 2; ++i) {
+            auto *process = new QProcess(this);
+            process->setProcessEnvironment(env);
+            process->setProcessChannelMode(QProcess::MergedChannels);
+            process->start(app, {"--new-window"});
+            QVERIFY(process->waitForStarted(StartMs));
+            QByteArray out;
+            QVERIFY2(QTest::qWaitFor([&] { return (out += process->readAll()).contains("not saved"); }, StartMs),
+                     out.constData());
+            QCOMPARE(process->state(), QProcess::Running);
+            QVERIFY2(!out.contains("already running"), out.constData());
+            scratch << process;
+        }
+        QCOMPARE(first.state(), QProcess::Running);
+        for (QProcess *process : std::as_const(scratch)) {
+            process->terminate();
+            QVERIFY(process->waitForFinished(StartMs));
+            QCOMPARE(process->exitStatus(), QProcess::NormalExit);
+            QCOMPARE(process->exitCode(), 0);
+            delete process;
+        }
+        // The first one heard nothing and still holds its lock.
+        const QByteArray firstOut = first.readAll();
+        QVERIFY2(!firstOut.contains("coming to the front"), firstOut.constData());
+        QVERIFY(QFileInfo::exists(lock));
+        {
+            QFile file(lock);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), lockBefore);
+        }
+        {
+            QFile file(session);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            QCOMPARE(file.readAll(), saved);
+        }
+        QVERIFY(!QFileInfo::exists(dir.filePath("state/calc/raise-request")));
+        first.terminate();
+        QVERIFY(first.waitForFinished(StartMs));
     }
 
     // SIGTERM (logout, pkill), SIGINT (Ctrl+C) and SIGHUP (the terminal

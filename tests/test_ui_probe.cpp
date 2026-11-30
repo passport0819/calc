@@ -79,7 +79,8 @@
 // "field_loan_amount"); "items" lists them. A <target> is an item, an object
 // of the window found by name ("help"), "@root" (the window) or one of the
 // objects main() hands to QML: @calc @programmer @converter @datecalc
-// @finance @session @notepad @theme.
+// @finance @session @notepad @theme @sheets (0.12.0: the other modes'
+// sheets, as "sheets" in QML).
 //
 // The script fails (and the run says where) on an unknown instruction, a
 // missing item, an "expect" that does not hold and on every QML warning.
@@ -131,6 +132,7 @@ class UiProbeTests : public UiWindow {
         if (name == "@finance") return m_finance;
         if (name == "@session") return m_session;
         if (name == "@notepad") return m_notepad;
+        if (name == "@sheets") return m_sheets;
         if (name == "@theme") return m_theme;
         if (QQuickItem *item = find(name))
             return item;
@@ -563,9 +565,9 @@ private slots:
         QVERIFY(QDir().mkpath(folder));
         writeFile(folder + "/colors.toml", "mode = \"light\"\naccent = \"#3366cc\"\nbackground = \"#fafafa\"\n"
                                            "lighter_background = \"#ffffff\"\nforeground = \"#111111\"\n"
-                                           "muted = \"#777777\"\nselection = \"#dddddd\"\nred = \"#cc0000\"\n");
+                                           "muted = \"#666666\"\nselection = \"#dddddd\"\nred = \"#cc0000\"\n");
         const int problems = play({"check @theme dark", "theme " + m_dir.filePath("light-theme"),
-                                   "check @theme !dark && background == \"#fafafa\" && muted == \"#777777\"",
+                                   "check @theme !dark && background == \"#fafafa\" && muted == \"#666666\"",
                                    "theme " + folder, "check @theme accent == \"#3366cc\"",
                                    "theme " + m_dir.filePath("nowhere")},
                                   m_dir.path());

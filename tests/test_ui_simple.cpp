@@ -545,13 +545,13 @@ private slots:
             press(key);
         QCOMPARE(display(), QString("1"));
         QVERIFY(!m_calc->error());
-        // F1 opens the list and it ends with Finance, as before.
+        // F1 opens the list; it ends with the sheets of the modes (0.12.0).
         press(Qt::Key_F1);
         QTRY_VERIFY(help->property("visible").toBool());
         press(Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
         QCOMPARE(display(), QString("1"));
-        QCOMPARE(titles.last(), QString("Finance"));
+        QCOMPARE(titles.last(), QString("Sheets and the converter's list"));
     }
 };
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QColor>
+#include <QList>
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QProcess>
@@ -75,6 +76,16 @@ public:
     // switch. Public for the UI probe, which swaps the files itself.
     void reload();
 
+    // The WCAG contrast ratio of two colours, 1 to 21 ((lighter + 0.05) /
+    // (darker + 0.05) of their relative luminance).
+    static double contrast(const QColor &a, const QColor &b);
+    // G216 (0.12.0): text that reaches `minimum` against every one of
+    // grounds. The colour itself when it does; else moved towards `toward`
+    // (or white, or black, when even that falls short) only as far as it
+    // takes.
+    static QColor readable(const QColor &text, const QList<QColor> &grounds, const QColor &toward,
+                           bool dark, double minimum = 4.5);
+
 signals:
     void changed();
 
@@ -84,6 +95,8 @@ private:
     QString m_directory;
     bool m_dark = true;
     QColor m_background{"#0e0e10"}, m_surface{"#1a1a1e"}, m_foreground{"#ffffff"}, m_muted{"#8a8a8a"};
+    // The theme's own grey; m_muted is it made readable (G216).
+    QColor m_themeMuted{"#8a8a8a"};
     QColor m_accent{"#FFD60A"}, m_selection{"#333333"}, m_error{"#ff6b6b"};
     QColor m_controlColor{"#ffffff"}, m_borderColor{"#ffffff"};
     qreal m_normalFill = 0.04, m_normalBorder = 0.4, m_hoverFill = 0.08, m_hoverBorder = 0.25;

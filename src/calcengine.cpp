@@ -2117,6 +2117,8 @@ void CalcEngine::addUnaryOperatorToHistory(int op, bool inverse) {
 
 void CalcEngine::completeHistoryLine(const QString &result, int opCode, const Real &operand) {
     m_history.prepend({tokensToText(m_tokens), result, m_currentVal, opCode, operand});
+    // 0.12.0: also into the tab shown of Simple or Scientific (ModeSheets).
+    emit calculationDone(m_history.constFirst().expression, result);
     if (m_history.size() > MaxHistoryItems)
         m_history.resize(MaxHistoryItems);
     ++m_stateRevision;

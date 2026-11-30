@@ -10,6 +10,15 @@ namespace {
 // pushes its own result further right.
 constexpr int MaxTextColumn = 60;
 
+bool anyNote(const QList<Row> &rows) {
+    for (const Row &row : rows)
+        if (!row.note.isEmpty())
+            return true;
+    return false;
+}
+
+} // namespace
+
 QString markdownCode(const QString &text) {
     if (text.isEmpty())
         return {};
@@ -53,14 +62,15 @@ QString csvField(const QString &text) {
     return QLatin1Char('"') + field + QLatin1Char('"');
 }
 
-bool anyNote(const QList<Row> &rows) {
-    for (const Row &row : rows)
-        if (!row.note.isEmpty())
-            return true;
-    return false;
+QString markdownHeading(const QString &title) {
+    QString out;
+    for (const QChar c : title) {
+        if (QStringLiteral("\\`*_[]<>#|~").contains(c))
+            out += QLatin1Char('\\');
+        out += c;
+    }
+    return QStringLiteral("## ") + out + QStringLiteral("\n\n");
 }
-
-} // namespace
 
 Format formatOf(const QString &name) {
     const QString lower = name.toLower();
@@ -103,6 +113,11 @@ QList<Row> rows(const QStringList &texts, const QVariantList &lines) {
 }
 
 QString render(const QList<Row> &rows, Format format) {
+    return render(rows, format, {QStringLiteral("Line"), QStringLiteral("Result"), QStringLiteral("Note")});
+}
+
+QString render(const QList<Row> &rows, Format format, const QStringList &titles) {
+    const QString first = titles.value(0), second = titles.value(1), third = titles.value(2);
     QString out;
     const bool notes = anyNote(rows);
     switch (format) {
@@ -127,8 +142,8 @@ QString render(const QList<Row> &rows, Format format) {
         break;
     }
     case Format::Markdown: {
-        out += notes ? QStringLiteral("| Line | Result | Note |\n| --- | ---: | --- |\n")
-                     : QStringLiteral("| Line | Result |\n| --- | ---: |\n");
+        out += notes ? QStringLiteral("| %1 | %2 | %3 |\n| --- | ---: | --- |\n").arg(first, second, third)
+                     : QStringLiteral("| %1 | %2 |\n| --- | ---: |\n").arg(first, second);
         for (const Row &row : rows) {
             out += QStringLiteral("| ") + markdownCode(row.line) + QStringLiteral(" | ") + markdownText(row.result);
             if (notes)
@@ -138,7 +153,9 @@ QString render(const QList<Row> &rows, Format format) {
         break;
     }
     case Format::Csv: {
-        out += notes ? QStringLiteral("Line,Result,Note\r\n") : QStringLiteral("Line,Result\r\n");
+        out += notes ? csvField(first) + QLatin1Char(',') + csvField(second) + QLatin1Char(',') + csvField(third)
+                           + QStringLiteral("\r\n")
+                     : csvField(first) + QLatin1Char(',') + csvField(second) + QStringLiteral("\r\n");
         for (const Row &row : rows) {
             out += csvField(row.line) + QLatin1Char(',') + csvField(row.result);
             if (notes)

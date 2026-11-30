@@ -3929,7 +3929,7 @@ private slots:
             }
         }
         QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Simple", "Scientific", "Programmer",
-                                      "Converter", "Date calculation", "Finance"}));
+                                      "Converter", "Date calculation", "Finance", "Sheets and the converter's list"}));
         // Everywhere: only what works in every mode.
         QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+6", "F1", "Esc"}));
         QVERIFY(!all["Everywhere"].contains("clear"));
@@ -3948,15 +3948,20 @@ private slots:
         QVERIFY(keys["Standard (notepad)"].indexOf("Tab / ↑ ↓ / Esc") == keys["Standard (notepad)"].indexOf("Enter") + 1);
         QVERIFY(keys["Scientific"].contains("Ctrl+M P Q R L"));
         QVERIFY(keys["Programmer"].contains("Ctrl+M P Q R L"));
-        // G154: the sheets' keys in Standard, and only there.
+        // G154: the sheets' keys in Standard, and (0.12.0) in the section of
+        // the other modes' sheets, and only there.
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+T / Ctrl+W"));
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+PgUp / Ctrl+PgDn"));
         // F-006: and bringing a closed sheet back (0.10.2).
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+Shift+T"));
         // 0.10.4 (I-002): the menu's row names it as well.
         QVERIFY(all["Standard (notepad)"].contains("⋯ — ") && all["Standard (notepad)"].contains("reopen a closed sheet"));
+        QVERIFY(keys["Sheets and the converter's list"].contains("Ctrl+T / Ctrl+W"));
+        QVERIFY(keys["Sheets and the converter's list"].contains("Ctrl+Shift+T"));
+        for (const char *mode : {"Converter", "Date calculation", "Finance"})
+            QVERIFY2(keys[mode].contains("Enter, Ctrl+Enter"), mode);
         for (const QString &title : std::as_const(titles))
-            if (title != "Standard (notepad)")
+            if (title != "Standard (notepad)" && title != "Sheets and the converter's list")
                 QVERIFY2(!all[title].contains("Ctrl+T") && !all[title].contains("Ctrl+W")
                              && !all[title].contains("Ctrl+PgUp"),
                          qPrintable(title));
@@ -4115,6 +4120,12 @@ private slots:
         press(Qt::Key_Up);
         QCOMPARE(m_converter->fromUnit(), inch);
         // Space and Enter open the list, arrows move in it, Enter chooses.
+        // The pointer rests on the window's title strip: a list opened
+        // under a resting pointer starts at the entry under it (0.12.0: the
+        // list of conversions moved the keypad, and with it the click on
+        // "7" above, under the opened list).
+        QTest::mouseMove(m_window, QPoint(m_window->width() / 2, 2));
+        settle();
         for (const Qt::Key open : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter}) {
             m_converter->setFromUnit(inch);
             press(open);

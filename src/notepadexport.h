@@ -42,5 +42,18 @@ QList<Row> rows(const QStringList &texts, const QVariantList &lines);
 // in front, so a spreadsheet shows it as text instead of running it as a
 // formula ("+ 20 %" stays what was typed).
 QString render(const QList<Row> &rows, Format format);
+// The same with other column titles (0.12.0: "Calculation", "Result",
+// "Note" for the lists of the other modes).
+QString render(const QList<Row> &rows, Format format, const QStringList &titles);
+
+// The pieces, for the lists of the other modes (SheetList):
+// text as a Markdown code span that may stand in a table cell,
+QString markdownCode(const QString &text);
+// text with Markdown's own characters escaped,
+QString markdownText(const QString &text);
+// a title as a "## " heading (with the empty line after it),
+QString markdownHeading(const QString &title);
+// one CSV field (quoted when needed, a formula start defused).
+QString csvField(const QString &text);
 
 } // namespace NotepadExport

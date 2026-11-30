@@ -927,7 +927,10 @@ private slots:
                     financeKeys += line + "\n";
             }
         }
-        QCOMPARE(titles.last(), QString("Finance"));
+        // Finance is the last mode; the sheets of the modes follow (0.12.0).
+        QCOMPARE(titles.at(titles.size() - 2), QString("Finance"));
+        QCOMPARE(titles.last(), QString("Sheets and the converter's list"));
+        QVERIFY(financeKeys.contains("Enter, Ctrl+Enter"));
         QVERIFY(everywhere.contains("Alt+1 … Alt+6") && everywhere.contains("Finance"));
         QVERIFY(financeKeys.contains("Tab / Shift+Tab") && financeKeys.contains("Ctrl+C"));
         // F-006: and the keys of 0.10.2.

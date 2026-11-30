@@ -120,6 +120,9 @@ signals:
     void inputEmptyChanged();
     // The history or the memory changed, so saveState() may differ.
     void stateChanged();
+    // A calculation of the keypad was finished and went into the history
+    // ("5 + 3 =", "8"); notepad lines do not come here (0.12.0).
+    void calculationDone(const QString &expression, const QString &result);
 
 private:
     // The number being typed, kept as text like Windows's CalcInput so that

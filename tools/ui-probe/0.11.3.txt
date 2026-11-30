@@ -55,7 +55,7 @@ expect financeFlick interactive true
 wheel financeFlick -1
 expect financeFlick contentY 57
 check financeFlick page.leftStays && column.y === 8 + 57
-check key_fincalc mapToItem(null, 0, 0).y === 49
+check key_fincalc mapToItem(flick, 0, 0).y === 8
 shot wide-40-years
 wheel financeFlick 1
 # A calculation without a plan: nothing at the right.

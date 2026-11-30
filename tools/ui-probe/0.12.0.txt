@@ -1,0 +1,140 @@
+# calc 0.12.0 in the window: sheets in Simple, Scientific, Programmer, Date
+# and Finance, each collecting its calculations as a list; the converter's
+# list of recent conversions; grey text readable on its ground.
+# bin/ui-probe tools/ui-probe/0.12.0.txt
+
+# Simple: "=" puts the calculation into the sheet shown.
+mode simple
+size 400 640
+expect sheetTab_0 text Sheet 1
+expect sheetTapeHint text Calculations finished with = are listed here
+type 2+3=
+type 5*4=
+check @root sheets.simple.entryText(0) === "2 + 3 = 5"
+check @root sheets.simple.entryText(1) === "5 × 4 = 20"
+shot simple-two-calculations
+# A second sheet, renamed by double-click (here: through the menu).
+key t+ctrl
+expect sheetTab_1 text Sheet 2
+type 7-2=
+click key_sheetmenu
+wait 300
+click sheetMenuRename
+wait 300
+key a+ctrl
+type Shopping
+key Enter
+expect sheetTab_1 text Shopping
+key PageUp+ctrl
+check @root sheets.simple.currentSheet === 0
+shot simple-two-sheets
+# Copy with results: two columns.
+click key_sheetmenu
+wait 300
+click sheetMenuCopy
+expectclipboard 2 + 3  5\n5 × 4  20\n
+expect sheetTapeStatus text Copied with results
+# Save as …: the file dialog of the system is not here; the name it would
+# hand over goes straight to the bar.
+eval sheetBar saveWithResults(Qt.url("file://$OUT/simple"), 2)
+expect sheetTapeStatus text Saved as simple.csv
+# Close the sheet with calculations: asked first; Enter closes.
+key w+ctrl
+wait 300
+expect sheetCloseQuestion text Close “Sheet 1”? Ctrl+Shift+T brings it back while calc is open.
+shot simple-close-question
+key Enter
+check @root sheets.simple.sheets.length === 1
+key t+ctrl+shift
+check @root sheets.simple.sheets.join(",") === "Sheet 1,Shopping"
+# The narrowest window: tabs, list and keys fit.
+size 320 500
+shot simple-320
+size 400 640
+
+# Scientific has sheets of its own; Ctrl+T is a new sheet there.
+mode scientific
+check @root sheets.scientific.entries.length === 0
+type 2+3*4=
+check @root sheets.scientific.entryText(0) === "2 + 3 × 4 = 14"
+key t+ctrl
+check @root sheets.scientific.sheets.length === 2
+expect display text 14
+shot scientific
+size 320 500
+shot scientific-320
+size 400 640
+
+# Programmer: the number base with the result.
+mode programmer
+key F5
+type F+1=
+check @root sheets.programmer.entryText(0) === "F + 1 = 10"
+expect sheetEntryResult text 10 HEX
+key F6
+shot programmer
+size 320 500
+shot programmer-320
+size 400 640
+
+# Date: "Add to list", Ctrl+Enter or Enter keeps the calculation shown.
+mode date
+set @datecalc differenceMode true
+eval @datecalc fromDate = new Date(2026, 10, 30)
+eval @datecalc toDate = new Date(2026, 11, 24)
+click key_keep
+check @root sheets.date.entryText(0) === "From Monday, November 30, 2026 to Thursday, December 24, 2026 = 3 weeks, 3 days (24 days)"
+eval @datecalc toDate = new Date(2026, 11, 31)
+key Enter+ctrl
+check @root sheets.date.entries.length === 2
+shot date
+size 320 500
+shot date-320
+size 400 640
+
+# Finance: Enter in a field keeps the calculation with its inputs; "Include
+# plans" adds the plan year by year to what is copied or saved.
+mode finance
+set @finance calculation 1
+click field_loan_amount
+type 12000
+key Tab
+type 0
+key Tab
+type 2
+key Enter
+check @root sheets.finance.entryText(0) === "Loan payment: Loan amount 12000, Annual rate (%) 0, Term (years) 2 = Monthly payment 500.00"
+click key_sheetmenu
+wait 300
+click sheetMenuPlans
+check @root sheets.finance.withPlans
+click key_sheetmenu
+wait 300
+click sheetMenuCopy
+clipboard
+shot finance
+size 1100 800
+shot finance-wide
+size 320 500
+shot finance-320
+size 400 640
+
+# Converter: no tabs, the recent conversions.
+mode converter 1
+absent sheetTab_0
+expect sheetListTitle text Recent conversions
+type 5
+key Enter
+check @root sheets.converter.entries.length === 1
+show
+shot converter
+size 320 500
+shot converter-320
+size 400 640
+
+# Everything is back after a restart.
+restart
+mode simple
+check @root sheets.simple.sheets.join(",") === "Sheet 1,Shopping"
+check @root sheets.date.entries.length === 2
+check @root sheets.finance.withPlans

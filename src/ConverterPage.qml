@@ -11,7 +11,12 @@ Item {
 
     signal displayMenuRequested(int field, Item item, point position)
 
+    // 0.12.0: a question of the list's "Save as …" keeps the window's keys off.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         const wasOpen = fromPicker.popup.visible || toPicker.popup.visible
         fromPicker.popup.close()
         toPicker.popup.close()
@@ -178,6 +183,27 @@ Item {
                 enabled: !converter.ratesLoading
                 onClicked: converter.refreshRates()
             }
+        }
+
+        // 0.12.0: no tabs, but the last conversions kept ("Add to list",
+        // Enter, Ctrl+Enter or copying a value), with Copy and Save as.
+        SheetBar {
+            id: sheetBar
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            Layout.topMargin: 2
+            list: sheets.converter
+            mode: "converter"
+            keepKey: true
+        }
+        SheetTape {
+            id: sheetTape
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            rows: Math.max(1, Math.min(3, Math.floor(page.height / 220)))
+            list: sheets.converter
+            bar: sheetBar
+            hint: qsTr("Enter or “Add to list” keeps the conversion shown here")
         }
 
         KeyPad {

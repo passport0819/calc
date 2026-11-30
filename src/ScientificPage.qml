@@ -16,11 +16,27 @@ Item {
     property bool trigHyperbolic: false
 
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         const wasOpen = trigFlyout.visible || functionFlyout.visible
         trigFlyout.close()
         functionFlyout.close()
         return wasOpen
     }
+
+    // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
+    // Ctrl+PgUp/PgDn) and its check for an open question.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+    function addSheet() { sheetBar.addSheet() }
+    function closeCurrentSheet() { sheetBar.closeCurrentSheet() }
+    function reopenSheet() { sheetBar.reopenSheet() }
+    function stepSheet(step) { sheetBar.stepSheet(step) }
+    // As many rows of calculations as the page has room for besides its keys.
+    // Where the number ends on the page: the history sheet of a narrow
+    // window starts below it, so the number stays in view (0.12.0: the
+    // sheets above it moved it down).
+    readonly property real numberBottom: numberDisplay.y + numberDisplay.height + 4
+    readonly property int tapeRows: Math.max(1, Math.min(4, Math.floor(page.height / 200)))
 
     function subscript(n) {
         const digits = "₀₁₂₃₄₅₆₇₈₉"
@@ -49,6 +65,25 @@ Item {
         anchors.fill: parent
         anchors.margins: 4
         spacing: 4
+
+        // 0.12.0: the sheets of this mode and the calculations of the one
+        // shown, newest at the bottom.
+        SheetBar {
+            id: sheetBar
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.scientific
+            mode: "scientific"
+        }
+        SheetTape {
+            id: sheetTape
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.scientific
+            bar: sheetBar
+            rows: page.tapeRows
+            hint: qsTr("Calculations finished with = are listed here")
+        }
 
         NumberDisplay {
             Layout.fillWidth: true

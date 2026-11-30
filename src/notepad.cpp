@@ -2282,21 +2282,6 @@ int Notepad::reopenSheet(int cursorPosition) {
     return at;
 }
 
-namespace {
-
-// A sheet's title as a Markdown heading: nothing in it is formatting.
-QString markdownHeading(const QString &title) {
-    QString out;
-    for (const QChar c : title) {
-        if (QStringLiteral("\\`*_[]<>#|~").contains(c))
-            out += QLatin1Char('\\');
-        out += c;
-    }
-    return QStringLiteral("## ") + out + QStringLiteral("\n\n");
-}
-
-} // namespace
-
 QString Notepad::exportAllText() const {
     // The sheets not shown are calculated in a notepad of their own: its
     // own slots in calc, its own retry, no AI. The notepad shown is not
@@ -2327,7 +2312,7 @@ QString Notepad::exportAllText() const {
         }
         if (!out.isEmpty())
             out += QLatin1Char('\n');
-        out += markdownHeading(sheet.title) + table;
+        out += NotepadExport::markdownHeading(sheet.title) + table;
     }
     return out;
 }

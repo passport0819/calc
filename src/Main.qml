@@ -11,7 +11,9 @@ ApplicationWindow {
     minimumWidth: 320
     minimumHeight: 500
     visible: true
-    title: "Calc"
+    // A further window (Super+Calculator, G214) says so, and Hyprland's
+    // "focus calc" rule of the Calculator key does not take it for the first.
+    title: session.scratch ? "Calc (scratch)" : "Calc"
     color: theme.background
     font.family: theme.fontFamily
     font.pixelSize: theme.fontSize
@@ -173,6 +175,17 @@ ApplicationWindow {
 
     function copyNumber() {
         copyToClipboard(activeEngine.copyText())
+        // 0.12.0: a result copied on a page without "=" was a calculation
+        // worth keeping in the list.
+        if (tabMode)
+            keepCalculation()
+    }
+
+    // 0.12.0: Date, Finance and the converter put the calculation shown
+    // into the list shown ("Add to list", Ctrl+Enter, Enter, copying).
+    function keepCalculation() {
+        if (tabMode)
+            sheets.keep(mode)
     }
 
     function copyToClipboard(text) {
@@ -198,19 +211,28 @@ ApplicationWindow {
     // the window's shortcuts acts behind it (Ctrl+V pastes into its key
     // field, not into the number).
     readonly property bool dialogOpen: aiSettings.visible || sheetDialogOpen
-    // Renaming a sheet or the question before one is closed (G154).
-    readonly property bool sheetDialogOpen: mode === "standard" && pageLoader.item !== null
-                                            && pageLoader.item.sheetDialogOpen === true
-    // The sheets' keys work while the notepad is in view, not behind help,
+    // Renaming a sheet or the question before one is closed (G154), on
+    // every page with sheets or a list (0.12.0).
+    readonly property bool sheetDialogOpen: pageLoader.item !== null && pageLoader.item.sheetDialogOpen === true
+    // Every mode but the converter has sheets (0.12.0; G154 for Standard).
+    readonly property bool sheetMode: mode !== "converter"
+    // The sheets' keys work while the page is in view, not behind help,
     // the navigation pane, the history sheet or a dialog.
-    readonly property bool sheetKeys: mode === "standard" && !dialogOpen && !help.visible && !navigation.visible
-                                      && !sheet.visible
+    readonly property bool sheetKeys: sheetMode && !dialogOpen && !help.visible && !navigation.visible
+                                      && !sheet.visible && pageLoader.item !== null
     Shortcut { sequence: "Ctrl+T"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.addSheet() }
     Shortcut {
         sequence: "Ctrl+W"
         context: Qt.ApplicationShortcut
         enabled: win.sheetKeys
-        onActivated: pageLoader.item.closeSheet(notepad.currentSheet)
+        onActivated: pageLoader.item.closeCurrentSheet()
+    }
+    // 0.12.0: keeps the calculation shown where there is no "=".
+    Shortcut {
+        sequences: ["Ctrl+Return", "Ctrl+Enter"]
+        context: Qt.ApplicationShortcut
+        enabled: win.tabMode && !win.dialogOpen && !help.visible && !navigation.visible
+        onActivated: win.keepCalculation()
     }
     Shortcut {
         sequence: "Ctrl+Shift+Backspace"
@@ -252,7 +274,10 @@ ApplicationWindow {
         sequence: "Ctrl+Shift+C"
         context: Qt.ApplicationShortcut
         enabled: win.mode === "converter" && !win.dialogOpen
-        onActivated: win.copyToClipboard(converter.copyConverted())
+        onActivated: {
+            win.copyToClipboard(converter.copyConverted())
+            win.keepCalculation()
+        }
     }
     Shortcut {
         sequences: [StandardKey.Paste]
@@ -300,8 +325,20 @@ ApplicationWindow {
             // for a calculator engine.
             if (win.mode === "standard")
                 return
-            if (win.activeEngine.handleKey(event.key, event.text, event.modifiers))
+            if (win.activeEngine.handleKey(event.key, event.text, event.modifiers)) {
                 event.accepted = true
+                return
+            }
+            // 0.12.0: Enter, where it has no other job, keeps the date
+            // calculation or the conversion shown in the list. Not when a
+            // tab stop has the keyboard: it hands its keys here first, and
+            // Enter opens its list or calendar.
+            if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & ~Qt.KeypadModifier) === Qt.NoModifier
+                    && (win.mode === "date" || win.mode === "converter") && win.activeFocusItem === keyHandler) {
+                if (!event.isAutoRepeat)
+                    win.keepCalculation()
+                event.accepted = true
+            }
         }
 
         // Top bar: navigation, the mode's name, and History when there is no
@@ -339,7 +376,8 @@ ApplicationWindow {
                 objectName: "modeTitle"
                 anchors.left: navButton.right
                 anchors.leftMargin: 8
-                anchors.right: historyButton.visible ? historyButton.left : parent.right
+                anchors.right: scratchNote.visible ? scratchNote.left
+                             : historyButton.visible ? historyButton.left : parent.right
                 anchors.rightMargin: 8
                 height: parent.height
                 text: win.modeTitle
@@ -350,6 +388,23 @@ ApplicationWindow {
                 elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
+            }
+
+            // G214: a further window keeps nothing; it says so.
+            Label {
+                id: scratchNote
+                objectName: "scratchNote"
+                visible: session.scratch
+                anchors.right: historyButton.visible ? historyButton.left : parent.right
+                anchors.rightMargin: 8
+                height: parent.height
+                text: qsTr("not saved")
+                color: theme.muted
+                font.pixelSize: Math.round(theme.fontSize * 0.95)
+                verticalAlignment: Text.AlignVCenter
+                ToolTip.visible: scratchHover.hovered
+                ToolTip.text: qsTr("A further window: it started empty and keeps nothing when it closes")
+                HoverHandler { id: scratchHover }
             }
 
             CalcKey {
@@ -480,9 +535,10 @@ ApplicationWindow {
             // The number as Ctrl+C copies it, or the converted value as
             // Ctrl+Shift+C does.
             onTriggered: {
-                if (displayMenu.field >= 0 && converter.activeField !== displayMenu.field)
+                if (displayMenu.field >= 0 && converter.activeField !== displayMenu.field) {
                     win.copyToClipboard(converter.copyConverted())
-                else
+                    win.keepCalculation()
+                } else
                     win.copyNumber()
             }
         }
@@ -695,7 +751,10 @@ ApplicationWindow {
         focus: false
         padding: 4
         x: 0
-        y: Math.round(win.height * 0.3)
+        // Below the number, which stays in view (0.12.0: the sheets above
+        // it may push it lower than 30 % of the window).
+        y: Math.round(Math.min(win.height * 0.6, Math.max(win.height * 0.3,
+                                content.y + (pageLoader.item?.numberBottom ?? 0))))
         width: win.width
         height: win.height - y
         closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape

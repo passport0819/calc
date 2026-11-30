@@ -9,10 +9,50 @@ Item {
     id: page
 
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         const wasOpen = calculationPicker.popup.visible || compoundingPicker.popup.visible
         calculationPicker.popup.close()
         compoundingPicker.popup.close()
         return wasOpen
+    }
+
+    // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
+    // Ctrl+PgUp/PgDn) and its check for an open question.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+    function addSheet() { sheetBar.addSheet() }
+    function closeCurrentSheet() { sheetBar.closeCurrentSheet() }
+    function reopenSheet() { sheetBar.reopenSheet() }
+    function stepSheet(step) { sheetBar.stepSheet(step) }
+
+    // 0.12.0: the sheets of finance calculations above the page; "Add to
+    // list", Ctrl+Enter or Enter in a field keeps the calculation shown,
+    // with its inputs (its plan goes with it on request: "Include plans").
+    Column {
+        id: sheetArea
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 4
+        spacing: 4
+        SheetBar {
+            id: sheetBar
+            width: parent.width
+            height: implicitHeight
+            list: sheets.finance
+            mode: "finance"
+            keepKey: true
+            plansItem: true
+        }
+        SheetTape {
+            id: sheetTape
+            width: parent.width
+            height: implicitHeight
+            rows: Math.max(1, Math.min(3, Math.floor(page.height / 220)))
+            list: sheets.finance
+            bar: sheetBar
+            hint: qsTr("“Add to list”, Ctrl+Enter or Enter in a field keeps the calculation shown here")
+        }
     }
 
     // Brings a field reached with Tab into view when the page scrolls;
@@ -132,7 +172,10 @@ Item {
     Flickable {
         id: flick
         objectName: "financeFlick"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.top: sheetArea.bottom
         clip: true
         contentWidth: width
         contentHeight: (page.sideBySide || !page.planShown

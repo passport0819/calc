@@ -351,6 +351,8 @@ Item {
         sheetRename.index = index
         sheetRename.open()
     }
+    // Ctrl+W (0.12.0: the window asks every page the same way).
+    function closeCurrentSheet() { closeSheet(notepad.currentSheet) }
     // A sheet with text in it is closed only after asking; the last one stays.
     function closeSheet(index) {
         if (notepad.sheets.length <= 1 || index < 0 || index >= notepad.sheets.length)

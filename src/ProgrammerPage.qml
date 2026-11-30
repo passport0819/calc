@@ -14,11 +14,27 @@ Item {
     property bool bitPad: false
 
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         const wasOpen = bitwiseFlyout.visible || shiftFlyout.visible
         bitwiseFlyout.close()
         shiftFlyout.close()
         return wasOpen
     }
+
+    // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
+    // Ctrl+PgUp/PgDn) and its check for an open question.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+    function addSheet() { sheetBar.addSheet() }
+    function closeCurrentSheet() { sheetBar.closeCurrentSheet() }
+    function reopenSheet() { sheetBar.reopenSheet() }
+    function stepSheet(step) { sheetBar.stepSheet(step) }
+    // As many rows of calculations as the page has room for besides its keys.
+    // Where the number ends on the page: the history sheet of a narrow
+    // window starts below it, so the number stays in view (0.12.0: the
+    // sheets above it moved it down).
+    readonly property real numberBottom: numberDisplay.y + numberDisplay.height + 4
+    readonly property int tapeRows: Math.max(1, Math.min(4, Math.floor(page.height / 200)))
 
     readonly property real rowHeight: Math.round(theme.fontSize * 2.5)
     readonly property bool rotating: programmer.shiftMode === "rotate" || programmer.shiftMode === "rotatecarry"
@@ -28,7 +44,27 @@ Item {
         anchors.margins: 4
         spacing: 4
 
+        // 0.12.0: the sheets of this mode and the calculations of the one
+        // shown, newest at the bottom.
+        SheetBar {
+            id: sheetBar
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.programmer
+            mode: "programmer"
+        }
+        SheetTape {
+            id: sheetTape
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.programmer
+            bar: sheetBar
+            rows: page.tapeRows
+            hint: qsTr("Calculations finished with = are listed here")
+        }
+
         NumberDisplay {
+            id: numberDisplay
             Layout.fillWidth: true
             Layout.preferredHeight: Math.round(Math.max(theme.fontSize * 4.5, Math.min(theme.fontSize * 9, page.height * 0.16)))
             maximumSize: theme.fontSize * 3.4

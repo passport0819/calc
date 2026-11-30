@@ -59,6 +59,21 @@ current Omarchy theme and following theme changes live.
   time, power, data, pressure and angle. `Ctrl+Shift+C` copies the
   converted value; a right-click on a value offers Copy and Paste.
 
+**Sheets in every mode** (since 0.12.0): Simple, Scientific, Programmer, Date
+calculation and Finance have tabs as the notepad has, each mode its own. A
+sheet collects its calculations as a list under the tabs (`2 + 3 = 5`):
+every `=` on a keypad, and on the date and finance pages what "Add to list",
+`Ctrl+Enter`, `Enter` or copying the result keeps (with its dates or its
+inputs). The menu `⋯` copies the sheet with its results or saves it as
+text, a Markdown table or CSV, or saves all sheets; Finance can add each
+calculation's plan year by year. The converter has no tabs but keeps the
+last 50 conversions (`5 km = 3.107 mi`) the same way.
+
+**A further window**: `calc --new-window` (on Omarchy `Super` with the
+Calculator key) opens another Calc beside the first, as a scratch pad: it
+starts empty and keeps nothing when it closes; the first window keeps
+everything.
+
 **Keep on top** (navigation pane → Settings) keeps the window above the
 others: on Hyprland through `hyprctl` (the window floats and is pinned), on
 X11 through the window hint; other Wayland desktops do not allow it. It is
@@ -142,7 +157,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.11.4); the help (`F1`) ends with it
+`calc --version` prints the version (0.12.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -170,8 +185,9 @@ are open they have the keyboard.
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Simple, Scientific, Programmer, Converter) |
 | `Ctrl+Shift+C` | Copy the converted value (Converter) |
 | `Tab`, `Shift+Tab` | To the menu button and the unit lists (Converter; arrows choose, Space or Enter opens) and through the date and finance pages |
-| `Ctrl+T`, `Ctrl+W`, `Ctrl+PgUp`, `Ctrl+PgDn` | New sheet, close the sheet, the sheet before, the next sheet (Standard) |
-| `Ctrl+Shift+T` | Bring back the sheet closed last, while calc is open (Standard) |
+| `Ctrl+T`, `Ctrl+W`, `Ctrl+PgUp`, `Ctrl+PgDn` | New sheet, close the sheet, the sheet before, the next sheet (every mode but the converter; in Scientific instead of tanh) |
+| `Ctrl+Shift+T` | Bring back the sheet closed last, while calc is open (every mode but the converter) |
+| `Ctrl+Enter`, `Enter` | Add the calculation shown to the list (Date calculation, Finance, Converter; `Enter` where no field or list takes it) |
 | `Ctrl+Shift+Backspace` | Clear the fields of the calculation shown (Finance) |
 | `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
