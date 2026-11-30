@@ -356,3 +356,14 @@
 - Ships with the next version; the package 0.11.4 is not rebuilt.
 - Next: 0.12.0 (sheets in every mode but the converter, a list of recent
   conversions, more windows), gates G210 to G215.
+
+## The UI probe takes a real theme's colours
+
+- `theme <folder>` in a probe script copies `colors.toml` and `shell.toml`
+  of another theme (or of Omarchy's state folder, with the theme in
+  "theme/") into the probe's theme folder and reloads it; the next script
+  starts in the test theme again. `Theme::reload` is public for it.
+  `UiProbeTests::themeComesFromAFolder` failed first.
+- No shipped script uses it: a script that names a real theme only plays
+  where that theme is.
+- `build/triple.sh v0114p` three times 3812 / 0 / 6.

@@ -71,12 +71,14 @@ public:
     static QString readValue(const QString &toml, const QString &section, const QString &key);
     // Hyprland's event socket for the running instance, empty without one.
     static QString hyprlandEventSocket();
+    // Reads the theme folder now; the folder watcher calls it after a theme
+    // switch. Public for the UI probe, which swaps the files itself.
+    void reload();
 
 signals:
     void changed();
 
 private:
-    void reload();
     void refreshRounding();
 
     QString m_directory;

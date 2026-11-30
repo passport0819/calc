@@ -66,6 +66,12 @@
 //   expectclipboard <text>    fail unless the clipboard holds this ("\n"
 //                             for a line break, "\t" for a tab)
 //   shot <name>               write <name>.png to the output directory
+//   theme <folder>            take the colours of another theme: a folder
+//                             with colors.toml (and shell.toml), or one
+//                             with them in "theme/" (Omarchy's state
+//                             folder, ~/.local/state/omarchy/current).
+//                             Only those two files are read; the next
+//                             script starts in the test theme again
 //
 // "$OUT" in a line stands for the output directory.
 //
@@ -428,6 +434,27 @@ class UiProbeTests : public UiWindow {
         } else if (word == "shot") {
             if (!needs(1)) return;
             shot(words.at(0), directory);
+        } else if (word == "theme") {
+            if (!needs(1)) return;
+            QString from = rest.trimmed();
+            if (from.startsWith("~/"))
+                from = QDir::homePath() + from.mid(1);
+            if (!QFileInfo::exists(from + "/colors.toml") && QFileInfo::exists(from + "/theme/colors.toml"))
+                from += "/theme";
+            if (!QFileInfo::exists(from + "/colors.toml")) {
+                problem(QStringLiteral("no colors.toml in %1").arg(rest.trimmed()));
+                return;
+            }
+            // Only the two files calc reads for its colours and controls.
+            for (const char *name : {"colors.toml", "shell.toml"}) {
+                const QString target = m_dir.filePath(QStringLiteral("theme/theme/") + name);
+                QFile::remove(target);
+                if (QFileInfo::exists(from + '/' + name))
+                    QFile::copy(from + '/' + name, target);
+            }
+            m_theme->reload();
+            settle();
+            say(QStringLiteral("  colours of %1 (%2)").arg(QDir::cleanPath(from), m_theme->dark() ? "dark" : "light"));
         } else {
             problem(QStringLiteral("unknown instruction \"%1\"").arg(word));
         }
@@ -525,6 +552,30 @@ private slots:
                                      "  !! the clipboard holds 7, expected 8",
                                      "  ok: display.text = 7\n12 problem(s)"})
             QVERIFY2(log.contains(QString::fromUtf8(expected)), qPrintable(log));
+    }
+
+    // "theme" takes the colours of another theme folder (an Omarchy theme,
+    // or its state folder with the theme in "theme/"), so a look can be
+    // checked in the colours someone really uses; nothing else is read. The
+    // next script starts in the test theme again.
+    void themeComesFromAFolder() {
+        const QString folder = m_dir.filePath("light-theme/theme");
+        QVERIFY(QDir().mkpath(folder));
+        writeFile(folder + "/colors.toml", "mode = \"light\"\naccent = \"#3366cc\"\nbackground = \"#fafafa\"\n"
+                                           "lighter_background = \"#ffffff\"\nforeground = \"#111111\"\n"
+                                           "muted = \"#777777\"\nselection = \"#dddddd\"\nred = \"#cc0000\"\n");
+        const int problems = play({"check @theme dark", "theme " + m_dir.filePath("light-theme"),
+                                   "check @theme !dark && background == \"#fafafa\" && muted == \"#777777\"",
+                                   "theme " + folder, "check @theme accent == \"#3366cc\"",
+                                   "theme " + m_dir.filePath("nowhere")},
+                                  m_dir.path());
+        QVERIFY(!QTest::currentTestFailed());
+        const QString log = m_log.join('\n');
+        QCOMPARE(problems, 1);
+        QVERIFY2(log.contains("  colours of " + m_dir.filePath("light-theme/theme") + " (light)\n"), qPrintable(log));
+        QVERIFY2(log.contains("  !! no colors.toml in " + m_dir.filePath("nowhere")), qPrintable(log));
+        // The next window has the test theme again.
+        QCOMPARE(play({"check @theme dark && background == \"#101014\""}, m_dir.path()), 0);
     }
 
     // The scripts that come with calc (tools/ui-probe) stay true: each one
