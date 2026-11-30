@@ -342,3 +342,17 @@
   nothing above line 211, so part of the file seems to go unchecked. Not
   looked into further.
 - Next step: `bin/package` outside the sandbox. No push.
+
+## After 0.11.4: qmllint checks StandardPage.qml whole again
+
+- qmllint 6.12 cannot compile a loop inside a binding ("Instruction
+  generate_SetUnwindHandler not implemented" with `--compiler warning`) and
+  then left 56 warnings of other bindings of the file unreported. The menu's
+  `entryWidth` uses `reduce` now, same result; all 243 warnings of 0.11.3
+  are back, plus the new lines, all "unqualified". FinancePage's fewer
+  warnings are real (the plan row is the component `PlanRow`).
+- `UiTests::resultMenuShowsWholeNumbers`, `::resultMenuShowsAs` green;
+  `build/triple.sh v0114q` three times 3811 / 0 / 6.
+- Ships with the next version; the package 0.11.4 is not rebuilt.
+- Next: 0.12.0 (sheets in every mode but the converter, a list of recent
+  conversions, more windows), gates G210 to G215.

@@ -212,10 +212,11 @@ Item {
         onClosed: editor.forceActiveFocus()
         // 0.11.4: as wide as its longest entry needs, and at most as wide
         // as the page, so a result with 16 digits shows whole.
+        // No loop here: qmllint 6.12 cannot compile a loop in a binding and
+        // then leaves dozens of other bindings of this file unchecked.
         readonly property real entryWidth: {
-            let widest = 0
-            for (const e of page.resultMenuEntries)
-                widest = Math.max(widest, resultMenuFont.advanceWidth(e.label) + 12 + resultMenuFont.advanceWidth(e.result))
+            const widest = page.resultMenuEntries.reduce((w, e) =>
+                Math.max(w, resultMenuFont.advanceWidth(e.label) + 12 + resultMenuFont.advanceWidth(e.result)), 0)
             return Math.ceil(widest) + resultMenuCopy.leftPadding + resultMenuCopy.rightPadding
                    + leftPadding + rightPadding + 2
         }
