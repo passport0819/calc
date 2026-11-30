@@ -210,14 +210,30 @@ Item {
         padding: 4
         Material.roundedScale: theme.radius
         onClosed: editor.forceActiveFocus()
+        // 0.11.4: as wide as its longest entry needs, and at most as wide
+        // as the page, so a result with 16 digits shows whole.
+        readonly property real entryWidth: {
+            let widest = 0
+            for (const e of page.resultMenuEntries)
+                widest = Math.max(widest, resultMenuFont.advanceWidth(e.label) + 12 + resultMenuFont.advanceWidth(e.result))
+            return Math.ceil(widest) + resultMenuCopy.leftPadding + resultMenuCopy.rightPadding
+                   + leftPadding + rightPadding + 2
+        }
+        FontMetrics {
+            id: resultMenuFont
+            font.family: theme.fontFamily
+            font.pixelSize: Math.round(theme.fontSize * 1.1)
+        }
         background: Rectangle {
-            implicitWidth: Math.round(theme.fontSize * 19)
+            implicitWidth: Math.max(Math.round(theme.fontSize * 19),
+                                    Math.min(resultMenu.entryWidth, page.width - 8))
             color: theme.surface
             radius: Math.min(8, theme.radius)
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
         MenuItem {
+            id: resultMenuCopy
             objectName: "resultMenuCopy"
             text: qsTr("Copy result")
             onTriggered: page.copyRequested(page.resultMenuText)
@@ -244,7 +260,17 @@ Item {
                         text: resultEntry.modelData.result
                         color: theme.muted
                         font.pixelSize: Math.round(theme.fontSize * 1.1)
-                        elide: Text.ElideMiddle
+                        // Whole, never "…" (a number cut short hides
+                        // digits): where even the widest menu is too
+                        // narrow it gets smaller, and past 0.7 of the size
+                        // it goes onto a second line (64 binary digits).
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: Math.max(6, Math.round(font.pixelSize * 0.7))
+                        wrapMode: Text.WrapAnywhere
+                        elide: Text.ElideNone
+                        // As high as what is drawn: the implicit height of
+                        // a text made smaller is that of its lines at full size.
+                        Layout.preferredHeight: Math.ceil(contentHeight)
                     }
                 }
                 Accessible.name: qsTr("Show as %1: %2").arg(modelData.label).arg(modelData.result)
@@ -1134,19 +1160,26 @@ Item {
                     onClicked: notepad.askAgain(notepad.cursorLine)
                 }
 
-                // A remembered answer that decided this line, and a way to take it back.
+                // An answer that decided this line, and a way to take it
+                // back: an "always" one for every line, one given for this
+                // line (0.11.4) for this line. The question comes back.
                 Repeater {
                     model: infoBar.remembered
                     CalcKey {
                         required property var modelData
-                        command: "forget_" + modelData.key
+                        command: (modelData.once ? "unanswer_" : "forget_") + modelData.key
                         kind: "flat"
                         text: modelData.label + "  ✕"
                         textScale: 0.85
                         width: Math.min(implicitContentWidth + 16, actions.width)
                         height: Math.round(theme.fontSize * 1.8)
-                        Accessible.name: qsTr("Forget: %1").arg(modelData.label)
-                        onClicked: notepad.forget(modelData.key)
+                        Accessible.name: (modelData.once ? qsTr("Ask again: %1") : qsTr("Forget: %1")).arg(modelData.label)
+                        onClicked: {
+                            if (modelData.once)
+                                notepad.unanswer(notepad.cursorLine, modelData.key)
+                            else
+                                notepad.forget(modelData.key)
+                        }
                     }
                 }
             }

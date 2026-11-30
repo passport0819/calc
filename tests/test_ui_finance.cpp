@@ -307,6 +307,98 @@ private slots:
         unfocus();
     }
 
+    // 0.11.4: scrolled past, the plan's column titles stay at the top of
+    // the page, each over its column, beside the fields and below them.
+    void planTitlesStayWhenScrolling_data() {
+        QTest::addColumn<int>("width");
+        QTest::newRow("beside the fields") << 760;
+        QTest::newRow("below the result") << 400;
+    }
+    void planTitlesStayWhenScrolling() {
+        QFETCH(int, width);
+        setMode("finance");
+        unfocus();
+        resize(width, 640);
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "5"}, {"loan.years", "60"}});
+        QVERIFY(m_finance->ok());
+        settle();
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        const auto named = [this](const QString &name) {
+            QList<QQuickItem *> items;
+            for (QQuickItem *item : allItems())
+                if (item->objectName() == name && item->isVisible())
+                    items << item;
+            return items;
+        };
+        const auto said = [](const QRectF &r) {
+            return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+        };
+        // At the top the plan shows its own titles and nothing is pinned.
+        QVERIFY(!find("financePlanHead"));
+        const QList<QQuickItem *> cells = named("financePlanCell");
+        QCOMPARE(cells.size(), 62 * 4);
+        QStringList titles;
+        for (int i = 0; i < 4; ++i)
+            titles << cells.at(i)->property("text").toString();
+        QCOMPARE(titles.at(0), QString("Year"));
+
+        // Scrolled into the plan: the titles are at the top of the page.
+        const QRectF page = scene(flick());
+        const qreal last = flick()->property("contentHeight").toReal() - flick()->height();
+        // Not yet where the plan's own titles are still in view.
+        const qreal planTop = scene(find("financePlan")).top() - page.top();
+        QVERIFY2(planTop + 150 < last, qPrintable(QString("%1 of %2").arg(planTop).arg(last)));
+        if (planTop > 20) {
+            flick()->setProperty("contentY", planTop - 10);
+            settle();
+            QVERIFY(!find("financePlanHead"));
+        }
+        flick()->setProperty("contentY", planTop + 150);
+        settle();
+        QQuickItem *head = find("financePlanHead");
+        QVERIFY(head);
+        const QRectF bar = scene(head);
+        QVERIFY2(qAbs(bar.top() - page.top()) <= 0.5, qPrintable(said(bar) + " / " + said(page)));
+        // Nothing of the rows under it shows through.
+        QCOMPARE(head->property("color").value<QColor>().alpha(), 255);
+        QVERIFY(head->z() > 0);
+        const QList<QQuickItem *> pinned = named("financePlanHeadCell");
+        QCOMPARE(pinned.size(), 4);
+        for (int i = 0; i < 4; ++i) {
+            QCOMPARE(pinned.at(i)->property("text").toString(), titles.at(i));
+            // Over its column: the sides of the cells of a row below.
+            const QRectF title = scene(pinned.at(i));
+            const QRectF below = scene(cells.at(4 * 30 + i));
+            QVERIFY2(qAbs(title.left() - below.left()) <= 0.5 && qAbs(title.right() - below.right()) <= 0.5,
+                     qPrintable(said(title) + " / " + said(below)));
+            QVERIFY2(bar.adjusted(-0.5, -0.5, 0.5, 0.5).contains(title), qPrintable(said(title) + " / " + said(bar)));
+            QCOMPARE(pinned.at(i)->property("color"), cells.at(i)->property("color"));
+            // As large as the titles in the plan.
+            QCOMPARE(pinned.at(i)->property("fontInfo").value<QJSValue>().property("pixelSize").toInt(),
+                     cells.at(i)->property("fontInfo").value<QJSValue>().property("pixelSize").toInt());
+        }
+        checkGeometry(QString("%1x640, titles pinned").arg(width), true);
+
+        // At the plan's end they are still there, above the last years, and
+        // lie over nothing that comes after the plan.
+        flick()->setProperty("contentY", last);
+        settle();
+        head = find("financePlanHead");
+        QVERIFY(head);
+        QVERIFY2(qAbs(scene(head).top() - page.top()) <= 0.5, qPrintable(said(scene(head))));
+        const QRectF total = scene(cells.at(4 * 61));
+        QVERIFY2(total.top() >= scene(head).bottom() && total.bottom() <= 640, qPrintable(said(total)));
+        const QRectF assumption = scene(find("financeAssumption"));
+        QVERIFY2(!assumption.intersects(scene(head)), qPrintable(said(assumption) + " / " + said(scene(head))));
+
+        // Back at the top: the plan's own titles again.
+        flick()->setProperty("contentY", 0);
+        settle();
+        QVERIFY(!find("financePlanHead"));
+        m_finance->clear();
+        unfocus();
+    }
+
     // Tab walks menu button → calculation list → fields → menu button; the
     // keyboard types into the field it is in, with a decimal comma.
     void typingAndTabOrder() {

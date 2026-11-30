@@ -73,7 +73,8 @@ class Notepad : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
     // One map per line: state, result, number, readAs, message, name,
-    // questions [{key, subject, options, labels}], remembered [{key, label}].
+    // questions [{key, subject, options, labels}], remembered [{key, label,
+    // once}] (once: an answer given for this line only).
     Q_PROPERTY(QVariantList lines READ lines NOTIFY linesChanged)
     Q_PROPERTY(int cursorLine READ cursorLine WRITE setCursorLine NOTIFY cursorLineChanged)
     // The map of the line with the cursor.
@@ -149,6 +150,9 @@ public:
     Q_INVOKABLE void answer(int line, const QString &key, const QString &option, bool always);
     // Takes back an "always" answer; the question comes back.
     Q_INVOKABLE void forget(const QString &key);
+    // 0.11.4: takes back a "this time" answer of a line; that line asks
+    // again (or goes by the "always" answer, where there is one).
+    Q_INVOKABLE void unanswer(int line, const QString &key);
     Q_INVOKABLE QStringList rememberedKeys() const { return m_always.keys(); }
 
     // Exchange rates changed: every line is calculated again.

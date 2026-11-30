@@ -34,6 +34,42 @@ Item {
         elide: Text.ElideRight
     }
 
+    // One row of the plan year by year: its cells in the table's columns.
+    // The titles pinned to the top of the page are such a row too.
+    component PlanRow: Row {
+        id: planRow
+        property Item table
+        property var cells: []
+        property bool head: false
+        property bool total: false
+        property string cellName: "financePlanCell"
+        spacing: table.gap
+        // The row is as high as its text at full size, and an amount made
+        // smaller stands on the same line; one that still wraps makes its
+        // row taller.
+        height: Math.max(table.lineHeight, Math.ceil(childrenRect.y + childrenRect.height))
+        Repeater {
+            model: planRow.table.columns
+            Label {
+                required property int index
+                objectName: planRow.cellName
+                y: Math.round(planRow.table.ascent - baselineOffset)
+                width: index === 0 ? planRow.table.firstWidth : planRow.table.cellWidth
+                // As high as what is drawn: the implicit height of an
+                // amount made smaller is that of its two lines at full size.
+                height: Math.ceil(contentHeight)
+                horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
+                text: String(planRow.cells[index] ?? "")
+                color: planRow.head ? theme.muted : theme.foreground
+                font.pixelSize: planRow.table.cellSize
+                font.weight: planRow.total ? Font.DemiBold : Font.Normal
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Math.max(6, Math.round(planRow.table.cellSize * 0.5))
+                wrapMode: Text.WrapAnywhere
+            }
+        }
+    }
+
     readonly property real columnWidth: theme.fontSize * 26
     // What the page has beside its margins and the scroll bar's strip.
     readonly property real available: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
@@ -315,46 +351,52 @@ Item {
                 }
                 readonly property real cellWidth: columns > 1 ? Math.max(1, (width - firstWidth - gap * (columns - 1)) / (columns - 1)) : width
 
+                // What a row needs of the font, for the rows here and the
+                // pinned titles (PlanRow sees no id of this page).
+                readonly property real lineHeight: Math.ceil(planFont.height)
+                readonly property real ascent: planFont.ascent
+
                 FontMetrics { id: planFont; font.family: theme.fontFamily; font.pixelSize: planTable.cellSize; font.weight: Font.DemiBold }
 
                 Repeater {
                     model: planTable.rows.length
-                    Row {
-                        id: planRow
+                    PlanRow {
                         required property int index
-                        readonly property var cells: planTable.rows[index] ?? []
-                        readonly property bool head: index === 0
-                        readonly property bool total: index === planTable.rows.length - 1
-                        spacing: planTable.gap
-                        // The row is as high as its text at full size, and
-                        // an amount made smaller stands on the same line;
-                        // one that still wraps makes its row taller.
-                        height: Math.max(Math.ceil(planFont.height), Math.ceil(childrenRect.y + childrenRect.height))
-                        Repeater {
-                            model: planTable.columns
-                            Label {
-                                required property int index
-                                objectName: "financePlanCell"
-                                y: Math.round(planFont.ascent - baselineOffset)
-                                width: index === 0 ? planTable.firstWidth : planTable.cellWidth
-                                // As high as what is drawn: the implicit
-                                // height of an amount made smaller is that of
-                                // its two lines at full size.
-                                height: Math.ceil(contentHeight)
-                                horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
-                                text: String(planRow.cells[index] ?? "")
-                                color: planRow.head ? theme.muted : theme.foreground
-                                font.pixelSize: planTable.cellSize
-                                font.weight: planRow.total ? Font.DemiBold : Font.Normal
-                                fontSizeMode: Text.HorizontalFit
-                                minimumPixelSize: Math.max(6, Math.round(planTable.cellSize * 0.5))
-                                wrapMode: Text.WrapAnywhere
-                            }
-                        }
+                        table: planTable
+                        cells: planTable.rows[index] ?? []
+                        head: index === 0
+                        total: index === planTable.rows.length - 1
                     }
                 }
             }
 
+        }
+
+        // 0.11.4: scrolled past, the plan's titles stay at the top of the
+        // page, over the years passing under them, as long as rows of the
+        // plan are below them.
+        Rectangle {
+            id: planHead
+            objectName: "financePlanHead"
+            readonly property real tableTop: planPart.y + planTable.y
+            visible: page.planShown && flick.contentY > tableTop
+                     && flick.contentY + height < tableTop + planTable.height
+            x: planPart.x + planTable.x
+            y: flick.contentY
+            z: 1
+            width: planTable.width
+            height: pinnedTitles.height + 6
+            color: theme.background
+            PlanRow {
+                id: pinnedTitles
+                y: 3
+                table: planTable
+                cells: finance.planHeader
+                head: true
+                cellName: "financePlanHeadCell"
+            }
+            // Read once, in the plan itself.
+            Accessible.ignored: true
         }
 
         // What the calculation assumes: last in the narrow window, under the

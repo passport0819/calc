@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.11.3.
+This spec describes calc 0.11.4.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -184,7 +184,7 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.11.3" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.11.4" and exits without opening a
   window or touching the session. The version is named once, in
   `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.2".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
@@ -814,6 +814,11 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
 Answers: "this time" holds for that line (by its text, saved in the session);
 "always" holds for every line and is kept in
 `$XDG_CONFIG_HOME/calc/settings.json` (`freetext.always`, 0600).
+Since 0.11.4 an answer given for one line shows under that line's reading
+like an "always" one, as "this line: …  ✕", and the click takes it back for
+that line (`Notepad::unanswer`): the line asks again, or goes by the
+"always" answer where there is one. Before, such an answer could only be
+left behind by changing the line's text.
 
 ### Keys
 
@@ -966,7 +971,12 @@ mm/h, so a speed is offered no lengths). A line that already has such a
 conversion is also offered "Decimal", the plain number without it. Each
 entry shows the result it gives and is only there when calc calculates one
 that differs from what the line shows and from the entries before it; at
-most 12 entries. Choosing one writes the conversion into the line as text
+most 12 entries. Since 0.11.4 the menu is as wide as its longest entry
+needs (at least 19 times the font size, at most the page less 8 px) and
+shows every result whole: where even that is too narrow the result gets
+smaller, down to 0.7 of the menu's size, and past that goes onto a second
+line (64 binary digits at 320 px); never "…" (before, 16 digits were cut
+in the middle). Choosing one writes the conversion into the line as text
 ("5 km" becomes "5 km in mi"): after what the line calculates, in front of
 a comment, in place of a conversion that is already there and of a trailing
 "=". "5 in cm" answered as inches converts "5 in": a new unit goes behind
@@ -1623,6 +1633,9 @@ shown.
   they fit into the window themselves. A narrow window is as before: the
   plan under the result, the assumptions last. Without a plan the right
   side stays empty.
+- Since 0.11.4 the plan's titles (Year, Interest, …) stay at the top of the
+  page once they are scrolled past, each over its column, in the wide and
+  in the narrow window, as long as rows of the plan are below them.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
   (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount

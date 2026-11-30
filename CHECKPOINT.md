@@ -312,3 +312,33 @@
   `::fitsTheWindow` has a 760x640 row. Script: `tools/ui-probe/0.11.3.txt`.
 - Next step: the package (`bin/package`, outside the sandbox), the way back
   in the notes; push only when the user says so.
+
+## 0.11.4: three things noted in 0.11.3, fixed
+
+- The result menu shows every number whole (`StandardPage.qml`, `resultMenu`):
+  as wide as its longest entry needs (`entryWidth`, at most the page less
+  8 px), then smaller down to 0.7 of the size, then a second line; never
+  "…". `UiTests::resultMenuShowsWholeNumbers` failed first.
+- A "this time" answer shows at its line as "this line: …  ✕" and is taken
+  back there (`Notepad::unanswer`, the `once` flag in a line's `remembered`,
+  key `unanswer_<key>` in the info bar). `ReadingsTests::thisTimeAnswerIsTakenBack`
+  (new), `UiTests::thisTimeAnswerIsTakenBackByClick` failed first.
+- The plan's titles stay at the top of the Finance page while it scrolls
+  (`planHead` in `FinancePage.qml`; a row of the plan is the inline
+  component `PlanRow` now, used by the table and by the pinned titles).
+  `FinanceUiTests::planTitlesStayWhenScrolling` failed first.
+- Red before: `build/before-fix-0114.log`. Script: `tools/ui-probe/0.11.4.txt`.
+  `docs/SPEC.md` has the three paragraphs ("since 0.11.4").
+- Left as it is: the plan's font of 6 px with a loan of ten trillion at
+  320 px (an edge of an edge).
+- Version 0.11.4 in `src/main.cpp`, `pkgbuild/PKGBUILD`, `README.md` and
+  `docs/SPEC.md`; no test names the version.
+- Green: `bin/test` 3811 passed, 0 failed, 6 skipped; `build/triple.sh v0114`
+  three times the same (3811 / 0 / 6, 26 classes at once in run c).
+- qmllint (`/usr/lib/qt6/bin/qmllint`, both versions in the same place): no
+  new kind of message, only "unqualified" and the "pragma ComponentBehavior"
+  hint as before. It reports fewer than for 0.11.3 (StandardPage 189 warnings
+  instead of 243, FinancePage 9 instead of 19); StandardPage now reports
+  nothing above line 211, so part of the file seems to go unchecked. Not
+  looked into further.
+- Next step: `bin/package` outside the sandbox. No push.

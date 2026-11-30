@@ -1,3 +1,4 @@
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -88,6 +89,54 @@ private slots:
         again.answer(0, "inch", "number", true);
         QCOMPARE(state(again), QString("error"));
         QCOMPARE(at(again, 0).value("remembered").toList().at(0).toMap().value("label").toString(),
+                 QString("a number before “in” and a length has no unit"));
+    }
+
+    // 0.11.4: a "this time" answer shows at its line like an "always" one
+    // and is taken back there; the question comes back for that line only.
+    void thisTimeAnswerIsTakenBack() {
+        Notepad pad(settings());
+        QSignalSpy changed(&pad, &Notepad::stateChanged);
+        pad.setText("5 in cm\n12 in mm");
+        pad.answer(0, "inch", "number", false);
+        pad.answer(1, "inch", "inches", false);
+        QCOMPARE(state(pad, 0), QString("error"));
+        QCOMPARE(result(pad, 1), QString("304.8 mm"));
+        const QVariantList shown = at(pad, 0).value("remembered").toList();
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(shown.at(0).toMap().value("key").toString(), QString("inch"));
+        QCOMPARE(shown.at(0).toMap().value("once").toBool(), true);
+        QCOMPARE(shown.at(0).toMap().value("label").toString(),
+                 QString("this line: a number before “in” and a length has no unit"));
+        QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("label").toString(),
+                 QString("this line: a number before “in” and a length is in inches"));
+
+        // A key the line has no answer for: nothing happens.
+        const int before = changed.count();
+        pad.unanswer(0, "date");
+        pad.unanswer(7, "inch");
+        QCOMPARE(changed.count(), before);
+        QCOMPARE(state(pad, 0), QString("error"));
+
+        pad.unanswer(0, "inch");
+        QCOMPARE(changed.count(), before + 1); // the session saves
+        QCOMPARE(state(pad, 0), QString("question"));
+        QCOMPARE(at(pad, 0).value("remembered").toList().size(), 0);
+        QCOMPARE(result(pad, 1), QString("304.8 mm"));
+        // Asked again, the other answer can be given.
+        pad.answer(0, "inch", "inches", false);
+        QCOMPARE(result(pad, 0), QString("12.7 cm"));
+
+        // An "always" answer is not "once"; a line with an answer of its
+        // own shows that one, and without it the "always" one decides.
+        pad.unanswer(0, "inch");
+        pad.answer(0, "inch", "number", true);
+        QCOMPARE(at(pad, 0).value("remembered").toList().at(0).toMap().value("once").toBool(), false);
+        QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("once").toBool(), true);
+        QCOMPARE(result(pad, 1), QString("304.8 mm"));
+        pad.unanswer(1, "inch");
+        QCOMPARE(state(pad, 1), QString("error"));
+        QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("label").toString(),
                  QString("a number before “in” and a length has no unit"));
     }
 

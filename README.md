@@ -142,7 +142,7 @@ read, the AI stays off and Calc prints a warning, and if it cannot be
 saved, the AI settings dialog says so. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.11.3); the help (`F1`) ends with it
+`calc --version` prints the version (0.11.4); the help (`F1`) ends with it
 too.
 
 ## Keyboard

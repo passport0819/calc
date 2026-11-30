@@ -975,9 +975,16 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 
     QVariantList remembered;
     const QMap<QString, QString> once = m_lineChoices.value(choiceKey);
-    for (const QString &key : t.answered)
-        if (m_always.contains(key) && !once.contains(key))
-            remembered << QVariantMap{{"key", key}, {"label", rememberedLabel(key, m_always.value(key))}};
+    // The line's own answer decides before an "always" one, and shows as
+    // what it is, so it can be taken back for this line alone.
+    for (const QString &key : t.answered) {
+        if (once.contains(key))
+            remembered << QVariantMap{{"key", key}, {"once", true},
+                                      {"label", QStringLiteral("this line: ") + rememberedLabel(key, once.value(key))}};
+        else if (m_always.contains(key))
+            remembered << QVariantMap{{"key", key}, {"once", false},
+                                      {"label", rememberedLabel(key, m_always.value(key))}};
+    }
     map["remembered"] = remembered;
 
     if (t.centsWithDollars && t.hasValue) {
@@ -1320,6 +1327,18 @@ void Notepad::forget(const QString &key) {
         return;
     saveSettings();
     recalculate(0);
+}
+
+void Notepad::unanswer(int line, const QString &key) {
+    if (line < 0 || line >= m_lineTexts.size())
+        return;
+    const auto own = m_lineChoices.find(m_lineTexts.at(line));
+    if (own == m_lineChoices.end() || !own->remove(key))
+        return;
+    if (own->isEmpty())
+        m_lineChoices.erase(own);
+    recalculate(line);
+    emit stateChanged();
 }
 
 // Reads the settings file. A file that is there but cannot be read as a

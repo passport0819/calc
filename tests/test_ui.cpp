@@ -2208,6 +2208,112 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
     }
 
+    // 0.11.4: a "this time" answer has a button at its line that takes it
+    // back; the question is there again and the other answer can be given.
+    void thisTimeAnswerIsTakenBackByClick() {
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        resize(320, 500);
+        freshNotepad();
+        type("5 in cm");
+        clickKey("answer_number");
+        QCOMPARE(resultOf(0), QString(""));
+        QCOMPARE(m_notepad->current().value("state").toString(), QString("error"));
+        QQuickItem *back = find("key_unanswer_inch");
+        QVERIFY(back);
+        QCOMPARE(back->property("text").toString(),
+                 QString("this line: a number before “in” and a length has no unit  ✕"));
+        // Under the message, inside the bar and the window, its text whole.
+        const QRectF bar = scene(find("infoBar")).adjusted(-0.5, -0.5, 0.5, 0.5);
+        QVERIFY(bar.contains(scene(back)));
+        QVERIFY(!scene(back).intersects(scene(find("readAs"))));
+        checkGeometry("320x500 answer to take back");
+        clickKey("unanswer_inch");
+        QCOMPARE(resultOf(0), QString("?"));
+        QVERIFY(!find("key_unanswer_inch"));
+        QVERIFY(find("key_answer_inches"));
+        QCOMPARE(focusName(), QString("notepad"));
+        clickKey("answer_inches");
+        QCOMPARE(resultOf(0), QString("12.7 cm"));
+        QVERIFY(find("key_unanswer_inch"));
+        // Only at the line it was given for.
+        press(Qt::Key_Return);
+        type("2 + 3");
+        QVERIFY(!find("key_unanswer_inch"));
+        press(Qt::Key_Up);
+        QVERIFY(find("key_unanswer_inch"));
+        // Taken back at the end: the answer is kept by the line's text, and
+        // a later test that types "5 in cm" is to be asked.
+        clickKey("unanswer_inch");
+        QCOMPARE(resultOf(0), QString("?"));
+        resize(400, 640);
+    }
+
+    // 0.11.4: the result menu shows every number whole. It is as wide as
+    // its longest entry needs; in a window too narrow for that the number
+    // gets smaller, never "…".
+    void resultMenuShowsWholeNumbers_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<QString>("line");
+        QTest::newRow("400 px") << 400 << "5 km";
+        QTest::newRow("320 px") << 320 << "5 km";
+        // The longest a menu shows: 64 binary digits, on two lines here.
+        QTest::newRow("320 px, 64 bits") << 320 << "18446744073709551615";
+    }
+    void resultMenuShowsWholeNumbers() {
+        QFETCH(int, width);
+        QFETCH(QString, line);
+        resize(width, 640);
+        freshNotepad();
+        type(qPrintable(line));
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QObject *popup = root()->findChild<QObject *>("resultMenu");
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        settle();
+        QQuickItem *menu = layerOf(find("resultMenuCopy"));
+        QVERIFY(menu);
+        const QRectF frame = menu->mapRectToScene(QRectF(0, 0, menu->width(), menu->height()));
+        QVERIFY2(frame.left() >= 0 && frame.right() <= width,
+                 qPrintable(QString("%1,%2 %3x%4").arg(frame.x()).arg(frame.y()).arg(frame.width()).arg(frame.height())));
+        int values = 0;
+        bool full = true;
+        for (QQuickItem *item : allItems()) {
+            if (item->objectName() != "resultMenuValue" || !item->isVisible())
+                continue;
+            ++values;
+            const QString text = item->property("text").toString();
+            QVERIFY2(!item->property("truncated").toBool(), qPrintable(text + " cut off"));
+            QVERIFY2(item->property("paintedWidth").toReal() <= item->width() + 0.5, qPrintable(text + " wider than its box"));
+            const int lines = item->property("lineCount").toInt();
+            QVERIFY2(lines == 1 || (lines == 2 && line != "5 km"), qPrintable(text));
+            const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            QVERIFY2(r.left() >= frame.left() && r.right() <= frame.right() && r.top() >= frame.top()
+                         && r.bottom() <= frame.bottom(),
+                     qPrintable(text + " outside the menu"));
+            // Its entry is as high as what is drawn needs, not higher.
+            QQuickItem *entry = item->parentItem()->parentItem();
+            QVERIFY(entry && entry->objectName().startsWith("resultMenuEntry_"));
+            QVERIFY2(entry->height() >= item->property("contentHeight").toReal(), qPrintable(text));
+            if (lines == 1)
+                QCOMPARE(entry->height(), find("resultMenuCopy")->height());
+            // Never smaller than 0.7 of the menu's size.
+            const int asked = item->property("font").value<QFont>().pixelSize();
+            const int shown = item->property("fontInfo").value<QJSValue>().property("pixelSize").toInt();
+            QVERIFY2(shown >= qRound(asked * 0.7) - 1, qPrintable(QString("%1: %2 of %3").arg(text).arg(shown).arg(asked)));
+            full &= shown == asked;
+        }
+        QVERIFY(values >= (line == "5 km" ? 6 : 2));
+        // 16 digits fit at full size even in the narrowest window.
+        if (line == "5 km")
+            QVERIFY(full);
+        closePopups();
+        resize(400, 640);
+    }
+
     // F-003: a "this time" answer stays with the line when the result
     // menu writes a conversion into it.
     void resultMenuKeepsTheAnswer() {
