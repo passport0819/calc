@@ -35,15 +35,37 @@ Item {
     }
 
     readonly property real columnWidth: theme.fontSize * 26
+    // What the page has beside its margins and the scroll bar's strip.
+    readonly property real available: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
+    // 0.11.3: a window with room for both has the plan year by year beside
+    // the fields and the result, not below them. (From the page's width
+    // alone: the scroll bar coming and going must not move the plan.)
+    readonly property real planGap: Math.round(theme.fontSize * 2)
+    readonly property bool sideBySide: page.width >= columnWidth + planGap + theme.fontSize * 22 + 32
+    readonly property bool planShown: finance.plan.length > 0
+    // The fields, the result and what the calculation assumes, as high as
+    // they are together.
+    readonly property real leftHeight: column.implicitHeight + 12 + assumption.height
+    // Beside a plan longer than the window they stay where they are and
+    // only the plan scrolls, as long as they fit into the window themselves.
+    readonly property bool leftStays: sideBySide && planShown && leftHeight + 16 <= flick.height
+
+    // 0.11.3: the keyboard starts in the first field of the calculation
+    // shown when the page is entered. False when there is none to take it.
+    function focusFirstField() {
+        const first = findField(grid)
+        if (!first)
+            return false
+        first.forceActiveFocus(Qt.TabFocusReason)
+        return true
+    }
 
     // 0.10.2: empties the fields of the calculation shown (button and
     // Ctrl+Shift+Backspace); the keyboard goes to its first field.
     function clearFields() {
         page.closePopups()
         finance.clearShown()
-        const first = grid.children.length > 0 ? findField(grid) : null
-        if (first)
-            first.forceActiveFocus(Qt.TabFocusReason)
+        focusFirstField()
     }
     function findField(item) {
         for (let i = 0; i < item.children.length; ++i) {
@@ -77,7 +99,9 @@ Item {
         anchors.fill: parent
         clip: true
         contentWidth: width
-        contentHeight: column.implicitHeight + 16
+        contentHeight: (page.sideBySide || !page.planShown
+                        ? Math.max(8 + page.leftHeight, page.planShown ? planPart.y + planPart.implicitHeight : 0)
+                        : planPart.y + planPart.implicitHeight + 12 + assumption.height) + 8
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { id: financeBar; objectName: "financeScrollBar"; policy: ScrollBar.AsNeeded }
@@ -87,10 +111,10 @@ Item {
         ColumnLayout {
             id: column
             x: 8
-            y: 8
+            y: 8 + (page.leftStays ? flick.contentY : 0)
             // The scroll bar takes its own strip at the right, so it never
             // lies over the plan's right-aligned last column.
-            width: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
+            width: page.sideBySide ? page.columnWidth : page.available
             spacing: 4
 
             UnitPicker {
@@ -230,13 +254,21 @@ Item {
                     }
                 }
             }
+        }
 
-            // 0.10.2: the plan year by year, with a key that copies it.
+        // 0.10.2: the plan year by year, with a key that copies it. Below
+        // the result, or beside the fields in a wide window (0.11.3).
+        ColumnLayout {
+            id: planPart
+            visible: page.planShown
+            x: page.sideBySide ? column.x + page.columnWidth + page.planGap : column.x
+            y: page.sideBySide ? 8 : 8 + column.implicitHeight + 14
+            width: page.sideBySide ? Math.min(page.columnWidth * 1.25, page.available - page.columnWidth - page.planGap)
+                                   : Math.min(page.columnWidth, page.available)
+            spacing: 4
+
             RowLayout {
-                visible: finance.plan.length > 0
                 Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
-                Layout.topMargin: 10
                 spacing: 8
                 Caption { text: qsTr("Year by year"); Layout.topMargin: 0 }
                 CalcKey {
@@ -254,7 +286,6 @@ Item {
                 objectName: "financePlanNote"
                 visible: page.planNote !== ""
                 Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
                 text: page.planNote
                 color: theme.muted
                 font.pixelSize: Math.round(theme.fontSize * 0.9)
@@ -269,9 +300,7 @@ Item {
             Column {
                 id: planTable
                 objectName: "financePlan"
-                visible: finance.plan.length > 0
                 Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
                 spacing: 2
 
                 readonly property var rows: finance.plan.length > 0 ? [finance.planHeader].concat(finance.plan) : []
@@ -326,16 +355,21 @@ Item {
                 }
             }
 
-            Label {
-                objectName: "financeAssumption"
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
-                Layout.topMargin: 8
-                text: finance.assumption
-                color: theme.muted
-                font.pixelSize: Math.round(theme.fontSize * 0.9)
-                wrapMode: Text.Wrap
-            }
+        }
+
+        // What the calculation assumes: last in the narrow window, under the
+        // result in the wide one.
+        Label {
+            id: assumption
+            objectName: "financeAssumption"
+            x: column.x
+            y: (page.sideBySide || !page.planShown ? column.y + column.implicitHeight
+                                                   : planPart.y + planPart.implicitHeight) + 12
+            width: Math.min(page.columnWidth, page.available)
+            text: finance.assumption
+            color: theme.muted
+            font.pixelSize: Math.round(theme.fontSize * 0.9)
+            wrapMode: Text.Wrap
         }
     }
 }

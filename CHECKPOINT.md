@@ -296,3 +296,19 @@
   entering; the plan beside the fields in a wide window). Tests are written
   in `tests/test_ui_finance.cpp`, the script is `tools/ui-probe/0.11.3.txt`.
   Resume with `CALC_ONLY=FinanceUiTests bin/test`, then `build/triple.sh v0113b`.
+
+## 0.11.3, part 2: the Finance page takes the keyboard and uses a wide window
+
+- Entering Finance (Alt+5, the navigation pane, calc started there) puts
+  the keyboard into the first field of the calculation shown
+  (`FinancePage.focusFirstField`, called by `focusForMode` in `Main.qml`).
+  `FinanceUiTests::opensInSavedFinanceMode` and
+  `::switchesByNavigationAndAltFive` failed first.
+- A window with room for both has the plan year by year beside the fields
+  and the result (`sideBySide` in `FinancePage.qml`: three parts placed by
+  hand in the Flickable, no layout around them); beside a plan longer than
+  the window the left part stays and only the plan scrolls (`leftStays`).
+  `FinanceUiTests::planBesideTheFieldsWhenWide` failed first;
+  `::fitsTheWindow` has a 760x640 row. Script: `tools/ui-probe/0.11.3.txt`.
+- Next step: the package (`bin/package`, outside the sandbox), the way back
+  in the notes; push only when the user says so.

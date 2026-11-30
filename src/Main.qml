@@ -30,7 +30,7 @@ ApplicationWindow {
     readonly property string mode: session.mode
     Component.onCompleted: {
         calc.scientific = mode === "scientific"
-        Qt.callLater(restoreKeyFocus)
+        Qt.callLater(focusForMode)
     }
     readonly property bool wide: width >= 640
     // Standard's notepad, Simple and Scientific share one engine (calc), its
@@ -73,6 +73,16 @@ ApplicationWindow {
         session.mode = newMode
         navigation.close()
         sheet.close()
+        focusForMode()
+    }
+
+    // The keyboard when a mode is entered. Finance has fields to type in,
+    // so it goes into the first one (0.11.3); everywhere else to where
+    // typing goes anyway.
+    function focusForMode() {
+        if (mode === "finance" && !help.visible && !aiSettings.visible
+                && pageLoader.item && pageLoader.item.focusFirstField && pageLoader.item.focusFirstField())
+            return
         restoreKeyFocus()
     }
 

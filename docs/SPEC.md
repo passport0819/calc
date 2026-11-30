@@ -1606,6 +1606,23 @@ shown.
   cell is as high as what it draws; before, such a row was twice as high).
   Bringing a field reached with Tab into view never scrolls past the
   ends of the page.
+- Since 0.11.3 the keyboard is in the first field of the calculation shown
+  when the page is entered (Alt+5, the navigation pane, calc started in
+  Finance; `FinancePage.focusFirstField`, called by `focusForMode` in
+  Main.qml), so an amount can be typed at once; the cursor is behind what
+  the field holds. Before, it was on the window's key handler and the first
+  field was three Tabs away. F1 opens the help from a field; "?" is typed
+  there as any character. Where the keyboard goes after a click beside the
+  fields is unchanged (the key handler).
+- Since 0.11.3 a window with room for both (26 + 2 + 22 times the font size
+  and 32 px of margins: 632 px at 12 px) has the plan year by year to the
+  right of the fields and the result, from the top of the page and up to
+  1.25 times as wide as the fields; the line of assumptions stays under the
+  result. Beside a plan longer than the window the fields, the result and
+  the assumptions stay where they are and only the plan scrolls, as long as
+  they fit into the window themselves. A narrow window is as before: the
+  plan under the result, the assumptions last. Without a plan the right
+  side stays empty.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
   (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount
