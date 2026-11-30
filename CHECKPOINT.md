@@ -410,3 +410,12 @@
   fixed), 6 skipped (build/full-v0120a.log).
 - Next: `build/triple.sh v0120`, qmllint, privacy check, commit, package.
 - Resume: `build/triple.sh v0120`.
+
+## 0.12.0 done
+
+- `build/triple.sh v0120`: three times 3844 passed, 0 failed, 6 skipped
+  (28 classes at once in run c). qmllint: the same kinds of warnings as at
+  bee9ba0, no new "not implemented". Commit 1f324aa; package
+  `calc-omarchy-0.12.0-1` built from it (912,155 bytes, "calc 0.12.0").
+- Not pushed, not installed. Next: the user installs and tries section 19
+  of the try-out list; push of 0.11.2 to 0.12.0 only after the user's click.
