@@ -378,6 +378,21 @@ private slots:
         QCOMPARE(shown(pad.lines().constFirst().toMap()), QString("127 mm"));
     }
 
+    // "A number before 'in' is in inches", answered for always, makes no
+    // plain number a length: its menu offers no units ("0,75 in mm" would
+    // calculate, as 0.75 inches).
+    void alwaysInchesMakesNoNumberALength() {
+        Notepad pad(m_dir.filePath("settings-inches.json"));
+        pad.setText("5 in cm\n0,75\n255\n0,75 as fraction");
+        pad.answer(0, "inch", "inches", true);
+        QCOMPARE(shown(pad.lines().constFirst().toMap()), QString("12.7 cm"));
+        QCOMPARE(offers(pad, 1), QStringList{"Fraction → 3/4"});
+        QCOMPARE(offers(pad, 2), (QStringList{"Hexadecimal → 0xFF", "Binary → 0b11111111"}));
+        QCOMPARE(offers(pad, 3), QStringList{"Decimal → 0.75"});
+        // The inches themselves keep their lengths.
+        QVERIFY2(offers(pad, 0).contains("mm → 127 mm"), qPrintable(offers(pad, 0).join(" | ")));
+    }
+
     // F-003: a "this time" answer goes with the line when the menu writes
     // a conversion into it; calc does not ask again.
     void menuKeepsThisTimeAnswers() {

@@ -9,7 +9,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QQuickTextDocument>
 #include <QSaveFile>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QTextStream>
 #include <QTimer>
 
@@ -1861,7 +1864,7 @@ QString offerKind(Offer offer) {
 }
 
 // What the place before the word asks for.
-enum class Expect { Start, Operand, Unit, Target, Other };
+enum class Expect { Start, Operand, Unit, Target, Shown, Other };
 
 // From the calculated part in front of the word (before, with the spaces
 // at its end).
@@ -1892,6 +1895,10 @@ Expect expectAfter(const QString &before) {
                                         "aus", "mod", "modulo"};
     // Behind a conversion word, unless that "in" is the inch of a number
     // ("5 in" + a unit).
+    // "as" and "als" ask for a way to show the result first, "in" and "to"
+    // for a unit.
+    if (word == QLatin1String("as") || word == QLatin1String("als"))
+        return Expect::Shown;
     if (targets.contains(word))
         return Expect::Target;
     if (units.contains(word))
@@ -2002,6 +2009,13 @@ QVariantMap Notepad::completions(int position) const {
         names();
     } else {
         switch (expectAfter(text.mid(parts.exprStart, start - parts.exprStart))) {
+        case Expect::Shown:
+            words(Offer::Form);
+            words(Offer::Unit);
+            names();
+            words(Offer::Function);
+            words(Offer::Sum);
+            break;
         case Expect::Target:
             words(Offer::Unit);
             words(Offer::Form);
@@ -2415,9 +2429,11 @@ QVariantList Notepad::showAs(int line) const {
     };
 
     // Back to the plain number from "in %", "as fraction", "in hex".
+    bool hasUnit = now.value("hasUnit").toBool();
     if (converted) {
         const QVariantMap plain = probe(QString());
-        if (!plain.value("hasUnit").toBool())
+        hasUnit = plain.value("hasUnit").toBool();
+        if (!hasUnit)
             offer(QStringLiteral("Decimal"), QString(), plain);
     }
     static const struct {
@@ -2446,6 +2462,10 @@ QVariantList Notepad::showAs(int line) const {
         {"kB", "MB", "GB", "TB", "MiB", "GiB"},
         {"€", "$", "£", "CHF", "¥"},
     };
+    // A plain number has no kind. (With "a number before 'in' is in inches"
+    // answered for always, "0,75 in mm" would calculate and offer lengths.)
+    if (!hasUnit)
+        return entries;
     for (const QStringList &kind : kinds) {
         bool first = true;
         for (const QString &unit : kind) {
@@ -2463,6 +2483,29 @@ QVariantList Notepad::showAs(int line) const {
             break;
     }
     return entries;
+}
+
+void Notepad::writeAsOneStep(QObject *document, int start, int end, const QString &text, int cursorBefore) const {
+    auto *quickDocument = qobject_cast<QQuickTextDocument *>(document);
+    QTextDocument *target = quickDocument ? quickDocument->textDocument() : nullptr;
+    if (!target)
+        return;
+    const int last = target->characterCount() - 1;
+    start = qBound(0, start, last);
+    end = qBound(start, end, last);
+    if (start == end && text.isEmpty())
+        return;
+    // Inside an edit block the document keeps the change apart from the
+    // single insertions of typing, which it joins to one step.
+    // The block remembers where its cursor stood when it began, and
+    // undoing it puts the editor's cursor there.
+    QTextCursor cursor(target);
+    cursor.setPosition(qBound(0, cursorBefore, last));
+    cursor.beginEditBlock();
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    cursor.insertText(text);
+    cursor.endEditBlock();
 }
 
 QVariantMap Notepad::useShowAs(int line, const QVariantMap &entry) {

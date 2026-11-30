@@ -137,6 +137,14 @@ public:
     // fits the line.
     Q_INVOKABLE QVariantMap useShowAs(int line, const QVariantMap &entry);
 
+    // Writes `text` over [start, end) of the editor's document (a
+    // QQuickTextDocument) as one undo step of its own: a removal and an
+    // insertion go back together, and the step is not joined to the typing
+    // right before it, as a plain insertion behind typed text would be.
+    // Undoing it puts the cursor back to `cursorBefore`.
+    Q_INVOKABLE void writeAsOneStep(QObject *document, int start, int end, const QString &text,
+                                    int cursorBefore) const;
+
     // Answers a question of a line, for this line or always.
     Q_INVOKABLE void answer(int line, const QString &key, const QString &option, bool always);
     // Takes back an "always" answer; the question comes back.

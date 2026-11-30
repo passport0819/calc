@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.11.2.
+This spec describes calc 0.11.3.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -184,7 +184,7 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.11.2" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.11.3" and exits without opening a
   window or touching the session. The version is named once, in
   `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.2".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
@@ -854,7 +854,9 @@ it (`Notepad::completions`, the list in `StandardPage.qml`):
   "Euro", "Dollar"), percent and amounts in words ("Prozent", "Millionen"),
   functions ("sqrt", "Wurzel aus", "sin") and calc's own words ("Summe",
   "Mittel" and their other forms, "prev", "vorher") and, only behind a
-  conversion word and after the units, the ways to show a result ("Bruch",
+  conversion word and after the units (behind "as" and "als" before the
+  units, since 0.11.3: "1,5 h als Da" offers "Dauer" first, "1,5 h in Da"
+  "days"), the ways to show a result ("Bruch",
   "Dauer", "hexadezimal", "binär", "fraction", "duration", "hexadecimal",
   "binary"; see "Show as …"). No abbreviations such
   as "km": too short to be worth a list. A test checks every word against
@@ -877,13 +879,14 @@ it (`Notepad::completions`, the list in `StandardPage.qml`):
   "vorher" in any calculation.
 - Keys, only while the list is shown: Tab and Enter take the marked entry
   (the first until an arrow was pressed; the user's choice in 0.10.1, it was
-  Tab only before an arrow); ↓ and ↑ choose (round the list, ↑ first goes
-  to the last); Esc closes only the list and leaves text and cursor as they
+  Tab only before an arrow); ↓ and ↑ choose (round the list; the first ↓ goes
+  to the second entry, the first being marked already, since 0.11.3; ↑ first
+  goes to the last); Esc closes only the list and leaves text and cursor as they
   are, so Esc and then Enter makes a new line after a word as typed. With
   the list closed Enter makes a new line as always. A key with Ctrl, Alt, Meta or Shift and every
   other key types as always; typing on filters the list. A click on an entry
-  takes it. Taking one replaces the word by the entry (two Ctrl+Z steps, as
-  with the keys that rewrite part of a line).
+  takes it. Taking one replaces the word by the entry, and one Ctrl+Z
+  gives back the letters as typed (since 0.11.3; two steps before).
 - The list is not a popup: it never takes the keyboard and is none of the
   window's overlays; Esc through the window (`closeTopPopup`) closes it too.
   It closes when the cursor leaves the word (moving the cursor never opens
@@ -970,8 +973,13 @@ a comment, in place of a conversion that is already there and of a trailing
 the "in" ("5 in in mm"), and no plain number is offered. The line's "this
 time" answers go with its new text, so "1,000 m" answered as thousands
 becomes "1,000 m in mm" = 1,000,000 mm without asking again
-(`Notepad::useShowAs`). The line is then read and calculated like any typed line, and Ctrl+Z
-takes it back (two steps where something was replaced, as with the keys).
+(`Notepad::useShowAs`). The line is then read and calculated like any typed line, and one Ctrl+Z
+takes it back and leaves what was typed (since 0.11.3: what a menu, the
+suggestion list or a rewriting key writes is one undo step of its own,
+`Notepad::writeAsOneStep`; before, a conversion written right behind typed
+text went back together with the typing, and a replacement took two steps).
+A plain number offers no units, also when "a number before 'in' is in
+inches" is answered for always (since 0.11.3).
 No menu for a line without a finished result or one the AI read. A line
 "Summe" or "Mittel" offers the units of its kind too (since 0.10.1; before,
 "Copy result" alone): "Summe" under "30 min" and "90 min" offers "s",

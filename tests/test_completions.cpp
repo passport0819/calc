@@ -258,11 +258,16 @@ private slots:
         Notepad pad(m_dir.filePath("none.json"));
         QCOMPARE(texts(at(pad, "0,75 als Br")), QStringList({"Bruch"}));
         QCOMPARE(kinds(at(pad, "0,75 als Br")), QStringList({"form"}));
-        // Units first ("Franken"), then the ways to show it.
-        QCOMPARE(texts(at(pad, "0,75 as fr")), QStringList({"Franken", "fraction"}));
+        // Behind "as" the ways to show it first, then the units ("Franken").
+        QCOMPARE(texts(at(pad, "0,75 as fr")), QStringList({"fraction", "Franken"}));
         QCOMPARE(texts(at(pad, "255 in hex")), QStringList({"hexadezimal", "hexadecimal"}));
         QCOMPARE(texts(at(pad, "5 in bin")), QStringList({"binär", "binary"}));
         QVERIFY(texts(at(pad, "1,5 h als Da")).contains("Dauer"));
+        // Behind "as" and "als" the ways to show a result come first, behind
+        // "in" the units ("1,5 h in Da" is rather "days").
+        QCOMPARE(texts(at(pad, "1,5 h als Da")).constFirst(), QString("Dauer"));
+        QCOMPARE(texts(at(pad, "90 min as du")).constFirst(), QString("duration"));
+        QCOMPARE(texts(at(pad, "1,5 h in Da")).constFirst(), QString("days"));
         QVERIFY(texts(at(pad, "90 min to du")).contains("duration"));
         // Units still come first behind a conversion word.
         const QStringList target = texts(at(pad, "5 km in Me"));

@@ -59,7 +59,12 @@
 //                             and print its value: for what no click can
 //                             reach, as a file name that the system's file
 //                             dialog would hand over
+//   check <target> <javascript>
+//                             fail unless the expression is true
+//   absent <item>             fail when a visible item of this name is there
 //   clipboard                 print the clipboard's text
+//   expectclipboard <text>    fail unless the clipboard holds this ("\n"
+//                             for a line break, "\t" for a tab)
 //   shot <name>               write <name>.png to the output directory
 //
 // "$OUT" in a line stands for the output directory.
@@ -389,7 +394,7 @@ class UiProbeTests : public UiWindow {
                 problem(QStringLiteral("%1.%2 = %3, expected %4").arg(words.at(0), words.at(1), now, value));
             else
                 say(QStringLiteral("  %1%2.%3 = %4").arg(word == "expect" ? "ok: " : "", words.at(0), words.at(1), now));
-        } else if (word == "eval") {
+        } else if (word == "eval" || word == "check") {
             if (!needs(2)) return;
             QObject *object = target(words.at(0));
             if (!object) {
@@ -402,10 +407,24 @@ class UiProbeTests : public UiWindow {
             settle();
             if (expression.hasError())
                 problem(expression.error().toString());
-            else
+            else if (word == "eval")
                 say("  = " + shown(value));
-        } else if (word == "clipboard") {
-            say("  clipboard: " + QGuiApplication::clipboard()->text().replace('\n', "\\n"));
+            else if (value.typeId() == QMetaType::Bool && value.toBool())
+                say("  ok: true");
+            else
+                problem(QStringLiteral("not true: %1 (it is %2)").arg(rest.section(' ', 1), shown(value)));
+        } else if (word == "absent") {
+            if (!needs(1)) return;
+            if (find(words.at(0)))
+                problem(QStringLiteral("\"%1\" is there").arg(words.at(0)));
+            else
+                say(QStringLiteral("  ok: no \"%1\"").arg(words.at(0)));
+        } else if (word == "clipboard" || word == "expectclipboard") {
+            const QString held = QGuiApplication::clipboard()->text().replace('\n', "\\n").replace('\t', "\\t");
+            if (word == "expectclipboard" && held != rest)
+                problem(QStringLiteral("the clipboard holds %1, expected %2").arg(held, rest));
+            else
+                say(QStringLiteral("  %1clipboard: %2").arg(word == "clipboard" ? "" : "ok: ", held));
         } else if (word == "shot") {
             if (!needs(1)) return;
             shot(words.at(0), directory);
@@ -455,7 +474,8 @@ private slots:
                                    "mode scientific", "type 2+3*4=", "expect display text 14", "shot one", "restart",
                                    "get @session mode", "expect @root mode scientific", "click key_7",
                                    "expect display text 7", "items key_7", "texts modeTitle",
-                                   "eval @root mode.toUpperCase() + \" in $OUT\""},
+                                   "eval @root mode.toUpperCase() + \" in $OUT\"", "check @root mode === \"scientific\"",
+                                   "absent suggestions", "key c+ctrl", "expectclipboard 7"},
                                   directory);
         QVERIFY(!QTest::currentTestFailed());
         const QString log = m_log.join('\n');
@@ -478,6 +498,9 @@ private slots:
         QVERIFY2(log.contains("> items key_7\n  key_7  "), qPrintable(log));
         QVERIFY2(log.contains("> texts modeTitle\n  modeTitle: \"Scientific\"\n"), qPrintable(log));
         QVERIFY2(log.contains("  = SCIENTIFIC in " + directory + "\n"), qPrintable(log));
+        QVERIFY2(log.contains("> check @root mode === \"scientific\"\n  ok: true\n"), qPrintable(log));
+        QVERIFY2(log.contains("> absent suggestions\n  ok: no \"suggestions\"\n"), qPrintable(log));
+        QVERIFY2(log.contains("> expectclipboard 7\n  ok: clipboard: 7\n"), qPrintable(log));
         QVERIFY2(log.endsWith("no problems"), qPrintable(log));
     }
 
@@ -486,16 +509,21 @@ private slots:
     void scriptSaysWhatItCannotDo() {
         const int problems = play({"mode simple", "nonsense here", "click no_such_item", "type 7",
                                    "expect display text 8", "key Nokey", "mode nowhere", "get display nothing",
-                                   "get nobody text", "size 400", "expect display text 7"},
+                                   "get nobody text", "size 400", "check @root mode === \"standard\"",
+                                   "check @root mode", "absent display", "key c+ctrl", "expectclipboard 8",
+                                   "expect display text 7"},
                                   m_dir.path());
         QVERIFY(!QTest::currentTestFailed());
         const QString log = m_log.join('\n');
-        QCOMPARE(problems, 8);
+        QCOMPARE(problems, 12);
         for (const char *expected : {"  !! unknown instruction \"nonsense\"", "  !! no visible item \"no_such_item\"",
                                      "  !! display.text = 7, expected 8", "  !! no key \"Nokey\"",
                                      "  !! no mode \"nowhere\" (have: ", "  !! \"display\" has no property \"nothing\"",
                                      "  !! nothing called \"nobody\"", "  !! \"size\" needs 2 word(s) after it",
-                                     "  ok: display.text = 7\n8 problem(s)"})
+                                     "  !! not true: mode === \"standard\" (it is false)",
+                                     "  !! not true: mode (it is simple)", "  !! \"display\" is there",
+                                     "  !! the clipboard holds 7, expected 8",
+                                     "  ok: display.text = 7\n12 problem(s)"})
             QVERIFY2(log.contains(QString::fromUtf8(expected)), qPrintable(log));
     }
 

@@ -107,8 +107,7 @@ Item {
     }
 
     // Applies a calculator key to the text. A key that rewrites part of a
-    // line (x², √, 1/x, ±, typing over a selection) takes two Ctrl+Z steps:
-    // QML's text edit has no way to group a removal and an insertion.
+    // line (x², √, 1/x, ±, typing over a selection) is one Ctrl+Z step.
     function applyKey(command) {
         const hasSelection = editor.selectionEnd > editor.selectionStart
         const r = notepad.applyKey(command, editor.cursorPosition,
@@ -116,23 +115,38 @@ Item {
                                    hasSelection ? editor.selectionEnd : -1)
         if (r.start === undefined)
             return
-        replaceText(r.start, r.end, r.text, r.cursor)
+        // A key that only adds (a digit, an operator) is as if typed.
+        if (r.end > r.start)
+            replaceText(r.start, r.end, r.text, r.cursor)
+        else
+            typeText(r.start, r.text, r.cursor)
     }
 
+    // Writes into the text what a menu, the suggestion list or a rewriting
+    // key decided: one Ctrl+Z step of its own (Notepad::writeAsOneStep).
     function replaceText(start, end, text, cursor) {
-        if (end > start)
-            editor.remove(start, end)
-        if (text.length > 0)
-            editor.insert(start, text)
+        notepad.writeAsOneStep(editor.textDocument, start, end, text, editor.cursorPosition)
         editor.cursorPosition = cursor
         editor.forceActiveFocus()
     }
 
+    // A clicked key or a pasted value at the cursor: as if typed, so it goes
+    // back together with the typing around it. Over a selection it is one
+    // step with the removal.
     function insertAtCursor(text) {
         const hasSelection = editor.selectionEnd > editor.selectionStart
         const start = hasSelection ? editor.selectionStart : editor.cursorPosition
-        const end = hasSelection ? editor.selectionEnd : start
-        replaceText(start, end, text, start + text.length)
+        if (hasSelection) {
+            replaceText(start, editor.selectionEnd, text, start + text.length)
+            return
+        }
+        typeText(start, text, start + text.length)
+    }
+    function typeText(start, text, cursor) {
+        if (text.length > 0)
+            editor.insert(start, text)
+        editor.cursorPosition = cursor
+        editor.forceActiveFocus()
     }
 
     Connections {
@@ -1319,7 +1333,9 @@ Item {
                 take(marked >= 0 ? marked : 0)
                 return true
             case Qt.Key_Down:
-                marked = (marked + 1) % items.length
+                // The first entry is shown as marked before any arrow, so
+                // the first arrow down goes on to the second.
+                marked = marked < 0 ? Math.min(1, items.length - 1) : (marked + 1) % items.length
                 return true
             case Qt.Key_Up:
                 marked = marked <= 0 ? items.length - 1 : marked - 1

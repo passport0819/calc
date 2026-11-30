@@ -267,3 +267,32 @@
 - Version 0.11.2 (PKGBUILD, main.cpp, README, SPEC).
 - Next step: `build/triple.sh v0112`, the privacy check, commit; push,
   package and installation only when the user says so.
+
+## 0.11.3, part 1: the try-out sections 1 to 9 played with the probe, four finds fixed
+
+- Three scripts in `tools/ui-probe/` walk through what 0.10.0, 0.10.1 and
+  0.10.2 changed (`0.10.0-notepad.txt`, `0.10.0-sheets.txt`,
+  `0.10.0-finance.txt`, 170 checking lines); they run with the suite. The
+  probe got `check <target> <javascript>`, `absent <item>` and
+  `expectclipboard <text>`.
+- Found with them and fixed, each with a test that failed first:
+  (1) Ctrl+Z after a choice in the result menu took the typing before it
+  along ("5 km" → menu "mi" → Ctrl+Z left an empty line): what a menu, the
+  suggestion list or a rewriting key writes is one undo step of its own now
+  (`Notepad::writeAsOneStep`, an edit block on the editor's document;
+  `UiTests::writtenByCalcIsOneUndoStep`). A replacement is one step, no
+  longer two.
+  (2) The first arrow down in the suggestion list did not move the mark
+  (`UiTests::notepadSuggestsWhileTyping`).
+  (3) Behind "as"/"als" the ways to show a result come before the units
+  (`CompletionTests::formsAfterAConversionWord`).
+  (4) With "a number before 'in' is in inches" answered for always, the
+  result menu of a plain number offered lengths
+  (`ShowAsTests::alwaysInchesMakesNoNumberALength`).
+- Left as it is by the user's choice: Enter takes the marked suggestion also
+  when the word typed is complete ("30 min" + Enter gives "30 Minuten").
+- Version 0.11.3 (PKGBUILD, main.cpp, README, SPEC).
+- Next step: part 2, the Finance page (keyboard in the first field on
+  entering; the plan beside the fields in a wide window). Tests are written
+  in `tests/test_ui_finance.cpp`, the script is `tools/ui-probe/0.11.3.txt`.
+  Resume with `CALC_ONLY=FinanceUiTests bin/test`, then `build/triple.sh v0113b`.

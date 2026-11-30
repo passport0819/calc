@@ -1791,6 +1791,63 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
     }
 
+    // What the result menu, the suggestion list or a key writes into a line
+    // is one Ctrl+Z step of its own: it does not take the typing before it
+    // along, and it needs no second step where it replaced something.
+    void writtenByCalcIsOneUndoStep() {
+        freshNotepad();
+        // Right behind what was typed: only the menu's choice goes.
+        type("5 km");
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(resultMenuEntry("mi"));
+        click(resultMenuEntry("mi"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km in mi"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km"));
+        QCOMPARE(resultOf(0), QString("5 km"));
+        // The cursor is back where it was before the choice.
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 4);
+
+        // A choice that replaces another: back in one step.
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        click(resultMenuEntry("mi"));
+        QTRY_VERIFY(!overlayBusy());
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(resultMenuEntry("m"));
+        click(resultMenuEntry("m"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km in m"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km in mi"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km"));
+
+        // A suggestion taken: back to the letters that were typed.
+        press(Qt::Key_Return);
+        type("5 Kilom");
+        QTRY_VERIFY(find("suggestion_0"));
+        press(Qt::Key_Tab);
+        QCOMPARE(notepadText(), QString("5 km\n5 Kilometer"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km\n5 Kilom"));
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 12);
+        press(Qt::Key_Escape);
+
+        // A key that rewrites part of the line.
+        press(Qt::Key_Return);
+        type("16");
+        const QString before = notepadText();
+        clickKey("sqrt");
+        QVERIFY(notepadText() != before);
+        QCOMPARE(resultOf(2), QString("4"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), before);
+    }
+
     // G52: the keyboard stays in the notepad after clicks, drawer, help.
     void notepadKeyboardAfterPopups() {
         freshNotepad();
@@ -1942,7 +1999,8 @@ private slots:
         QTRY_VERIFY(find("suggestions"));
         QCOMPARE(entry(0, "text").toString(), QString("Meilen"));
         QCOMPARE(entry(1, "text").toString(), QString("Meile"));
-        press(Qt::Key_Down);
+        // The first is marked before any arrow, so the first arrow down
+        // goes on to the second.
         QVERIFY(entry(0, "marked").toBool());
         press(Qt::Key_Down);
         QVERIFY(!entry(0, "marked").toBool());
@@ -1977,7 +2035,7 @@ private slots:
         type("n");
         QTRY_VERIFY(find("suggestions"));
         press(Qt::Key_Down);
-        press(Qt::Key_Down);
+        QVERIFY(entry(1, "marked").toBool());
         press(Qt::Key_Down);
         QVERIFY(entry(0, "marked").toBool()); // round again
         press(Qt::Key_Up);

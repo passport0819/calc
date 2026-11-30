@@ -1,0 +1,114 @@
+# calc 0.10.0 and 0.10.2 in the window: several sheets, what a restart
+# keeps, a closed sheet brought back, all sheets saved into one file.
+# bin/ui-probe tools/ui-probe/0.10.0-sheets.txt
+
+# One tab "Sheet 1" and "+" beside it; Ctrl+T adds a sheet.
+mode standard
+expect @notepad sheets ["Sheet 1"]
+expect sheetTab_0 text Sheet 1
+expect key_sheetadd text +
+type Miete = 850
+key Enter
+type Miete × 12
+expect result_1 text 10,200
+key t+ctrl
+expect @notepad sheets ["Sheet 1","Sheet 2"]
+expect @notepad currentSheet 1
+shot two-sheets
+
+# Every sheet has its own names.
+type Miete × 12
+check result_0 text === ""
+expect readAs text not understood: “Miete”
+
+# Ctrl+PageUp and Ctrl+PageDown change the sheet; the cursor is where it
+# was on that sheet.
+key PageUp+ctrl
+expect @notepad currentSheet 0
+expect notepad text Miete = 850\nMiete × 12
+expect notepad cursorPosition 22
+key Home+ctrl
+key Right
+key Right
+expect notepad cursorPosition 2
+key PageDown+ctrl
+expect @notepad currentSheet 1
+expect notepad text Miete × 12
+key PageUp+ctrl
+expect notepad cursorPosition 2
+
+# "⋯" → "Rename sheet …".
+click key_sheetmenu
+click sheetMenuRename
+expect sheetRenameField text Sheet 1
+key a+ctrl
+type Wohnung
+key Enter
+expect @notepad sheets ["Wohnung","Sheet 2"]
+# "Save as …" proposes the sheet's name.
+check standardPage exportFileName() === "Wohnung"
+
+# Ctrl+W asks when there is something on the sheet; Esc keeps it.
+key PageDown+ctrl
+key w+ctrl
+expect sheetCloseQuestion text Close “Sheet 2”? Ctrl+Shift+T brings it back while calc is open.
+key Esc
+expect @notepad sheets ["Wohnung","Sheet 2"]
+# An empty sheet goes without a question, and the last sheet stays.
+key a+ctrl
+key Delete
+key w+ctrl
+absent sheetCloseQuestion
+expect @notepad sheets ["Wohnung"]
+key w+ctrl
+absent sheetCloseQuestion
+expect @notepad sheets ["Wohnung"]
+expect notepad text Miete = 850\nMiete × 12
+
+# Closing calc and starting again: the sheets, their text and the sheet
+# that was shown are back. (A new sheet takes the lowest free number.)
+key t+ctrl
+type 1 + 1
+key t+ctrl
+type 2 + 2
+key PageUp+ctrl
+expect @notepad currentSheet 1
+restart
+expect @notepad sheets ["Wohnung","Sheet 1","Sheet 2"]
+expect @notepad currentSheet 1
+expect notepad text 1 + 1
+expect result_0 text 2
+
+# 0.10.2: Ctrl+Shift+T brings closed sheets back, the last one first,
+# each at its old place with its title and text.
+key w+ctrl
+key Return
+key w+ctrl
+key Return
+expect @notepad sheets ["Wohnung"]
+key t+ctrl+shift
+expect @notepad sheets ["Wohnung","Sheet 2"]
+expect notepad text 2 + 2
+key t+ctrl+shift
+expect @notepad sheets ["Wohnung","Sheet 1","Sheet 2"]
+expect notepad text 1 + 1
+expect @notepad canReopenSheet false
+# A sheet closed before the restart is gone: nothing to bring back then.
+key w+ctrl
+key Return
+expect @notepad canReopenSheet true
+restart
+expect @notepad sheets ["Wohnung","Sheet 2"]
+expect @notepad canReopenSheet false
+
+# 0.10.2: "Save all sheets as …" is there from two sheets on and writes one
+# Markdown file; a name ending in ".csv" still becomes Markdown.
+click key_sheetmenu
+expect sheetMenuSaveAll enabled true
+closepopups
+set saveDialog allSheets true
+eval standardPage saveWithResults("file://$OUT/everything", 1)
+expect exportNote text Saved as everything.md
+eval standardPage saveWithResults("file://$OUT/plan.csv", 1)
+expect exportNote text Saved as plan.csv.md
+check @notepad fileExists("file://$OUT/everything.md") && fileExists("file://$OUT/plan.csv.md")
