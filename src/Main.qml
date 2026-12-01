@@ -105,6 +105,7 @@ ApplicationWindow {
 
     function closeTopPopup() {
         if (aiSettings.visible) { aiSettings.close(); return true }
+        if (unsavedClose.visible) { unsavedClose.close(); return true }
         if (displayMenu.visible) { displayMenu.close(); return true }
         if (help.visible) { help.close(); return true }
         if (navigation.visible) { navigation.close(); return true }
@@ -210,7 +211,7 @@ ApplicationWindow {
     // While the AI settings dialog is open the keyboard is its own: none of
     // the window's shortcuts acts behind it (Ctrl+V pastes into its key
     // field, not into the number).
-    readonly property bool dialogOpen: aiSettings.visible || sheetDialogOpen
+    readonly property bool dialogOpen: aiSettings.visible || unsavedClose.visible || sheetDialogOpen
     // Renaming a sheet or the question before one is closed (G154), on
     // every page with sheets or a list (0.12.0).
     readonly property bool sheetDialogOpen: pageLoader.item !== null && pageLoader.item.sheetDialogOpen === true
@@ -241,6 +242,15 @@ ApplicationWindow {
         onActivated: pageLoader.item.clearFields()
     }
     Shortcut { sequence: "Ctrl+Shift+T"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.reopenSheet() }
+    // 0.12.1 (F-015): the "⋯" menu (copy, save, rename, close) without a
+    // mouse, in every mode with sheets or a list.
+    Shortcut {
+        sequence: "F10"
+        context: Qt.ApplicationShortcut
+        enabled: !win.dialogOpen && !help.visible && !navigation.visible && !sheet.visible && pageLoader.item !== null
+                 && typeof pageLoader.item.openSheetMenu === "function"
+        onActivated: pageLoader.item.openSheetMenu()
+    }
     Shortcut { sequence: "Ctrl+PgUp"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.stepSheet(-1) }
     Shortcut { sequence: "Ctrl+PgDown"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.stepSheet(1) }
     Shortcut { sequence: "Alt+1"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.setMode("standard") }
@@ -325,6 +335,13 @@ ApplicationWindow {
             // for a calculator engine.
             if (win.mode === "standard")
                 return
+            // 0.12.1 (F-015): the sheet keys rest while the history sheet or
+            // a popup covers the page; Ctrl+T is never Windows's tanh here.
+            if (win.sheetMode && (event.modifiers & Qt.ControlModifier) && !(event.modifiers & Qt.AltModifier)
+                    && [Qt.Key_T, Qt.Key_W, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(event.key) >= 0) {
+                event.accepted = true
+                return
+            }
             if (win.activeEngine.handleKey(event.key, event.text, event.modifiers)) {
                 event.accepted = true
                 return
@@ -407,6 +424,24 @@ ApplicationWindow {
                 HoverHandler { id: scratchHover }
             }
 
+            // 0.12.1 (F-021): the session file cannot be written (a full or
+            // read-only disk). Calc tries again every few seconds; closing
+            // asks first (unsavedClose).
+            Label {
+                objectName: "saveFailedNote"
+                visible: !session.scratch && session.saveFailed
+                anchors.right: historyButton.visible ? historyButton.left : parent.right
+                anchors.rightMargin: 8
+                height: parent.height
+                text: qsTr("not saved")
+                color: theme.error
+                font.pixelSize: Math.round(theme.fontSize * 0.95)
+                verticalAlignment: Text.AlignVCenter
+                ToolTip.visible: saveFailedHover.hovered
+                ToolTip.text: qsTr("Calc cannot save its state (is the disk full or read-only?). It tries again every few seconds; until then, closing loses what changed.")
+                HoverHandler { id: saveFailedHover }
+            }
+
             CalcKey {
                 id: historyButton
                 command: "history"
@@ -471,7 +506,7 @@ ApplicationWindow {
             showMemoryListKey: !win.paneShown
             // Help, the navigation pane, the sheet and the AI settings cover
             // the notepad: no typing behind them.
-            blocked: help.visible || navigation.visible || sheet.visible || aiSettings.visible || sheetDialogOpen
+            blocked: help.visible || navigation.visible || sheet.visible || aiSettings.visible || unsavedClose.visible || sheetDialogOpen
             onOpenMemoryList: win.showList("memory")
             onCopyRequested: (text) => win.copyToClipboard(text)
         }
@@ -785,6 +820,83 @@ ApplicationWindow {
     AiSettings {
         id: aiSettings
         onClosed: win.restoreKeyFocus()
+    }
+
+    // 0.12.1 (F-021): closing while the session cannot be saved tries once
+    // more, then asks. Esc and Enter keep the window open; the work is lost
+    // only by "Close anyway".
+    property bool closeAnyway: false
+    onClosing: (close) => {
+        if (win.closeAnyway || session.scratch || session.flush() || !session.saveFailed)
+            return
+        close.accepted = false
+        unsavedClose.open()
+    }
+
+    Popup {
+        id: unsavedClose
+        objectName: "unsavedClose"
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        focus: true
+        padding: 12
+        width: Math.min(parent ? parent.width - 32 : 300, Math.round(theme.fontSize * 26))
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 3) : 0
+        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        Material.roundedScale: theme.radius
+        onClosed: win.restoreKeyFocus()
+
+        background: Rectangle {
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+
+        contentItem: Column {
+            spacing: 8
+            focus: true
+            Keys.onPressed: event => {
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+                    unsavedClose.close()
+                    event.accepted = true
+                }
+            }
+            Label {
+                objectName: "closeUnsavedQuestion"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                color: theme.foreground
+                text: qsTr("Calc cannot save right now (is the disk full or read-only?). Close anyway and lose what changed since the last save? Copy or save a sheet with “⋯” first to keep it.")
+            }
+            Row {
+                anchors.right: parent.right
+                spacing: 8
+                CalcKey {
+                    command: "closeUnsavedKeep"
+                    kind: "flat"
+                    text: qsTr("Keep open")
+                    textScale: 1.0
+                    width: implicitContentWidth + 24
+                    height: Math.round(theme.fontSize * 2.2)
+                    onClicked: unsavedClose.close()
+                }
+                CalcKey {
+                    command: "closeUnsavedYes"
+                    text: qsTr("Close anyway")
+                    textScale: 1.0
+                    width: implicitContentWidth + 24
+                    height: Math.round(theme.fontSize * 2.2)
+                    onClicked: {
+                        win.closeAnyway = true
+                        unsavedClose.close()
+                        win.close()
+                    }
+                }
+            }
+        }
     }
 
     HelpOverlay {

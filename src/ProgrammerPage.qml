@@ -13,6 +13,8 @@ Item {
 
     property bool bitPad: false
 
+    // F10 opens the "⋯" menu (0.12.1).
+    function openSheetMenu() { sheetBar.openMenu() }
     function closePopups() {
         if (sheetBar.closePopups() || sheetTape.closePopups())
             return true

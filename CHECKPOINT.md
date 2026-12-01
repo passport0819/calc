@@ -419,3 +419,13 @@
   `calc-omarchy-0.12.0-1` built from it (912,155 bytes, "calc 0.12.0").
 - Not pushed, not installed. Next: the user installs and tries section 19
   of the try-out list; push of 0.11.2 to 0.12.0 only after the user's click.
+
+## 0.12.1 done (release audit of 2026-12-01)
+
+- Findings F-010, F-012 to F-015, F-019 to F-022 fixed test-first (G217 to
+  G227); F-011 refuted (the entry menu already closes when the sheet changes).
+- `build/triple.sh v0121`: three times 3857 passed, 0 failed, 6 skipped.
+- Next: commit, package 0.12.1, `agy-review reaudit`; then the accepted
+  features for 0.13.0 (open a saved sheet, dates in the notepad, formula
+  templates, desktop search, fraction key and prime factors).
+- Resume: `build/triple.sh v0121` to re-check, then commit.

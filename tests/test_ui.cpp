@@ -3931,7 +3931,7 @@ private slots:
         QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Simple", "Scientific", "Programmer",
                                       "Converter", "Date calculation", "Finance", "Sheets and the converter's list"}));
         // Everywhere: only what works in every mode.
-        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+6", "F1", "Esc"}));
+        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+6", "F1", "F10", "Esc"}));
         QVERIFY(!all["Everywhere"].contains("clear"));
         // History where there is one, the memory keys where they work.
         for (const char *mode : {"Standard (notepad)", "Simple", "Scientific"})

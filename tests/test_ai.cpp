@@ -1458,6 +1458,29 @@ private slots:
         }
     }
 
+    // 0.12.1 (release audit F-014): an answer over 1 MiB is cut off and
+    // counts as an error; the answer of an ask() taken back never arrives,
+    // also not the one that comes without a request (no key).
+    void clientCutsHugeAnswersAndForgetsCancelledOnes() {
+        {
+            QByteArray body = completion(R"({"understood": true, "expression": "N1"})");
+            body.append(QByteArray(2 * 1024 * 1024, ' '));
+            FakeServer server(200, body);
+            AiClient client(server.url());
+            client.setKey("k");
+            const AiClient::Answer a = askOnce(client, "N1");
+            QCOMPARE(a.status, AiClient::Failed);
+        }
+        {
+            AiClient client(QUrl("http://127.0.0.1:9/none"));
+            QSignalSpy spy(&client, &AiClient::answered);
+            client.ask("N1", {});
+            client.cancel();
+            QTest::qWait(50);
+            QCOMPARE(spy.count(), 0);
+        }
+    }
+
     // F-014: a number word beside a clock time or a vague amount is no part
     // of it, and one glued to a sign is still a number word: it never
     // leaves as typed. Such a line is not sent.
@@ -2667,6 +2690,69 @@ private slots:
         QCOMPARE(s.server.requests, 0);
         QCOMPARE(s.line(0)["state"].toString(), QString("error"));
         s.pad.setAiEnabled(true); // settings.json is shared by the tests
+    }
+
+    // 0.12.1 (F-019): two windows (calc and "calc --new-window") share the
+    // settings file. Switching the AI off in one holds for the other at
+    // once: nothing it asks goes out, and its switch shows off.
+    void switchingOffInOneWindowHoldsForTheOther() {
+        QTemporaryDir dir;
+        const QString settings = dir.filePath("settings.json");
+        Setup main(dir.path(), 200, says("N2 * N1%"));
+        Setup scratch(dir.path(), 200, says("N2 * N1%"));
+        QVERIFY(main.pad.aiEnabled());
+        QVERIFY(scratch.pad.aiEnabled());
+        main.pad.setAiEnabled(false);
+        scratch.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+        scratch.pad.setCursorLine(1);
+        QTest::qWait(300);
+        QCOMPARE(scratch.server.requests, 0);
+        QVERIFY(!scratch.pad.aiEnabled());
+        QCOMPARE(scratch.line(0)["state"].toString(), QString("error"));
+        QVERIFY(QFile::exists(settings));
+    }
+
+    // 0.12.1 (F-019): saving another setting in the other window ("always"
+    // for a question) never writes its old "on" back, and the "always"
+    // answers of both windows are kept.
+    void anotherSettingNeverTurnsTheAiBackOn() {
+        QTemporaryDir dir;
+        const QString settings = dir.filePath("settings.json");
+        Notepad main(settings);
+        Notepad scratch(settings);
+        main.setAiEnabled(false);
+        main.setText("1.000 + 1");
+        main.answer(0, "dot3", "thousands", true);
+        scratch.setText("1,000 + 1");
+        scratch.answer(0, "comma3", "decimal", true);
+        QVERIFY(!scratch.aiEnabled());
+        Notepad next(settings);
+        QVERIFY(!next.aiEnabled());
+        QCOMPARE(next.rememberedKeys(), QStringList({"comma3", "dot3"}));
+        // Forgetting in one window takes back only that answer.
+        main.forget("dot3");
+        Notepad last(settings);
+        QCOMPARE(last.rememberedKeys(), QStringList({"comma3"}));
+        QVERIFY(!last.aiEnabled());
+    }
+
+    // 0.12.1 (F-020): a further window keeps nothing when it closes, also
+    // no AI answer: they stay in its memory, the cache file is not written.
+    void aFurtherWindowWritesNoAiCache() {
+        QTemporaryDir dir;
+        {
+            Setup s(dir.path(), 200, says("N2 * N1%"));
+            s.pad.setAiCacheKept(false);
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(1);
+            QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+            // The same wording again is answered from memory.
+            s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n19 Prozent Mehrwertsteuer auf 240\n");
+            s.pad.setCursorLine(2);
+            QTRY_COMPARE(s.line(1)["state"].toString(), QString("ok"));
+            QCOMPARE(s.server.requests, 1);
+        }
+        QVERIFY(!QFile::exists(dir.filePath("ai-cache.json")));
     }
 };
 

@@ -350,9 +350,30 @@ void RateTable::refreshIfStale() {
         return;
     // A source that failed is asked again by the hourly check or when
     // Currency is opened, never in a loop.
-    for (Feed *feed : {&m_ecb, &m_market})
-        if (!feed->reply && stale(*feed))
-            fetch(*feed);
+    bool taken = false;
+    for (Feed *feed : {&m_ecb, &m_market}) {
+        if (feed->reply || !stale(*feed))
+            continue;
+        // calc and its further windows share the cache: rates another
+        // window fetched meanwhile are taken, not fetched again (release
+        // audit F-022).
+        Feed cached = *feed;
+        loadCache(cached);
+        if (!stale(cached) && (!feed->fetchedAt.isValid() || cached.fetchedAt > feed->fetchedAt)) {
+            feed->rates = cached.rates;
+            feed->date = cached.date;
+            feed->fetchedAt = cached.fetchedAt;
+            feed->bundled = false;
+            feed->failed = false;
+            taken = true;
+            continue;
+        }
+        fetch(*feed);
+    }
+    if (taken) {
+        rebuild();
+        emit statusChanged();
+    }
 }
 
 void RateTable::refresh() {

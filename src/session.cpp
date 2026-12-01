@@ -282,14 +282,19 @@ bool Session::flush() {
     if (!error.isEmpty()) {
         // Reported once per run of failures, and tried again later rather
         // than only at the next key (a full disk may get space back).
-        if (!m_failing)
+        if (!m_failing) {
             qWarning("calc: cannot save %s (%s), trying again", qPrintable(filePath()), qPrintable(error));
-        m_failing = true;
+            m_failing = true;
+            emit saveFailedChanged();
+        }
         m_timer.start(RetryDelayMs);
         return false;
     }
     QFile::setPermissions(filePath(), OwnerOnly);
     m_written = data;
-    m_failing = false;
+    if (m_failing) {
+        m_failing = false;
+        emit saveFailedChanged();
+    }
     return true;
 }

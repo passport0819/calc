@@ -430,6 +430,142 @@ private slots:
 
     // Nothing overlaps or leaves the window, narrow and wide, in every mode
     // with sheets and a full list; the list shows at least one row.
+    // 0.12.1 (F-011): the right-click menu of an entry belongs to that
+    // entry. When the sheet changes under it (Ctrl+PgDn, a click on a tab)
+    // it closes, and "Delete" never removes an entry of another sheet.
+    void entryMenuClosesWithItsSheet() {
+        SheetList *list = listOf("simple");
+        clickKeys({"2", "+", "3", "="});
+        clickKey("sheetadd");
+        clickKeys({"C", "7", "+", "1", "="});
+        QCOMPARE(list->currentSheet(), 1);
+        list->switchSheet(0);
+        settle();
+        rightClick(find("sheetEntry_0"));
+        QTRY_VERIFY(find("sheetEntryDelete"));
+        press(Qt::Key_PageDown, Qt::ControlModifier);
+        list->switchSheet(1);
+        settle();
+        QTRY_VERIFY(!find("sheetEntryDelete"));
+        QCOMPARE(list->entries().size(), 1);
+        QCOMPARE(list->entryText(0), QString("7 + 1 = 8"));
+        // A deleted entry under the menu: "Delete" removes nothing else.
+        clickKeys({"C", "9", "+", "1", "="});
+        rightClick(find("sheetEntry_1"));
+        QTRY_VERIFY(find("sheetEntryDelete"));
+        list->removeEntry(1);
+        settle();
+        QTRY_VERIFY(!find("sheetEntryDelete"));
+        QCOMPARE(list->entries().size(), 1);
+    }
+
+    // 0.12.1 (F-013): "Save all sheets as …" only when a sheet has
+    // calculations, else it would write an empty file.
+    void saveAllNeedsACalculation() {
+        clickKey("sheetadd");
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuSaveAll"));
+        QVERIFY(find("sheetMenuSaveAll")->isVisible());
+        QVERIFY(!find("sheetMenuSaveAll")->property("enabled").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        clickKeys({"2", "+", "3", "="});
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuSaveAll"));
+        QVERIFY(find("sheetMenuSaveAll")->property("enabled").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        // The notepad: two sheets, nothing written in them.
+        setMode("standard");
+        m_notepad->addSheet();
+        settle();
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuSaveAll"));
+        QVERIFY(!find("sheetMenuSaveAll")->property("enabled").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        m_notepad->setText("2 + 3");
+        settle();
+        clickKey("sheetmenu");
+        QTRY_VERIFY(find("sheetMenuSaveAll"));
+        QVERIFY(find("sheetMenuSaveAll")->property("enabled").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+    }
+
+    // 0.12.1 (F-015): behind the history sheet of a narrow window the
+    // sheet keys do nothing, and Ctrl+T is not Windows's tanh either.
+    void sheetKeysRestBehindTheHistorySheet() {
+        setMode("scientific");
+        m_calc->press("C");
+        clickKeys({"1", "="});
+        press(Qt::Key_H, Qt::ControlModifier);
+        QTRY_VERIFY(overlayBusy() && find("history_0"));
+        // Typing still goes to the number, which stays in view.
+        type("5");
+        QCOMPARE(display(), QString("5"));
+        press(Qt::Key_T, Qt::ControlModifier);
+        QCOMPARE(display(), QString("5"));
+        press(Qt::Key_T, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(display(), QString("5"));
+        for (const Qt::Key key : {Qt::Key_W, Qt::Key_PageDown, Qt::Key_PageUp})
+            press(key, Qt::ControlModifier);
+        QCOMPARE(display(), QString("5"));
+        QCOMPARE(listOf("scientific")->sheets().size(), 1);
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+    }
+
+    // 0.12.1 (F-015): F10 opens the "⋯" menu, so copying, saving and
+    // renaming work without a mouse, in every mode with a list.
+    void f10OpensTheSheetMenu() {
+        for (const QString &mode : QStringList{"standard", "simple", "date", "converter"}) {
+            setMode(mode, mode == "converter" ? 0 : -1);
+            press(Qt::Key_F10);
+            QTRY_VERIFY2(find("sheetMenuCopy"), qPrintable(mode));
+            press(Qt::Key_Escape);
+            QTRY_VERIFY2(!overlayBusy(), qPrintable(mode));
+        }
+        // Into the rename field with the keyboard alone.
+        setMode("simple");
+        press(Qt::Key_F10);
+        QTRY_VERIFY(find("sheetMenuRename"));
+        QQuickItem *rename = find("sheetMenuRename");
+        rename->forceActiveFocus();
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("sheetRenameField"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+    }
+
+    // 0.12.1 (F-021): when the session cannot be written (a full or
+    // read-only disk) the window says so, and closing asks first.
+    void unsavedSessionIsShownAndAskedBeforeClosing() {
+        const QString state = m_dir.filePath("state");
+        QVERIFY(m_session->flush());
+        settle();
+        QVERIFY(!find("saveFailedNote"));
+        QFile::setPermissions(state, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        clickKeys({"2", "+", "3", "="});
+        QVERIFY(!m_session->flush());
+        settle();
+        QVERIFY(find("saveFailedNote"));
+        // Closing tries once more, then asks; Esc keeps the window open.
+        m_window->close();
+        QTRY_VERIFY(find("closeUnsavedQuestion"));
+        QVERIFY(m_window->isVisible());
+        QVERIFY(find("key_closeUnsavedYes"));
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!overlayBusy());
+        QVERIFY(m_window->isVisible());
+        // Space is back: the next save clears the note, closing would not ask.
+        QFile::setPermissions(state, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QVERIFY(m_session->flush());
+        settle();
+        QVERIFY(!find("saveFailedNote"));
+        s_warnings.removeIf([](const QString &w) { return w.contains("cannot save"); });
+    }
+
     void fitsTheWindow() {
         for (const QString &mode : tabModes() + QStringList{"converter"}) {
             setMode(mode, mode == "converter" ? 0 : -1);

@@ -91,8 +91,11 @@ degrees: Calc shows "Invalid input" instead of a wrong digit.
 ## Exchange rates
 
 The notepad and the converter share one table of exchange rates, so they
-always agree. Calc fetches it from exactly two addresses, at most once a day
-each, with plain requests that carry no cookies or identifiers:
+always agree. Calc fetches it from exactly two addresses, by itself at most
+once a day each (further windows take what another window fetched from the
+shared cache; a source that failed is asked again later, and the refresh
+button asks at once), with plain requests that carry no cookies or
+identifiers:
 
 - `api.frankfurter.dev`: the ECB reference rates (about 30 currencies; they
   win where both sources know a currency),
@@ -154,10 +157,15 @@ user only. Clearing the history or the memory removes it from that file too
 Delete); deleting the file starts Calc empty. Answers given with "always" and
 the AI switch live in `~/.config/calc/settings.json`; if that file cannot be
 read, the AI stays off and Calc prints a warning, and if it cannot be
-saved, the AI settings dialog says so. Calc runs once: starting
+saved, the AI settings dialog says so. Calc and its further windows share
+that file: switching the AI off in one window holds for the others before
+they send anything, and a further window keeps AI answers in memory only.
+If the session cannot be saved (a full or read-only disk), the top bar says
+"not saved" in red, Calc tries again every few seconds, and closing asks
+before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.12.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.12.1); the help (`F1`) ends with it
 too.
 
 ## Keyboard

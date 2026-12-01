@@ -356,6 +356,45 @@ private slots:
         QCOMPARE(sheets.converter()->entryText(1), QString("1 mi = %1 km").arg(converter.fromValue()));
     }
 
+    // 0.12.1 (F-012): a kept currency conversion notes "offline" or
+    // "outdated" beside the date of its rates, as on screen and in the
+    // notepad's export.
+    void keptCurrencyConversionSaysOffline() {
+        QTemporaryDir dir, shipped;
+        QFile xml(shipped.filePath("eurofxref-daily.xml"));
+        QVERIFY(xml.open(QIODevice::WriteOnly));
+        xml.write("<?xml version=\"1.0\"?><gesmes:Envelope><Cube><Cube time='2026-09-28'>"
+                  "<Cube currency='USD' rate='1.1378'/></Cube></Cube></gesmes:Envelope>");
+        xml.close();
+        CalcEngine calc;
+        ProgrammerEngine programmer;
+        DateCalc date;
+        Finance finance;
+        Converter converter(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                            QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), shipped.path());
+        QTRY_VERIFY_WITH_TIMEOUT(!converter.ratesLoading(), 5000);
+        ModeSheets sheets(&calc, &programmer, &date, &finance, &converter);
+        converter.setCategory(Converter::Currency);
+        const QVariantList units = converter.currentUnits();
+        int eur = -1, usd = -1;
+        for (int i = 0; i < units.size(); ++i) {
+            const QString code = units.at(i).toMap().value("abbreviation").toString();
+            if (code == "EUR")
+                eur = i;
+            if (code == "USD")
+                usd = i;
+        }
+        QVERIFY(eur >= 0 && usd >= 0);
+        converter.setFromUnit(eur);
+        converter.setToUnit(usd);
+        converter.press("5");
+        QVERIFY(converter.ratesStatus().startsWith("Offline"));
+        QVERIFY(sheets.keep("converter"));
+        const QString note = sheets.converter()->entries().value(0).toMap().value("note").toString();
+        QCOMPARE(note, QString("Updated Sep 28, 2026, offline"));
+        QVERIFY(sheets.converter()->exportText("markdown").contains("Updated Sep 28, 2026, offline"));
+    }
+
     void modeSheetsStateRoundTrip() {
         CalcEngine calc;
         ProgrammerEngine programmer;

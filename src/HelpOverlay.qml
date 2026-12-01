@@ -33,6 +33,7 @@ Popup {
         {title: qsTr("Everywhere"), rows: [
             ["Alt+1 … Alt+6", qsTr("Standard, Scientific, Programmer, Date calculation, Finance, Simple")],
             ["F1", qsTr("This list (? too, except in the notepad, where it is typed)")],
+            ["F10", qsTr("The ⋯ menu of the sheet or list: copy or save with results, rename, close; arrows and Enter choose")],
             ["Esc", qsTr("Close a menu or this list")]
         ]},
         {title: qsTr("Standard (notepad)"), rows: [

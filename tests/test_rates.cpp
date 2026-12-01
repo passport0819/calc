@@ -665,6 +665,29 @@ private slots:
         QVERIFY(converter.ratesStatus().startsWith("Offline"));
     }
 
+    // 0.12.1 (release audit F-022): calc and a further window share the
+    // cache. Rates another window fetched meanwhile are taken from it; the
+    // sources are not asked a second time that day.
+    void ratesAnotherWindowFetchedAreTaken() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString(), RateTable::StartLater);
+        QCOMPARE(rates.find("USD")->text, QString("1.25"));
+        // The other window fetches and writes the cache.
+        QJsonObject newer = ecbRates();
+        newer.insert("USD", 1.5);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-13", QDateTime::currentDateTimeUtc(), newer));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-13", QDateTime::currentDateTimeUtc(), marketRates()));
+        rates.start();
+        QVERIFY(!rates.loading());
+        QCOMPARE(rates.find("USD")->text, QString("1.5"));
+        QVERIFY(!rates.offline());
+    }
+
     // calc's main() checks for another calc before the table goes online.
     void startLaterStaysOffline() {
         QTemporaryDir dir;

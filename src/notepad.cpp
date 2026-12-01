@@ -1313,7 +1313,13 @@ void Notepad::answer(int line, const QString &key, const QString &option, bool a
         m_always.insert(key, option);
         // The answer for this line becomes the remembered one.
         m_lineChoices[m_lineTexts.at(line)].remove(key);
-        saveSettings();
+        saveSettings([&key, &option](QJsonObject &root) {
+            QJsonObject freetext = root.value("freetext").toObject();
+            QJsonObject always = freetext.value("always").toObject();
+            always.insert(key, option);
+            freetext.insert("always", always);
+            root.insert("freetext", freetext);
+        });
         recalculate(0);
     } else {
         m_lineChoices[m_lineTexts.at(line)].insert(key, option);
@@ -1325,7 +1331,13 @@ void Notepad::answer(int line, const QString &key, const QString &option, bool a
 void Notepad::forget(const QString &key) {
     if (!m_always.remove(key))
         return;
-    saveSettings();
+    saveSettings([&key](QJsonObject &root) {
+        QJsonObject freetext = root.value("freetext").toObject();
+        QJsonObject always = freetext.value("always").toObject();
+        always.remove(key);
+        freetext.insert("always", always);
+        root.insert("freetext", freetext);
+    });
     recalculate(0);
 }
 
@@ -1420,8 +1432,8 @@ bool Notepad::moveSettingsAside() {
 // Saves the settings and keeps whether that worked: a switch that could
 // not be saved is as it was after the next start, and the settings dialog
 // says so.
-bool Notepad::saveSettings() {
-    const bool saved = writeSettings();
+bool Notepad::saveSettings(const std::function<void(QJsonObject &root)> &change) {
+    const bool saved = writeSettings(change);
     if (saved != m_settingsSaved) {
         m_settingsSaved = saved;
         emit aiChanged();
@@ -1429,7 +1441,11 @@ bool Notepad::saveSettings() {
     return saved;
 }
 
-bool Notepad::writeSettings() {
+// 0.12.1 (F-019): calc and its further windows share the file. Each save
+// reads it again and changes only the one setting the user changed here, so
+// a window never writes its old state of the switch (or of an "always"
+// answer) over what another window saved; then it takes that state over.
+bool Notepad::writeSettings(const std::function<void(QJsonObject &root)> &change) {
     // Read again, so keys this calc does not know (written by hand or by a
     // newer calc) are kept; a file that cannot be read is never written
     // over, only moved aside first.
@@ -1437,16 +1453,32 @@ bool Notepad::writeSettings() {
     QJsonObject root = readSettings(&ok);
     if (!ok && !moveSettingsAside())
         return false;
-    QJsonObject always;
-    for (auto it = m_always.cbegin(); it != m_always.cend(); ++it)
-        always.insert(it.key(), it.value());
+    QJsonObject ai = root.value("ai").toObject();
+    // A switch the file does not have, or not as true or false (or a file
+    // that could not be read), is written as this window has it: off after
+    // such a file (loadSettings()), so a file never turns into "on" without
+    // the owner's say.
+    const bool switchReadable = ok && (!root.contains("ai") || root.value("ai").isObject())
+                                && ai.value("enabled").isBool();
+    // This window's switch that a failed save did not write yet is written
+    // now; an "on" never over an "off" another window saved meanwhile.
+    if (!switchReadable || (m_aiSwitchUnsaved && (!m_aiEnabled || ai.value("enabled").toBool())))
+        ai.insert("enabled", m_aiEnabled);
+    root.insert("ai", ai);
     QJsonObject freetext = root.value("freetext").toObject();
-    freetext.insert("always", always);
+    if (!ok) {
+        // Nothing of the unreadable file is known: this window's answers.
+        QJsonObject always;
+        for (auto it = m_always.cbegin(); it != m_always.cend(); ++it)
+            always.insert(it.key(), it.value());
+        freetext.insert("always", always);
+    } else if (!freetext.value("always").isObject()) {
+        freetext.insert("always", QJsonObject());
+    }
     root.insert("version", 1);
     root.insert("freetext", freetext);
-    QJsonObject ai = root.value("ai").toObject();
-    ai.insert("enabled", m_aiEnabled);
-    root.insert("ai", ai);
+    if (change)
+        change(root);
 
     QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
     QSaveFile file(m_settingsPath);
@@ -1460,7 +1492,47 @@ bool Notepad::writeSettings() {
         qWarning("calc: cannot save %s", qPrintable(m_settingsPath));
         return false;
     }
+    m_aiSwitchUnsaved = false;
+    takeOverSettings(root);
     return true;
+}
+
+// What the file says now becomes this window's: the switch and the
+// "always" answers (another window may have changed them).
+void Notepad::takeOverSettings(const QJsonObject &root) {
+    const QJsonObject always = root.value("freetext").toObject().value("always").toObject();
+    QMap<QString, QString> remembered;
+    for (auto it = always.begin(); it != always.end(); ++it)
+        if (!it.value().toString().isEmpty())
+            remembered.insert(it.key(), it.value().toString());
+    if (remembered != m_always) {
+        m_always = remembered;
+        recalculate(0);
+    }
+    const QJsonValue enabled = root.value("ai").toObject().value("enabled");
+    if (enabled.isBool())
+        applyAiEnabled(switchFromFile(enabled.toBool()));
+}
+
+// An "off" of this window that could not be saved yet is never turned on
+// by what the file still says; an "off" in the file always holds.
+bool Notepad::switchFromFile(bool enabled) const {
+    return enabled && !(m_aiSwitchUnsaved && !m_aiEnabled);
+}
+
+// Before a line goes out, and when the AI settings open: the switch as the
+// file says now. Another window may have switched it off (F-019). A file
+// that cannot be read, or a switch that is no true or false, means off, as
+// at the start (loadSettings()); a missing file or switch changes nothing.
+void Notepad::syncAiSwitch() {
+    bool ok = false;
+    const QJsonObject root = readSettings(&ok);
+    const QJsonValue ai = root.value("ai");
+    const QJsonValue enabled = ai.toObject().value("enabled");
+    if (!ok || (root.contains("ai") && !ai.isObject()) || (ai.toObject().contains("enabled") && !enabled.isBool()))
+        applyAiEnabled(false);
+    else if (enabled.isBool())
+        applyAiEnabled(switchFromFile(enabled.toBool()));
 }
 
 void Notepad::setAi(AiClient *client) {
@@ -1479,6 +1551,20 @@ void Notepad::setAi(AiClient *client) {
 void Notepad::setAiEnabled(bool enabled) {
     if (enabled == m_aiEnabled)
         return;
+    applyAiEnabled(enabled);
+    // A switch that could not be saved holds for this run and is written by
+    // the next save that works (m_aiSwitchUnsaved).
+    m_aiSwitchUnsaved = true;
+    saveSettings([enabled](QJsonObject &root) {
+        QJsonObject ai = root.value("ai").toObject();
+        ai.insert("enabled", enabled);
+        root.insert("ai", ai);
+    });
+}
+
+void Notepad::applyAiEnabled(bool enabled) {
+    if (enabled == m_aiEnabled)
+        return;
     m_aiEnabled = enabled;
     if (!enabled) {
         m_aiQueue.clear();
@@ -1487,7 +1573,6 @@ void Notepad::setAiEnabled(bool enabled) {
         m_aiAsking.clear();
         m_aiAgain.clear();
     }
-    saveSettings();
     emit aiChanged();
     recalculate(0);
 }
@@ -1627,7 +1712,11 @@ bool Notepad::aiJobStillWanted(const QString &key) const {
 }
 
 void Notepad::aiSendNext() {
-    if (!m_ai || !m_aiAsking.isEmpty())
+    if (!m_ai || !m_aiAsking.isEmpty() || m_aiQueue.isEmpty())
+        return;
+    // Another window may have switched the AI off since (F-019).
+    syncAiSwitch();
+    if (!m_aiEnabled || !m_aiAsking.isEmpty())
         return;
     // Checked again now: since it was queued the line may have changed,
     // gone, or the cursor may have come back to it.
@@ -1783,6 +1872,9 @@ void Notepad::saveAiCache() {
         entries.insert(byAge.at(i).second,
                        QJsonObject{{"understood", true}, {"expression", c.expression}, {"order", double(c.order)}});
     }
+    // A further window keeps its answers in memory only (F-020).
+    if (!m_aiCacheKept)
+        return;
     QDir().mkpath(QFileInfo(m_aiCachePath).absolutePath());
     QSaveFile file(m_aiCachePath);
     if (!file.open(QIODevice::WriteOnly))

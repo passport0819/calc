@@ -25,6 +25,8 @@ Popup {
     // Ready for typing as soon as it shows, not only after its opening
     // animation: what is typed meanwhile must not be lost or go elsewhere.
     onAboutToShow: {
+        // Another calc window may have switched the AI on or off (0.12.1).
+        notepad.syncAiSwitch()
         keyField.text = ""
         keyField.forceActiveFocus()
     }

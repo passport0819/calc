@@ -23,6 +23,19 @@ Item {
     // The keyboard goes here in Standard mode (Main.qml's restoreKeyFocus).
     readonly property alias textEditor: editor
 
+    // F10 (0.12.1, F-015): the "⋯" menu without a mouse.
+    function openSheetMenu() {
+        suggestions.close()
+        sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
+    }
+
+    function anySheetWritten() {
+        for (let i = 0; i < notepad.sheets.length; ++i)
+            if (!notepad.sheetIsEmpty(i))
+                return true
+        return false
+    }
+
     function closePopups() {
         if (suggestions.visible) {
             suggestions.close()
@@ -182,7 +195,8 @@ Item {
         MenuItem {
             objectName: "sheetMenuSaveAll"
             text: qsTr("Save all sheets as …")
-            enabled: notepad.sheets.length > 1
+            // Only when a sheet has text: else an empty file (F-013).
+            enabled: notepad.sheets.length > 1 && (notepad.text.trim() !== "" || page.anySheetWritten())
             onTriggered: page.openSaveDialog(true)
         }
         MenuItem {

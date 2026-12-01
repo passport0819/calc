@@ -394,6 +394,26 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(readFile(file()).contains("5 + 5"), Session::RetryDelayMs * 2);
     }
 
+    // 0.12.1 (F-021): a failing save is known to the window (saveFailed),
+    // and clears once a save worked again.
+    void failedSaveIsKnown() {
+        App app(m_state, rates());
+        QSignalSpy changed(&app.session, &Session::saveFailedChanged);
+        keys(app.calc, "4 + 4 =");
+        QVERIFY(app.session.flush());
+        QVERIFY(!app.session.saveFailed());
+        QFile::setPermissions(m_state, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot save .*session.json"));
+        keys(app.calc, "C 5 + 5 =");
+        QVERIFY(!app.session.flush());
+        QVERIFY(app.session.saveFailed());
+        QCOMPARE(changed.count(), 1);
+        QFile::setPermissions(m_state, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        QVERIFY(app.session.flush());
+        QVERIFY(!app.session.saveFailed());
+        QCOMPARE(changed.count(), 2);
+    }
+
     // Two calc windows: only the first saves, so the second can neither
     // bring back what the first deleted nor be overwritten silently.
     void secondWindowDoesNotWrite() {

@@ -14,6 +14,8 @@ Item {
     // 0.12.0: a question of the list's "Save as …" keeps the window's keys off.
     readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
 
+    // F10 opens the "⋯" menu (0.12.1).
+    function openSheetMenu() { sheetBar.openMenu() }
     function closePopups() {
         if (sheetBar.closePopups() || sheetTape.closePopups())
             return true

@@ -12,6 +12,8 @@ Item {
     signal openMemoryList()
     signal displayMenuRequested(Item item, point position)
 
+    // F10 opens the "⋯" menu (0.12.1).
+    function openSheetMenu() { sheetBar.openMenu() }
     function closePopups() { return sheetBar.closePopups() || sheetTape.closePopups() }
 
     // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,

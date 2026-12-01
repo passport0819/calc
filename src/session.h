@@ -48,6 +48,9 @@ class Session : public QObject {
     Q_PROPERTY(QString mode READ mode WRITE setMode NOTIFY modeChanged)
     // A further window that keeps nothing (G214).
     Q_PROPERTY(bool scratch READ scratch CONSTANT)
+    // 0.12.1 (F-021): the last save failed (a full or read-only disk); the
+    // window says so and asks before it closes. Tried again meanwhile.
+    Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY saveFailedChanged)
 
 public:
     // 2 since the notepad has sheets (G154), 3 since the other modes have
@@ -81,7 +84,8 @@ public:
 
     // Writes the file now if anything changed since the last write. Returns
     // false when it could not be written.
-    bool flush();
+    Q_INVOKABLE bool flush();
+    bool saveFailed() const { return m_failing; }
 
     static QStringList modes();
 
@@ -100,6 +104,7 @@ public:
 
 signals:
     void modeChanged();
+    void saveFailedChanged();
     // A second calc was started; the window should come to the front.
     void raiseRequested();
 

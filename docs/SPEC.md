@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.12.0.
+This spec describes calc 0.12.1.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -201,14 +201,32 @@ as main-row keys. Both Return and Enter mean `=`.
   answers) and the rate cache are not part of the session and are the same
   there. It prints "calc: a further window (--new-window): it starts empty
   and is not saved".
+- Shared settings (0.12.1, release audit F-019): every save of
+  `settings.json` reads the file again and changes only what was changed in
+  that window (the switch, one "always" answer); afterwards the window takes
+  over what the file says. Before a line goes to the AI, and when the AI
+  settings open, the window reads the switch again: a switch turned off in
+  another window holds before anything is sent. An unreadable file or a
+  switch that is no true or false means off, as at the start.
+- A further window keeps its AI answers in memory only; `ai-cache.json` is
+  not written there (F-020).
+- Unsaved session (0.12.1, F-021): while `session.json` cannot be written
+  (`Session::saveFailed`), the top bar shows "not saved" in the error colour
+  with a tooltip; closing tries once more and then asks ("Keep open", the
+  default for Enter and Esc, or "Close anyway").
+- Rates and further windows (0.12.1, F-022): before an automatic fetch of a
+  stale source, the table reads the shared cache again and takes rates that
+  another window fetched meanwhile instead of asking the source.
+- Very large currency amounts (0.12.1, F-010): from 1e30 on an amount shows
+  in e-notation without the currency's decimals ("1.25e+35 BTC").
 - Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit like
   closing the window (the session is written, the lock released); a second
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.12.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.12.1" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.2".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.12.1".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1189,7 +1207,12 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   Ctrl+Shift+T are the sheet keys now instead of Windows's tanh and atanh
   (the user's choice "exactly as in Standard" goes first); tanh and atanh
   stay on the trigonometry key. The keys are off behind help, the
-  navigation pane, the history sheet and a popup.
+  navigation pane, the history sheet and a popup; there Ctrl+T, Ctrl+W and
+  Ctrl+PgUp/PgDn do nothing at all (0.12.1, F-015: before, Ctrl+T behind the
+  history sheet reached the engine as tanh).
+- F10 (0.12.1, F-015) opens the "⋯" menu of the sheet or list in every mode
+  (Standard too); arrows and Enter choose. Not behind help, the navigation
+  pane, the history sheet or a dialog.
 - "⋯": "Copy with results", "Save as …" (Text, Markdown, CSV as in Standard,
   with the column titles "Calculation | Result | Note"; enabled while the
   sheet has calculations), "Save all sheets as …" (Markdown, "## title" and
@@ -1201,7 +1224,10 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   "Reopen closed sheet". What became of a copy or save stands under the
   list until the list or the sheet changes ("Saved as …", errors in the
   error colour). "Save as …" suggests the sheet's title, "Save all" the
-  mode's name.
+  mode's name. "Save all sheets as …" is enabled only when a sheet has
+  calculations (in Standard: text), never for an empty file (0.12.1, F-013).
+  A kept currency conversion notes "Updated <date>, offline" or ", outdated"
+  like the notepad's export (F-012).
 - The converter has no sheets but one list, "Recent conversions", the last
   50 (`SheetList` with kind "converter"); its "⋯" has "Copy with results",
   "Save as …" and "Clear the list". Ctrl+T and the other sheet keys do
@@ -1926,7 +1952,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.11.2").
+(Qt's application version, "Calc 0.12.1"). "Everywhere" names F10 since 0.12.1.
 
 ## Corrections (13 Nov 2026)
 

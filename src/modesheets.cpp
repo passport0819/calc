@@ -156,8 +156,12 @@ SheetList::Entry ModeSheets::converterEntry() const {
         return entry;
     entry.expression = from;
     entry.result = to;
-    if (c.isCurrency())
-        entry.note = c.ratesDate();
+    if (c.isCurrency()) {
+        // As the notepad's export: "Updated Sep 28, 2026, offline" (F-012).
+        const QString state = c.ratesState();
+        entry.note = state.isEmpty() || c.ratesDate().isEmpty() ? c.ratesDate()
+                                                                 : c.ratesDate() + QStringLiteral(", ") + state;
+    }
     return entry;
 }
 

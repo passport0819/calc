@@ -65,6 +65,19 @@ Item {
             ApplicationWindow.window.keepCalculation()
     }
 
+    // F10 (0.12.1, F-015): the "⋯" menu without a mouse.
+    function openMenu() {
+        sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
+    }
+
+    // "Save all sheets as …" only when a sheet has calculations (F-013).
+    function anyCalculations() {
+        for (let i = 0; i < list.sheets.length; ++i)
+            if (!list.sheetIsEmpty(i))
+                return true
+        return false
+    }
+
     function copyWithResults() {
         copyToClipboard(list.exportText("text"))
         exportFailed = false
@@ -388,7 +401,7 @@ Item {
             text: qsTr("Save all sheets as …")
             visible: bar.tabs
             height: visible ? implicitHeight : 0
-            enabled: bar.tabs && bar.list.sheets.length > 1
+            enabled: bar.tabs && bar.list.sheets.length > 1 && (bar.list.entries.length > 0 || bar.anyCalculations())
             onTriggered: bar.openSaveDialog(true)
         }
         MenuItem {

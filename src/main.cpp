@@ -39,7 +39,7 @@ namespace {
 
 // The one place that names calc's version: "calc --version" prints it and
 // Qt hands it on (QCoreApplication::applicationVersion()).
-constexpr char Version[] = "0.12.0";
+constexpr char Version[] = "0.12.1";
 
 // Termination signals end calc the way closing its window does, so the
 // session is written and the lock released (logout, pkill, Ctrl+C, a closed
@@ -155,6 +155,8 @@ int main(int argc, char *argv[]) {
     // Before the session, which saves it when it is destroyed.
     Notepad notepad;
     notepad.setCalculator(&calc);
+    // A further window keeps nothing, also no AI answer (F-020).
+    notepad.setAiCacheKept(!newWindow);
     QObject::connect(&rates, &RateTable::ratesChanged, &notepad, &Notepad::ratesChanged);
     // After the engines, so it is destroyed (and writes) while they still exist.
     Session session(&calc, &programmer, &converter, {},

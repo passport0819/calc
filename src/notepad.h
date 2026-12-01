@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 
 #include <QHash>
@@ -205,6 +206,12 @@ public:
     void setAi(AiClient *client);
     bool aiEnabled() const { return m_aiEnabled; }
     void setAiEnabled(bool enabled);
+    // False in a further window (calc --new-window, F-020): its AI answers
+    // stay in memory and the cache file is never written.
+    void setAiCacheKept(bool kept) { m_aiCacheKept = kept; }
+    // The switch as the settings file says now (another window may have
+    // changed it); before anything goes out and when the AI settings open.
+    Q_INVOKABLE void syncAiSwitch();
     // Looks in the keyring once; true when a key is there.
     bool aiHasKey();
     QString aiModel() const { return m_aiModel; }
@@ -413,8 +420,15 @@ private:
     void loadSettings();
     QJsonObject readSettings(bool *ok) const;
     bool moveSettingsAside();
-    bool saveSettings();
-    bool writeSettings();
+    // Reads the file again, changes only what change() changes, and takes
+    // over what the other window saved (F-019): one window never writes the
+    // old state of another setting back.
+    bool saveSettings(const std::function<void(QJsonObject &root)> &change);
+    bool writeSettings(const std::function<void(QJsonObject &root)> &change);
+    // Takes over the switch and the "always" answers another window saved.
+    void takeOverSettings(const QJsonObject &root);
+    void applyAiEnabled(bool enabled);
+    bool switchFromFile(bool enabled) const;
 
     CalcEngine *m_calc = nullptr;
     QString m_text;
@@ -464,6 +478,8 @@ private:
     };
     AiClient *m_ai = nullptr;
     bool m_aiEnabled = true;
+    bool m_aiCacheKept = true;
+    bool m_aiSwitchUnsaved = false; // this window's switch is not in the file yet
     QString m_aiModel;
     bool m_aiKeyChecked = false;
     bool m_aiHasKey = false;
