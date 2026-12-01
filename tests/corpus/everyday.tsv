@@ -3609,3 +3609,15 @@ EUR50	note
 100 € * 2 / 3	ok	66.67 €
 2/3 * 100 €	ok	66.67 €
 33.333 € * 3	question	
+heute + 3 Tage	ok	Monday, November 16, 2026
+today + 6 weeks	ok	Friday, December 25, 2026
+morgen - heute	ok	1 day
+gestern + 1 Woche	ok	Thursday, November 19, 2026
+today + 1 month	ok	Sunday, December 13, 2026
+heute - 2 Jahre	ok	Wednesday, November 13, 2024
+tomorrow - yesterday	ok	2 days
+today + 1 year 2 months	ok	Thursday, January 13, 2028
+today + 5	error	
+2026-12-24 - 10 days	question	
+2026-12-24 - today	question	
+heute	note	

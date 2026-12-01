@@ -1,4 +1,5 @@
 #include "notepad.h"
+#include "notepaddates.h"
 
 #include <QLocale>
 
@@ -680,6 +681,8 @@ Notepad::Resolved Notepad::resolve(const QString &typed, const Names &names) con
             r.context.moneyReferences.insert(Qalc::referenceName(slot));
         if (e.dollars)
             r.context.dollarReferences.insert(Qalc::referenceName(slot));
+        if (e.date.isValid())
+            r.dates.insert(Qalc::referenceName(slot), e.date);
         r.used << slot;
         r.names << at;
     }
@@ -727,8 +730,10 @@ int Notepad::Resolved::typedAt(int at) const {
 }
 
 Notepad::Env Notepad::envOf(const QVariantMap &map, int line) {
-    return Env{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString(),
-               map.value("money").toBool(), map.value("dollars").toBool()};
+    Env e{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString(),
+          map.value("money").toBool(), map.value("dollars").toBool()};
+    e.date = QDate::fromString(map.value("date").toString(), Qt::ISODate);
+    return e;
 }
 
 QString Notepad::reuseKey(int index, const QString &line, const Names &names, bool stored) const {
@@ -1008,11 +1013,41 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         map["questions"] = questionList(t.questions);
         return map;
     }
-    // "1/2/2026" answered as a date: the notepad calculates none.
+    // Dates (since 0.13.0): "today + 6 weeks", "2026-12-24 - today" (a
+    // typed date only once it was answered "a date"), with the Date mode's
+    // rules. A name of a date line is a date here, wherever it is used.
+    const NotepadDates::Result dated = NotepadDates::evaluate(withReferences, resolved.dates, placeholders,
+                                                              !t.date.isEmpty(), RateTable::today());
+    if (dated.matched && !(dated.bareWord && parts.name.isEmpty())) {
+        map["dateLine"] = true;
+        if (dated.partial) {
+            map["state"] = QStringLiteral("partial");
+            return map;
+        }
+        if (!dated.error.isEmpty()) {
+            map["state"] = QStringLiteral("error");
+            map["message"] = dated.error;
+            return map;
+        }
+        map["state"] = QStringLiteral("ok");
+        map["result"] = dated.text;
+        map["readAs"] = dated.readAs;
+        if (dated.isDate) {
+            // No number: the memory keys and the result menu leave it be.
+            map["date"] = dated.date.toString(Qt::ISODate);
+            map["hasUnit"] = true;
+        } else {
+            // A number of days, stored as that number for a name of the
+            // line ("Dauer * 8 h"): the last calculation is what is stored.
+            const Qalc::Result days = Qalc::instance().evaluate(QString::number(dated.days));
+            map["number"] = days.ok ? days.number : QString::number(dated.days);
+        }
+        return map;
+    }
+    // A typed date answered as a date, not used as one.
     if (!t.date.isEmpty()) {
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("“%1” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad")
-                             .arg(t.date);
+        map["message"] = QStringLiteral("“%1” is a date: add or subtract days, weeks, months or years").arg(t.date);
         return map;
     }
     // Before "not understood", which the AI may be asked about: it would
@@ -1239,7 +1274,8 @@ void Notepad::recalculate(int from) {
         const bool valid = usable(map);
         const bool keeps = !name.isEmpty() || stored;
         if (keeps && !reused) {
-            if (valid)
+            // A date has no value to store: its name is read as a date.
+            if (valid && !map.contains("date"))
                 Qalc::instance().storeLastAs(slot);
             else
                 Qalc::instance().clearReference(slot);
@@ -2489,7 +2525,8 @@ QVariantList Notepad::showAs(int line) const {
         return {};
     const QVariantMap now = m_lines.at(line).toMap();
     // A line the AI read is not one calc reads with a conversion behind it.
-    if (now.value("state").toString() != QLatin1String("ok") || now.value("ai").toBool())
+    if (now.value("state").toString() != QLatin1String("ok") || now.value("ai").toBool()
+        || now.value("dateLine").toBool())
         return {};
     const QString shown = now.value("result").toString();
     const QString lineText = m_lineTexts.at(line);

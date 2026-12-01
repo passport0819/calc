@@ -935,7 +935,8 @@ private slots:
             {"1/0", "error"},
             {"5 + 3 = 9", "error"},
             {"5 nach Hause", "error"},
-            {"heute + 3 Tage", "error"},
+            // "heute + 3 Tage" is a date since 0.13.0 (NotepadDateTests).
+            {"heute + 3 Brot", "error"},
             {"19% of Brot", "error"},
             {"1,2,3", "error"},
             {"1.23.4", "error"},

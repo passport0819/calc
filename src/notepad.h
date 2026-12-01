@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 
+#include <QDate>
 #include <QHash>
 #include <QJsonObject>
 #include <QMap>
@@ -340,6 +341,10 @@ private:
         // What "read as" shows for it instead of the name: the result of a
         // line above that a line uses without a name (see Names::block).
         QString shown = {};
+        // A line whose result is a date ("deadline = today + 6 weeks"):
+        // that date. Its reference holds no value; a line using the name
+        // calculates with the date (NotepadDates).
+        QDate date = {};
     };
     // A name's entry from the map of its line.
     static Env envOf(const QVariantMap &map, int line);
@@ -387,6 +392,7 @@ private:
         FreeText::Context context;             // the money among the references
         QList<int> used;                       // the reference slots used
         QList<int> names;                      // each name used, as its index in Names::env (percentages too)
+        QHash<QString, QDate> dates;           // reference -> the date its line came to
         // Where the names stood: in the typed expression and in text.
         struct Span {
             int typedStart;

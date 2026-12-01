@@ -9,7 +9,7 @@
 // G155: two spellings that have two readings ask instead of guessing or
 // refusing. "5 in cm": a number, "in", one unit of length, where the "in"
 // may be inches (5 in = 12.7 cm). "1/2/2026" and "2026-02-01": two divisions
-// or subtractions, or a date, which the notepad does not calculate.
+// or subtractions, or a date (calculated as one since 0.13.0).
 class ReadingsTests : public QObject {
     Q_OBJECT
 
@@ -211,22 +211,22 @@ private slots:
         QCOMPARE(ReadingsTests::result(pad), result);
     }
 
-    // A date has no value in the notepad: never a number, and the message
-    // says where dates are calculated. Nothing for the AI to mend.
+    // A date is shown as the Date mode shows one (since 0.13.0, G233); it
+    // is never a number, and a plain number beside it is refused with a
+    // message. Nothing for the AI to mend.
     void dateAnsweredAsADate() {
         Notepad pad(settings());
         pad.setText("1/2/2026\n2026-02-01 + 5");
         pad.answer(0, "date", "date", false);
-        QCOMPARE(state(pad, 0), QString("error"));
-        QCOMPARE(result(pad, 0), QString());
-        QCOMPARE(message(pad, 0),
-                 QString("“1/2/2026” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        QCOMPARE(state(pad, 0), QString("ok"));
+        QCOMPARE(result(pad, 0), QString("Sunday, February 1, 2026"));
         QVERIFY(!at(pad, 0).contains("aiHint"));
         QVERIFY(!at(pad, 0).contains("aiNote"));
         QCOMPARE(state(pad, 1), QString("question"));
         pad.answer(1, "date", "date", true);
-        QCOMPARE(message(pad, 1),
-                 QString("“2026-02-01” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        QCOMPARE(state(pad, 1), QString("error"));
+        QCOMPARE(message(pad, 1), QString("“2026-02-01” is a date: add or subtract days, weeks, months or years"));
+        QVERIFY(!at(pad, 1).contains("aiHint"));
         QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("label").toString(),
                  QString("day/month/year and year-month-day are dates"));
         pad.forget("date");

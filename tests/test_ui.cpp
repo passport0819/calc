@@ -2432,10 +2432,10 @@ private slots:
         QCOMPARE(find("key_answer_date")->property("text").toString(), QString("a date"));
         checkGeometry("320x500 date question");
         clickKey("answer_date");
-        // A date is no number: the line says where dates are calculated.
-        QCOMPARE(resultOf(1), QString());
-        QCOMPARE(find("readAs")->property("text").toString(),
-                 QString("“1/2/2026” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        // A date is shown as the Date mode shows one (since 0.13.0).
+        QCOMPARE(resultOf(1), QString("Sunday, February 1, 2026"));
+        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: 2026-02-01"));
+        checkGeometry("320x500 date result");
         press(Qt::Key_Return);
         type("2026-02-01");
         QCOMPARE(resultOf(2), QString("?"));
