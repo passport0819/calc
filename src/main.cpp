@@ -30,6 +30,7 @@
 #include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
+#include "quickeval.h"
 #include "ratetable.h"
 #include "session.h"
 #include "theme.h"
@@ -122,6 +123,10 @@ int main(int argc, char *argv[]) {
 
     // Command line tools for the AI fallback; no window.
     if (const int code = runAiCommand(argc, argv); code >= 0)
+        return code;
+    // 0.13.0 (E17): "--eval" and "--quick" for the desktop search; no
+    // window, no session, no network, no AI.
+    if (const int code = runQuickCommand(argc, argv); code >= 0)
         return code;
 
     QGuiApplication app(argc, argv);
