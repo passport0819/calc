@@ -39,6 +39,9 @@ class CalcEngine : public QObject {
     // turns Scientific's clear key from C into CE while there is an entry
     // to clear (a number being typed, or one other than 0 on the display).
     Q_PROPERTY(bool inputEmpty READ inputEmpty NOTIFY inputEmptyChanged)
+    // A short note about the last key, shown until the next one: "No simple
+    // fraction" from "frac", what "primes" works for (FEAT-007).
+    Q_PROPERTY(QString note READ note NOTIFY noteChanged)
 
 public:
     explicit CalcEngine(QObject *parent = nullptr);
@@ -49,8 +52,13 @@ public:
     // is: the number shown stays, a calculation waiting for its second
     // number is dropped and an error is cleared.
     Q_INVOKABLE void dropPending();
-    QString display() const { return m_primaryText; }
-    QString expression() const { return m_expressionText; }
+    // The fraction view ("frac") and the prime factors ("primes") show in
+    // place of the number and the expression line until the next key; the
+    // engine's own state stays as it was, so calculating goes on with the
+    // full value (FEAT-007).
+    QString display() const { return m_fractionText.isEmpty() ? m_primaryText : m_fractionText; }
+    QString expression() const { return m_factorText.isEmpty() ? m_expressionText : m_factorText; }
+    QString note() const { return m_note; }
     bool error() const { return m_bError; }
     QStringList disabledCommands() const;
     int openParens() const { return m_openParenCount; }
@@ -68,7 +76,9 @@ public:
     // Performs one key, e.g. "7", ".", "+", "-", "*", "/", "=", "%", "CE",
     // "C", "back", "negate", "inverse", "square", "sqrt", and in Scientific
     // mode "(", ")", "pow", "root", "sin", "asin", "sinh", "F-E", "EE", ...
-    // (see allCommands()). Unknown commands are ignored.
+    // (see allCommands()). Unknown commands are ignored. Scientific mode
+    // also takes "frac" (the number as a fraction, pressed again: as a
+    // decimal) and "primes" (its prime factors in the expression line).
     Q_INVOKABLE void press(const QString &command);
     // "MC", "MR", "M+", "M-", "MS". index -1 means the whole memory (MC) or
     // the newest item; index >= 0 targets one item of the memory list.
@@ -118,6 +128,7 @@ signals:
     void historyChanged();
     void maxDigitsChanged();
     void inputEmptyChanged();
+    void noteChanged();
     // The history or the memory changed, so saveState() may differ.
     void stateChanged();
     // A calculation of the keypad was finished and went into the history
@@ -218,6 +229,12 @@ private:
     void dispatch(const QString &command);
     void publish();
 
+    // FEAT-007: the fraction view and the prime factors.
+    Real shownValue() const;
+    void clearViews();
+    void showFraction();
+    void showPrimeFactors();
+
     // Engine state, named after the Windows fields they mirror.
     bool m_fPrecedence = false;
     int m_precision = 16;
@@ -255,6 +272,9 @@ private:
 
     QString m_primaryText = QStringLiteral("0");
     QString m_expressionText;
+    QString m_fractionText;
+    QString m_factorText;
+    QString m_note;
     QVector<HistoryEntry> m_history; // newest first
     QVector<Real> m_memory;          // newest first
     // Counts changes to the history and the memory; publish() turns a new
@@ -276,6 +296,7 @@ private:
         QStringList history;
         int maxDigits = 0;
         bool inputEmpty = true;
+        QString note;
         int stateRevision = 0;
     } m_published;
 };
