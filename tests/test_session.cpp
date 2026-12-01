@@ -414,6 +414,33 @@ private slots:
         QCOMPARE(changed.count(), 2);
     }
 
+    // 0.12.1 (F-021, rest): a session that cannot save from the start (its
+    // file unreadable) says so as well; a second window, which never
+    // saves on purpose, does not.
+    void saveImpossibleFromTheStartIsKnown() {
+        {
+            App app(m_state, rates());
+            keys(app.calc, "4 + 4 =");
+            QVERIFY(app.session.flush());
+        }
+        const QString file = m_state + "/session.json";
+        QFile::setPermissions(file, QFileDevice::Permissions());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*session.json"));
+        {
+            App app(m_state, rates());
+            QVERIFY(!app.session.saving());
+            QVERIFY(app.session.saveFailed());
+            QVERIFY(app.session.cannotSaveThisRun());
+        }
+        QFile::setPermissions(file, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        App first(m_state, rates());
+        App second(m_state, rates());
+        QVERIFY(first.session.saving());
+        QVERIFY(!second.session.saving());
+        QVERIFY(!second.session.saveFailed());
+        QVERIFY(!second.session.cannotSaveThisRun());
+    }
+
     // Two calc windows: only the first saves, so the second can neither
     // bring back what the first deleted nor be overwritten silently.
     void secondWindowDoesNotWrite() {

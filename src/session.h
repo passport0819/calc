@@ -51,6 +51,7 @@ class Session : public QObject {
     // 0.12.1 (F-021): the last save failed (a full or read-only disk); the
     // window says so and asks before it closes. Tried again meanwhile.
     Q_PROPERTY(bool saveFailed READ saveFailed NOTIFY saveFailedChanged)
+    Q_PROPERTY(bool cannotSaveThisRun READ cannotSaveThisRun CONSTANT)
 
 public:
     // 2 since the notepad has sheets (G154), 3 since the other modes have
@@ -85,7 +86,11 @@ public:
     // Writes the file now if anything changed since the last write. Returns
     // false when it could not be written.
     Q_INVOKABLE bool flush();
-    bool saveFailed() const { return m_failing; }
+    // True while a save fails, and for the whole run when this calc should
+    // save but cannot from the start (lock, read or move-aside failed); a
+    // second calc, which never saves on purpose, is not counted.
+    bool saveFailed() const { return m_failing || m_cannotSave; }
+    bool cannotSaveThisRun() const { return m_cannotSave; }
 
     static QStringList modes();
 
@@ -139,4 +144,5 @@ private:
     // neither be read nor moved aside: then nothing is written, so nothing
     // is ever destroyed.
     bool m_writable = true;
+    bool m_cannotSave = false;
 };

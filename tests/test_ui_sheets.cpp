@@ -550,6 +550,15 @@ private slots:
         QVERIFY(!m_session->flush());
         settle();
         QVERIFY(find("saveFailedNote"));
+        // The mode title ends before the note instead of running under it.
+        {
+            QQuickItem *title = find("modeTitle");
+            QQuickItem *note = find("saveFailedNote");
+            QVERIFY(title && note);
+            const QRectF t = title->mapRectToScene(QRectF(0, 0, title->width(), title->height()));
+            const QRectF n = note->mapRectToScene(QRectF(0, 0, note->width(), note->height()));
+            QVERIFY2(t.right() <= n.left() + 0.5, qPrintable(QStringLiteral("%1 > %2").arg(t.right()).arg(n.left())));
+        }
         // Closing tries once more, then asks; Esc keeps the window open.
         m_window->close();
         QTRY_VERIFY(find("closeUnsavedQuestion"));

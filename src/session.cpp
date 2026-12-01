@@ -56,8 +56,10 @@ Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *conv
     m_writable = m_lock.tryLock(0);
     if (!m_writable && m_lock.error() == QLockFile::LockFailedError && takeOverForeignLock())
         m_writable = m_lock.tryLock(0);
-    if (!m_writable && m_lock.error() != QLockFile::LockFailedError)
+    if (!m_writable && m_lock.error() != QLockFile::LockFailedError) {
+        m_cannotSave = true;
         qWarning("calc: cannot lock %s, history and memory are not saved this time", qPrintable(m_dir));
+    }
 
     m_timer.setSingleShot(true);
     m_timer.setInterval(SaveDelayMs);
@@ -191,6 +193,8 @@ void Session::load() {
     if (!file.open(QIODevice::ReadOnly)) {
         qWarning("calc: cannot read %s, history and memory are not saved this time",
                  qPrintable(filePath()));
+        if (m_writable)
+            m_cannotSave = true;
         m_writable = false;
         return;
     }
@@ -204,8 +208,10 @@ void Session::load() {
     // opens as one sheet; a newer version is moved aside, never read in part.
     const int version = root.value(QStringLiteral("version")).toInt();
     if (error.error != QJsonParseError::NoError || !document.isObject() || version < 1 || version > Version) {
-        if (m_writable)
+        if (m_writable) {
             m_writable = moveAside();
+            m_cannotSave = !m_writable;
+        }
         return;
     }
 

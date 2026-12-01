@@ -394,6 +394,7 @@ ApplicationWindow {
                 anchors.left: navButton.right
                 anchors.leftMargin: 8
                 anchors.right: scratchNote.visible ? scratchNote.left
+                             : saveFailedNote.visible ? saveFailedNote.left
                              : historyButton.visible ? historyButton.left : parent.right
                 anchors.rightMargin: 8
                 height: parent.height
@@ -425,9 +426,10 @@ ApplicationWindow {
             }
 
             // 0.12.1 (F-021): the session file cannot be written (a full or
-            // read-only disk). Calc tries again every few seconds; closing
-            // asks first (unsavedClose).
+            // read-only disk; calc tries again every few seconds) or could
+            // not be used from the start. Closing asks first (unsavedClose).
             Label {
+                id: saveFailedNote
                 objectName: "saveFailedNote"
                 visible: !session.scratch && session.saveFailed
                 anchors.right: historyButton.visible ? historyButton.left : parent.right
@@ -438,7 +440,9 @@ ApplicationWindow {
                 font.pixelSize: Math.round(theme.fontSize * 0.95)
                 verticalAlignment: Text.AlignVCenter
                 ToolTip.visible: saveFailedHover.hovered
-                ToolTip.text: qsTr("Calc cannot save its state (is the disk full or read-only?). It tries again every few seconds; until then, closing loses what changed.")
+                ToolTip.text: session.cannotSaveThisRun
+                              ? qsTr("Calc cannot use its saved state this time (the file or its folder cannot be read or written). Nothing is saved until calc starts again; closing loses what changed.")
+                              : qsTr("Calc cannot save its state (is the disk full or read-only?). It tries again every few seconds; until then, closing loses what changed.")
                 HoverHandler { id: saveFailedHover }
             }
 
