@@ -242,6 +242,14 @@ ApplicationWindow {
         onActivated: pageLoader.item.clearFields()
     }
     Shortcut { sequence: "Ctrl+Shift+T"; context: Qt.ApplicationShortcut; enabled: win.sheetKeys; onActivated: pageLoader.item.reopenSheet() }
+    // 0.13.0 (E15): a file as a new sheet of the notepad; Standard only
+    // (Scientific keeps Ctrl+O for cosh).
+    Shortcut {
+        sequence: "Ctrl+O"
+        context: Qt.ApplicationShortcut
+        enabled: win.sheetKeys && mode === "standard"
+        onActivated: pageLoader.item.openFileDialog()
+    }
     // 0.12.1 (F-015): the "⋯" menu (copy, save, rename, close) without a
     // mouse, in every mode with sheets or a list.
     Shortcut {

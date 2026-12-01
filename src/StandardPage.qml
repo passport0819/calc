@@ -200,6 +200,17 @@ Item {
             onTriggered: page.openSaveDialog(true)
         }
         MenuItem {
+            objectName: "sheetMenuOpen"
+            text: qsTr("Open …")
+            enabled: notepad.sheets.length < 20
+            onTriggered: page.openFileDialog()
+        }
+        MenuItem {
+            objectName: "sheetMenuTemplate"
+            text: qsTr("Insert template …")
+            onTriggered: page.openTemplates()
+        }
+        MenuItem {
             objectName: "sheetMenuRename"
             text: qsTr("Rename sheet …")
             onTriggered: page.renameSheet(notepad.currentSheet)
@@ -317,12 +328,59 @@ Item {
         onVisibleChanged: if (!visible && !page.sheetDialogOpen) editor.forceActiveFocus()
     }
 
+    // 0.13.0 (E15): a text or Markdown file as a new sheet (Ctrl+O).
+    FileDialog {
+        id: openDialog
+        objectName: "openDialog"
+        title: qsTr("Open a text or Markdown file as a new sheet")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Text and Markdown (*.txt *.md *.markdown)"), qsTr("All files (*)")]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: page.openChosenFile(selectedFile)
+        onVisibleChanged: if (!visible && !page.sheetDialogOpen) editor.forceActiveFocus()
+    }
+
+    function openFileDialog() {
+        sheetMenu.close()
+        resultMenu.close()
+        suggestions.close()
+        openDialog.open()
+    }
+    // What the dialog hands over: opened as a new sheet, or why not.
+    function openChosenFile(file) {
+        const error = notepad.openFile(file, editor.cursorPosition)
+        exportFailed = error !== ""
+        const text = file.toString()
+        exportNote = exportFailed ? error : qsTr("Opened %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
+        editor.forceActiveFocus()
+    }
+
+    // 0.13.0 (E14): the formula templates, filtered by what is typed.
+    readonly property var allTemplates: notepad.templates()
+    function openTemplates() {
+        suggestions.close()
+        resultMenu.close()
+        templatePicker.open()
+    }
+    function insertTemplate(index) {
+        const r = notepad.templateInsertion(index, editor.cursorPosition)
+        if (r.start === undefined)
+            return
+        templatePicker.close()
+        page.replaceText(r.start, r.end, r.text, r.cursor)
+    }
+
     // Sheets (G154): several notepads as tabs above the notepad. Switching
     // sets the editor's text without it counting as typing (as when the
     // page comes back from another mode), so no line is finished by it.
     readonly property bool sheetDialogOpen: sheetRename.visible || sheetCloseConfirm.visible || replaceConfirm.visible
+                                            || templatePicker.visible
 
     function closeSheetPopups() {
+        if (templatePicker.visible) {
+            templatePicker.close()
+            return true
+        }
         if (sheetRename.visible) {
             sheetRename.close()
             return true
@@ -488,6 +546,131 @@ Item {
                     implicitHeight: Math.round(theme.fontSize * 2.2)
                     onClicked: sheetRename.accept()
                 }
+            }
+        }
+    }
+
+    // "Insert template …" (E14): a filter field over the list. Typing
+    // filters, ↑ ↓ choose, Enter inserts, Esc closes without a change.
+    Popup {
+        id: templatePicker
+        objectName: "templatePicker"
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        focus: true
+        padding: 12
+        width: Math.min(parent ? parent.width - 32 : 300, Math.round(theme.fontSize * 26))
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 4) : 0
+        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        Material.roundedScale: theme.radius
+        // The templates whose title or keywords hold every word typed.
+        property var shown: []
+        function filter() {
+            const words = templateFilter.text.toLowerCase().split(/\s+/).filter(w => w !== "")
+            const found = []
+            for (let i = 0; i < page.allTemplates.length; ++i) {
+                const t = page.allTemplates[i]
+                const hay = (t.title + " " + t.keywords).toLowerCase()
+                if (words.every(w => hay.indexOf(w) >= 0))
+                    found.push({index: i, title: t.title, text: t.text})
+            }
+            shown = found
+            templateList.currentIndex = found.length > 0 ? 0 : -1
+        }
+        function accept() {
+            if (templateList.currentIndex >= 0 && templateList.currentIndex < shown.length)
+                page.insertTemplate(shown[templateList.currentIndex].index)
+        }
+        onAboutToShow: {
+            templateFilter.text = ""
+            filter()
+            templateFilter.forceActiveFocus()
+        }
+        onClosed: editor.forceActiveFocus()
+
+        background: Rectangle {
+            objectName: "templateBox"
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                text: qsTr("Insert template")
+                color: theme.foreground
+                font.weight: Font.DemiBold
+            }
+            TextField {
+                id: templateFilter
+                objectName: "templateFilter"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search, e.g. VAT or fuel")
+                selectByMouse: true
+                Accessible.name: qsTr("Search the templates")
+                onTextChanged: templatePicker.filter()
+                onAccepted: templatePicker.accept()
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Down) {
+                        if (templateList.currentIndex < templateList.count - 1)
+                            ++templateList.currentIndex
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Up) {
+                        if (templateList.currentIndex > 0)
+                            --templateList.currentIndex
+                        event.accepted = true
+                    }
+                }
+            }
+            ListView {
+                id: templateList
+                objectName: "templateList"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, Math.round(theme.fontSize * 22))
+                clip: true
+                model: templatePicker.shown
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                delegate: ItemDelegate {
+                    id: templateRow
+                    required property var modelData
+                    required property int index
+                    objectName: "templateRow_" + index
+                    width: ListView.view.width
+                    highlighted: ListView.isCurrentItem
+                    Accessible.name: modelData.title
+                    contentItem: ColumnLayout {
+                        spacing: 2
+                        Label {
+                            Layout.fillWidth: true
+                            text: templateRow.modelData.title
+                            color: theme.foreground
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: templateRow.modelData.text.replace(/\n/g, "  ·  ")
+                            color: theme.muted
+                            font.pixelSize: Math.round(theme.fontSize * 0.95)
+                            elide: Text.ElideRight
+                        }
+                    }
+                    onClicked: {
+                        templateList.currentIndex = index
+                        templatePicker.accept()
+                    }
+                }
+            }
+            Label {
+                objectName: "templateNone"
+                visible: templateList.count === 0
+                text: qsTr("No template matches")
+                color: theme.muted
             }
         }
     }

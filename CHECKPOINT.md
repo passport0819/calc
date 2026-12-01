@@ -429,3 +429,18 @@
   features for 0.13.0 (open a saved sheet, dates in the notepad, formula
   templates, desktop search, fraction key and prime factors).
 - Resume: `build/triple.sh v0121` to re-check, then commit.
+
+## 0.13.0, package: open a saved sheet (FEAT-009) and formula templates (FEAT-010)
+
+- "Open …" in the notepad's "⋯" menu and Ctrl+O (Standard only):
+  `Notepad::openFile`, `src/notepadimport.*` (1 MiB, UTF-8, calc's
+  Markdown table and "Save all" sections, text export stripped only where
+  calc gets the same result again). Lines from a file are not sent to the
+  AI until changed; kept per sheet and in the session ("fromFile").
+- "Insert template …": `src/notepadtemplates.*`, ten templates, a filter
+  popup in StandardPage.qml, inserted as one undo step.
+- New tests (red first): OpenFileTests, OpenFileAiTests, TemplateTests,
+  NotepadFilesUiTests (tests/test_openfile.cpp, tests/test_ui_notepadfiles.cpp).
+- `build/triple.sh v0130ab`: three times 3897 passed, 0 failed, 6 skipped
+  (32 classes at once in run c). qmllint: no new kinds of warnings.
+- Next: review, merge into the 0.13.0 line. Resume: `build/triple.sh <tag>`.

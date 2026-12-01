@@ -286,6 +286,28 @@ public:
     // Nothing but spaces and empty lines in it; false for no such sheet.
     Q_INVOKABLE bool sheetIsEmpty(int index) const;
 
+    // 0.13.0 (E15): opens a local text or Markdown file (NotepadImport) as
+    // a new sheet after the others, titled by the file's name without its
+    // ending, and shows it with the cursor at its end. A file calc wrote
+    // with "Save as …" or "Save all sheets as …" comes back as the lines
+    // that were typed, without the results. Nothing is opened for a file
+    // over 1 MiB, one that is not UTF-8 text or cannot be read, or when
+    // MaxSheets are open. Returns nothing, or why it was not opened.
+    // The lines of the file are never sent to the AI by themselves: a line
+    // whose text is still as it came from the file is not asked about;
+    // once it is changed it is a typed line like any other. This holds
+    // for the sheet as long as it is kept, also after a restart.
+    Q_INVOKABLE QString openFile(const QUrl &file, int cursorPosition = -1);
+
+    // 0.13.0 (E14): the formula templates (NotepadTemplates), in their
+    // order: [{title, keywords, text}].
+    Q_INVOKABLE QVariantList templates() const;
+    // Where template `index` goes for a cursor at `position`: the
+    // replacement {start, end, text, cursor} that puts its lines on lines
+    // of their own (in place of an empty line, else after the line with the
+    // cursor), the cursor at their end; an empty map for no such template.
+    Q_INVOKABLE QVariantMap templateInsertion(int index, int position) const;
+
 signals:
     void textChanged();
     void linesChanged();
@@ -504,7 +526,14 @@ private:
         // The line with the cursor was being typed (for this run only).
         bool edited = false;
         QString editedText;
+        // The lines as they came from an opened file (openFile): never
+        // sent to the AI while their text is unchanged.
+        QSet<QString> fromFile;
     };
+    QSet<QString> m_fromFile; // of the sheet shown
+    // The lines of an opened file's text: calc's own export without the
+    // results it wrote (NotepadImport), any other text as it is.
+    QStringList importedLines(const QString &text) const;
     QList<Sheet> m_sheets;
     int m_currentSheet = 0;
     // Closed sheets with text, the last closed at the end, with the index

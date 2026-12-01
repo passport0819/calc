@@ -1,0 +1,426 @@
+#include <QtTest>
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QUrl>
+
+#include "aihelper.h"
+#include "fakeserver.h"
+#include "notepad.h"
+#include "notepadimport.h"
+#include "qalc.h"
+#include "testregistry.h"
+
+namespace {
+
+void writeBytes(const QString &path, const QByteArray &data) {
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    QCOMPARE(file.write(data), data.size());
+}
+
+QVariantMap lineOf(const Notepad &pad, int i) { return pad.lines().value(i).toMap(); }
+
+// Lets the notepad's queued work (an AI request it would start) run.
+void settleEvents() {
+    for (int i = 0; i < 5; ++i)
+        QCoreApplication::processEvents();
+}
+
+} // namespace
+
+// G232 (E15): "Open …" in the notepad. A file calc saved comes back as the
+// same lines in a new sheet named after the file; a file that is too large
+// or not UTF-8 text opens nothing and says why.
+class OpenFileTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    QString settings() const { return m_dir.filePath("settings.json"); }
+    QUrl url(const QString &name) const { return QUrl::fromLocalFile(m_dir.filePath(name)); }
+
+    // The lines of a notepad as "Save as …" sees them: calculated, saved
+    // to `name`, opened again; the opened sheet's text.
+    QString roundTrip(const QString &text, const QString &name) {
+        Notepad pad(settings());
+        pad.setText(text);
+        pad.setCursorLine(0);
+        const QString saved = pad.saveExport(url(name));
+        if (!saved.isEmpty())
+            return QStringLiteral("<save failed: %1>").arg(saved);
+        const QString opened = pad.openFile(url(name));
+        if (!opened.isEmpty())
+            return QStringLiteral("<open failed: %1>").arg(opened);
+        if (pad.sheets().size() != 2 || pad.currentSheet() != 1)
+            return QStringLiteral("<no new sheet>");
+        return pad.text();
+    }
+
+    static QString longLine() {
+        QString line = QStringLiteral("1");
+        for (int i = 0; i < 20; ++i)
+            line += QStringLiteral(" + 1");
+        return line;
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        Qalc::instance();
+    }
+
+    // Text: the results calc wrote beside the lines are not read as text
+    // again; lines with no result, notes, comments, empty lines, a line
+    // with two spaces inside and one longer than the result column stay.
+    void savedTextComesBackAsTheSameLines() {
+        const QString text = QStringList{"Rent = 850", "Rent × 12", "# a note", "Groceries", "", "2 + 3",
+                                         "5  + 1", "1 km in m", "5 +", longLine(), "total = Rent + 50  # with a comment"}
+                                 .join('\n');
+        // What "Save as …" wrote has the results in it.
+        {
+            Notepad pad(settings());
+            pad.setText(text);
+            QVERIFY(pad.saveExport(url("plan.txt")).isEmpty());
+            QFile file(m_dir.filePath("plan.txt"));
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString written = QString::fromUtf8(file.readAll());
+            QVERIFY2(written.contains("10,200") && written.contains("1,000 m"), qPrintable(written));
+        }
+        QCOMPARE(roundTrip(text, "plan.txt"), text);
+    }
+
+    void savedMarkdownComesBackAsTheSameLines() {
+        const QString text = QStringList{"price = 4", "price × 2 # double", "a | b", "tick ` here", "`start",
+                                         "", "``two``", "x \\| y", "  indented = 3", "Groceries"}
+                                 .join('\n');
+        QCOMPARE(roundTrip(text, "plan.md"), text);
+    }
+
+    // "Save all sheets as …": each sheet's lines under a comment with its
+    // title, an empty line between two sheets, all in the one new sheet.
+    void savedAllSheetsComeBackUnderTheirTitles() {
+        Notepad pad(settings());
+        pad.setText("Rent = 850\nRent × 12");
+        pad.addSheet();
+        pad.renameSheet(1, "Shop *list* #2");
+        pad.setText("milk = 1.20 €\nmilk × 3");
+        QVERIFY(pad.saveAllExport(url("all.md")).isEmpty());
+        QCOMPARE(pad.openFile(url("all.md")), QString());
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1", "Shop *list* #2", "all"}));
+        QCOMPARE(pad.currentSheet(), 2);
+        QCOMPARE(pad.text(), QString("# Sheet 1\nRent = 850\nRent × 12\n\n# Shop *list* #2\nmilk = 1.20 €\nmilk × 3"));
+    }
+
+    // A text file calc did not write keeps every number in it: only a
+    // result that calc gets for the line again is taken off.
+    void otherTextKeepsItsNumbers() {
+        const QByteArray data = "Rent  850\n"
+                                "5 + 3  9\n"
+                                "Groceries:  20  30\n"
+                                "| Line | Result |\n"
+                                "| `2` | 3 |\n"
+                                "notes  (see above)\n"
+                                "5 + 3  8\n";
+        writeBytes(m_dir.filePath("notes.txt"), data);
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("notes.txt")), QString());
+        QCOMPARE(pad.text(), QString("Rent  850\n5 + 3  9\nGroceries:  20  30\n| Line | Result |\n| `2` | 3 |\n"
+                                     "notes  (see above)\n5 + 3"));
+        // A Markdown file that is not calc's table opens as it is.
+        writeBytes(m_dir.filePath("other.md"), "# Plan\n\n| Line | Result |\n| --- | ---: |\n| 2 | 3 |\n");
+        QCOMPARE(pad.openFile(url("other.md")), QString());
+        QCOMPARE(pad.text(), QString("# Plan\n\n| Line | Result |\n| --- | ---: |\n| 2 | 3 |"));
+    }
+
+    // Windows line ends and a byte order mark are not part of the lines.
+    void lineEndsAndByteOrderMark() {
+        writeBytes(m_dir.filePath("win.txt"), "\xEF\xBB\xBF" "2 + 3\r\nRent = 850\r\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("win.txt")), QString());
+        QCOMPARE(pad.text(), QString("2 + 3\nRent = 850"));
+        QCOMPARE(lineOf(pad, 1)["result"].toString(), QString("850"));
+    }
+
+    void titleIsTheFileName() {
+        writeBytes(m_dir.filePath("Trip budget.v2.md"), "2 + 3\n");
+        writeBytes(m_dir.filePath(".md"), "2 + 3\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("Trip budget.v2.md")), QString());
+        QCOMPARE(pad.openFile(url(".md")), QString());
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1", "Trip budget.v2", "Sheet 2"}));
+        // The cursor at the end, ready to go on.
+        QCOMPARE(pad.cursorLine(), 0);
+    }
+
+    // Too large, not UTF-8, not text, not there: a short note, nothing opened.
+    void refusesWhatIsNotAText() {
+        Notepad pad(settings());
+        pad.setText("1 + 1");
+        writeBytes(m_dir.filePath("big.txt"), QByteArray(NotepadImport::MaxBytes + 1, 'x'));
+        writeBytes(m_dir.filePath("latin1.txt"), "Gr\xF6\xDF" "e = 5\n");
+        writeBytes(m_dir.filePath("binary.txt"), QByteArray("5 + 3\0\x01", 7));
+        QVERIFY(QDir(m_dir.path()).mkpath("folder.txt"));
+        const QList<QPair<QString, QString>> cases = {
+            {"big.txt", "Could not open “big.txt”: larger than 1 MiB"},
+            {"latin1.txt", "Could not open “latin1.txt”: not a UTF-8 text file"},
+            {"binary.txt", "Could not open “binary.txt”: not a text file"},
+            {"missing.txt", "Could not open “missing.txt”: no such file"},
+            {"folder.txt", "Could not open “folder.txt”: it is a folder"},
+        };
+        for (const auto &c : cases) {
+            QCOMPARE(pad.openFile(url(c.first)), c.second);
+            QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
+            QCOMPARE(pad.text(), QString("1 + 1"));
+        }
+        QCOMPARE(pad.openFile(QUrl("https://example.org/plan.txt")), QString("Could not open: choose a file on this computer"));
+        // Exactly 1 MiB is still opened.
+        writeBytes(m_dir.filePath("full.txt"), "# " + QByteArray(NotepadImport::MaxBytes - 2, 'x'));
+        QCOMPARE(pad.openFile(url("full.txt")), QString());
+        QCOMPARE(pad.sheets().size(), 2);
+    }
+
+    void notWhenAllSheetsAreOpen() {
+        writeBytes(m_dir.filePath("one.txt"), "2 + 3\n");
+        Notepad pad(settings());
+        while (pad.sheets().size() < Notepad::MaxSheets)
+            pad.addSheet();
+        QCOMPARE(pad.openFile(url("one.txt")), QString("Could not open “one.txt”: 20 sheets are open; close one first"));
+        QCOMPARE(pad.sheets().size(), Notepad::MaxSheets);
+    }
+
+    // The opened sheet is kept like any other: in the session and after a
+    // restart, with its title.
+    void openedSheetIsKeptInTheSession() {
+        writeBytes(m_dir.filePath("kept.txt"), "Rent = 850\nRent × 2\n");
+        QJsonObject state;
+        {
+            Notepad pad(settings());
+            QSignalSpy saved(&pad, &Notepad::stateChanged);
+            QCOMPARE(pad.openFile(url("kept.txt")), QString());
+            QVERIFY(saved.count() >= 1);
+            state = pad.saveState();
+        }
+        Notepad again(settings());
+        again.restoreState(state);
+        QCOMPARE(again.sheets(), QStringList({"Sheet 1", "kept"}));
+        QCOMPARE(again.currentSheet(), 1);
+        QCOMPARE(again.text(), QString("Rent = 850\nRent × 2"));
+        QCOMPARE(lineOf(again, 1)["result"].toString(), QString("1,700"));
+    }
+};
+
+CALC_TEST(OpenFileTests)
+
+// G232 (E15), the privacy part: the lines of an opened file never go to the
+// AI by themselves; a line changed after opening is a typed line.
+class OpenFileAiTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+    struct Setup {
+        FakeServer server;
+        AiClient client;
+        Notepad pad;
+        Setup(const QString &dir, const QByteArray &body)
+            : server(200, body), client(server.url()), pad(dir + "/settings.json") {
+            pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+            pad.setAi(&client);
+        }
+        QVariantMap line(int i) const { return lineOf(pad, i); }
+    };
+
+    static QByteArray says(const QString &expression) {
+        return completion(QStringLiteral(R"({"understood": true, "expression": "%1"})").arg(expression));
+    }
+
+    QUrl sentence() {
+        writeBytes(m_dir.filePath("vat.txt"), "19 Prozent Mehrwertsteuer auf 240\n2 + 3\nnoch eine Zeile mit 7 Wörtern\n");
+        return QUrl::fromLocalFile(m_dir.filePath("vat.txt"));
+    }
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        Qalc::instance();
+    }
+    void init() { QFile::remove(m_dir.filePath("ai-cache.json")); }
+
+    void linesFromAFileAreNotSent() {
+        Setup s(m_dir.path(), says("N2 * N1%"));
+        QVERIFY(s.pad.aiEnabled());
+        QCOMPARE(s.pad.openFile(sentence()), QString());
+        settleEvents();
+        // The cursor leaves and comes back: still nothing goes out.
+        s.pad.setCursorLine(0);
+        s.pad.setCursorLine(1);
+        s.pad.setCursorLine(3);
+        settleEvents();
+        for (const int i : {0, 2}) {
+            QCOMPARE(s.line(i)["state"].toString(), QString("error"));
+            QCOMPARE(s.line(i)["aiNote"].toString(), QString("not sent to the AI"));
+            QVERIFY2(s.line(i)["message"].toString().contains("from a file"), qPrintable(s.line(i)["message"].toString()));
+        }
+        QCOMPARE(s.line(1)["result"].toString(), QString("5"));
+        QCOMPARE(s.server.requests, 0);
+
+        // A line changed after opening is asked about once it is left.
+        QString text = s.pad.text();
+        text.replace("auf 240", "auf 250");
+        s.pad.edit(text, 10);
+        s.pad.setCursorLine(1);
+        QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+        QCOMPARE(s.line(0)["result"].toString(), QString("47.5"));
+        QCOMPARE(s.server.requests, 1);
+        // The other line from the file still is not.
+        settleEvents();
+        QCOMPARE(s.line(2)["aiNote"].toString(), QString("not sent to the AI"));
+        QCOMPARE(s.server.requests, 1);
+    }
+
+    // Kept so across a restart, and when the sheet comes back.
+    void stillNotSentAfterARestart() {
+        QJsonObject state;
+        {
+            Setup s(m_dir.path(), says("N2 * N1%"));
+            QCOMPARE(s.pad.openFile(sentence()), QString());
+            s.pad.addSheet();
+            s.pad.switchSheet(1);
+            settleEvents();
+            QCOMPARE(s.server.requests, 0);
+            state = s.pad.saveState();
+        }
+        Setup again(m_dir.path(), says("N2 * N1%"));
+        again.pad.restoreState(state);
+        again.pad.setCursorLine(1);
+        settleEvents();
+        QCOMPARE(again.line(0)["aiNote"].toString(), QString("not sent to the AI"));
+        QCOMPARE(again.server.requests, 0);
+        // A sheet closed and brought back keeps it too.
+        QVERIFY(again.pad.closeSheet(1));
+        QVERIFY(again.pad.reopenSheet() >= 0);
+        again.pad.setCursorLine(2);
+        settleEvents();
+        QCOMPARE(again.line(0)["aiNote"].toString(), QString("not sent to the AI"));
+        QCOMPARE(again.server.requests, 0);
+    }
+
+    // The same sentence typed in another sheet is asked about as always.
+    void typedLinesStillGoOut() {
+        Setup s(m_dir.path(), says("N2 * N1%"));
+        s.pad.setText("19 Prozent Mehrwertsteuer auf 300\n");
+        s.pad.setCursorLine(1);
+        QTRY_COMPARE(s.line(0)["state"].toString(), QString("ok"));
+        QCOMPARE(s.server.requests, 1);
+    }
+};
+
+CALC_TEST(OpenFileAiTests)
+
+// G231 (E14): the formula templates. Each one calculates in an empty sheet
+// without an error line, with the result kept here.
+class TemplateTests : public QObject {
+    Q_OBJECT
+
+    QTemporaryDir m_dir;
+
+private slots:
+    void initTestCase() {
+        QVERIFY(m_dir.isValid());
+        Qalc::instance();
+    }
+
+    void everyTemplateCalculates_data() {
+        QTest::addColumn<QString>("title");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("price per unit") << "Price per unit" << "9.98 €/kg";
+        QTest::newRow("markup") << "Markup in percent" << "100 €";
+        QTest::newRow("discount") << "Discount" << "102 €";
+        QTest::newRow("vat") << "Gross and net with VAT" << "19 €";
+        QTest::newRow("bill") << "Split a bill with tip" << "23.76 €";
+        QTest::newRow("fuel") << "Fuel consumption l/100 km" << "7 L";
+        QTest::newRow("wage") << "Hourly wage" << "20 €/h";
+        QTest::newRow("change") << "Percent change" << "15 %";
+        QTest::newRow("rule of three") << "Rule of three" << "12.50 €";
+        QTest::newRow("interest") << "Interest for one year" << "175 €";
+    }
+
+    void everyTemplateCalculates() {
+        QFETCH(QString, title);
+        QFETCH(QString, result);
+        Notepad pad(m_dir.filePath("settings.json"));
+        const QVariantList all = pad.templates();
+        QVariantMap found;
+        for (const QVariant &t : all)
+            if (t.toMap()["title"].toString() == title)
+                found = t.toMap();
+        QVERIFY2(!found.isEmpty(), qPrintable(title));
+        const QVariantMap insert = pad.templateInsertion(int(all.indexOf(found)), 0);
+        QCOMPARE(insert["start"].toInt(), 0);
+        QCOMPARE(insert["end"].toInt(), 0);
+        const QString text = insert["text"].toString();
+        QCOMPARE(text, found["text"].toString());
+        // The cursor below the last line: every line is finished.
+        pad.setText(text + "\n");
+        pad.setCursorLine(int(text.count('\n')) + 1);
+        const QStringList lines = text.split('\n');
+        for (int i = 0; i < lines.size(); ++i) {
+            const QVariantMap map = lineOf(pad, i);
+            QVERIFY2(map["state"].toString() == "ok",
+                     qPrintable(QString("%1, line %2 “%3”: %4 %5").arg(title).arg(i).arg(lines.at(i),
+                                    map["state"].toString(), map["message"].toString())));
+        }
+        QCOMPARE(lineOf(pad, int(lines.size()) - 1)["result"].toString(), result);
+        // English names and example numbers, nothing else.
+        for (const QString &line : lines)
+            QVERIFY2(!line.contains("#"), qPrintable(line));
+    }
+
+    void listIsSmallAndSearchable() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        const QVariantList all = pad.templates();
+        QVERIFY2(all.size() >= 10 && all.size() <= 12, qPrintable(QString::number(all.size())));
+        QStringList titles;
+        for (const QVariant &t : all) {
+            const QVariantMap map = t.toMap();
+            QVERIFY(!map["title"].toString().isEmpty());
+            QVERIFY(!map["keywords"].toString().isEmpty());
+            QVERIFY(map["text"].toString().count('\n') >= 2);
+            titles << map["title"].toString();
+        }
+        titles.removeDuplicates();
+        QCOMPARE(titles.size(), all.size());
+        QVERIFY(pad.templateInsertion(-1, 0).isEmpty());
+        QVERIFY(pad.templateInsertion(int(all.size()), 0).isEmpty());
+    }
+
+    // On lines of their own: in place of an empty line, after a line with
+    // text (wherever the cursor is in it), never inside it.
+    void insertsOnLinesOfTheirOwn() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        const QString lines = pad.templates().value(2).toMap()["text"].toString();
+        pad.setText("1 + 1\n\n2 + 2");
+        // In the empty line 1.
+        QVariantMap r = pad.templateInsertion(2, 6);
+        QCOMPARE(r["start"].toInt(), 6);
+        QCOMPARE(r["end"].toInt(), 6);
+        QCOMPARE(r["text"].toString(), lines);
+        QCOMPARE(r["cursor"].toInt(), 6 + int(lines.size()));
+        // Cursor in the middle of "1 + 1": after the line.
+        r = pad.templateInsertion(2, 2);
+        QCOMPARE(r["start"].toInt(), 5);
+        QCOMPARE(r["end"].toInt(), 5);
+        QCOMPARE(r["text"].toString(), "\n" + lines);
+        QCOMPARE(r["cursor"].toInt(), 5 + 1 + int(lines.size()));
+        // At the end of the last line.
+        r = pad.templateInsertion(2, 12);
+        QCOMPARE(r["start"].toInt(), 12);
+        QCOMPARE(r["text"].toString(), "\n" + lines);
+    }
+};
+
+CALC_TEST(TemplateTests)
+#include "test_openfile.moc"

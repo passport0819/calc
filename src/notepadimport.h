@@ -1,0 +1,44 @@
+#pragma once
+
+#include <QByteArray>
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+// Reading a file back into the notepad ("Open …", since 0.13.0, E15).
+//
+// Only a text file: at most MaxBytes, valid UTF-8, no NUL character. A file
+// calc wrote itself with "Save as …" or "Save all sheets as …" comes back
+// as the lines that were typed, without the results calc wrote beside them:
+//   Markdown  the table "| Line | Result |" (and "| Note |"), the line a
+//             code span in its first cell; "Save all" puts "## title" over
+//             each table, which comes back as a comment line "# title".
+//   Text      the line, spaces, the result and maybe "  (note)". Which
+//             column is the result is not written down, so the notepad
+//             decides by calculating (Notepad::openFile): only a result
+//             calc gets again for that line is taken off. split() finds the
+//             candidate.
+namespace NotepadImport {
+
+constexpr qint64 MaxBytes = 1024 * 1024;
+
+// The text of a file's bytes, with line breaks as '\n' and no byte order
+// mark; nothing, with *error set, when it is not UTF-8 text.
+std::optional<QString> decode(const QByteArray &data, QString *error);
+
+// The lines typed, when the text is a Markdown file calc wrote (one table,
+// or "## title" sections of tables); nothing for any other text.
+std::optional<QStringList> markdownLines(const QString &text);
+
+// A line of calc's text export, taken apart: what was typed, the result
+// and the note in parentheses. Nothing when the line cannot be one with a
+// result (no run of two spaces between a text and something after it).
+struct Split {
+    QString line;
+    QString result;
+    QString note;
+};
+std::optional<Split> split(const QString &row);
+
+} // namespace NotepadImport
