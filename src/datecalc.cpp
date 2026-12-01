@@ -170,10 +170,10 @@ std::optional<QDate> DateCalc::subtractDuration(QDate start, int years, int mont
     return date;
 }
 
-QString DateCalc::daysText(int count) const {
+QString DateCalc::daysText(qint64 count) {
     // Windows prints the plain number (only its digits are localized, no
     // thousands separator), so "2918987 days", not "2,918,987 days".
-    return count == 1 ? tr("%1 day").arg(count) : tr("%1 days").arg(count);
+    return qAbs(count) == 1 ? tr("%1 day").arg(count) : tr("%1 days").arg(count);
 }
 
 QVariantMap DateCalc::difference(QDate from, QDate to) const {
@@ -245,7 +245,9 @@ QString DateCalc::addText(QDate from, bool subtract, int years, int months, int 
     return formatDate(add(from, subtract, years, months, days));
 }
 
-QString DateCalc::formatDate(QDate date) const {
+QString DateCalc::formatDate(QDate date) const { return longDate(date); }
+
+QString DateCalc::longDate(QDate date) {
     // Windows's exact text, capital B included.
     if (!supported(date))
         return tr("Date out of Bound");

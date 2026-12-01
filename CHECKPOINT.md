@@ -429,3 +429,13 @@
   features for 0.13.0 (open a saved sheet, dates in the notepad, formula
   templates, desktop search, fraction key and prime factors).
 - Resume: `build/triple.sh v0121` to re-check, then commit.
+
+## 0.13.0 FEAT-005 (dates in the notepad, G233) done on feat/notepad-dates
+
+- New `src/notepaddates.{h,cpp}` reads date lines and calculates them with
+  DateCalc; Notepad passes names of date lines as dates. Tests:
+  `tests/test_notepaddates.cpp` (red before: 41 failed, 6 passed guards).
+- Corpus: 12 lines appended, no existing row changed.
+- `build/triple.sh feat005b`: three times 3904 passed, 0 failed, 6 skipped.
+- Next: merge into 0.13.0 by the coordinator.
+- Resume: `build/triple.sh <tag>` to re-check.

@@ -145,14 +145,15 @@ expect notepad text 1,000 m in mm
 expect result_0 text 1,000,000 mm
 absent key_answer_thousands
 
-# A date is asked about, and "a date" points to the date calculation.
+# A date is asked about; answered "a date", it is shown as the Date mode
+# shows one (since 0.13.0; until then it pointed to the date calculation).
 key t+ctrl
 type 1/2/2026
 expect key_answer_calculation text 1 ÷ 2 ÷ 2026
 expect key_answer_date text a date
 click key_answer_date
-check result_0 text === ""
-expect readAs text “1/2/2026” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad
+expect result_0 text Sunday, February 1, 2026
+expect readAs text read as: 2026-02-01
 key t+ctrl
 type 2026-02-01
 expect key_answer_calculation text 2026 − 02 − 01

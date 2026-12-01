@@ -83,6 +83,11 @@ public:
     Q_INVOKABLE QString addText(QDate from, bool subtract, int years, int months, int days) const;
     // "Thursday, November 12, 2026" in US English, whatever the system locale.
     Q_INVOKABLE QString formatDate(QDate date) const;
+    // formatDate() without an object, for the notepad's dates.
+    static QString longDate(QDate date);
+    // "1 day", "41 days", "-41 days": a number of days as the Date mode writes it.
+    static QString daysText(qint64 count);
+    static bool inSupportedRange(QDate date) { return date.isValid() && date >= minimumDate() && date <= maximumDate(); }
     Q_INVOKABLE QDate today() const;
     Q_INVOKABLE bool inRange(QDate date) const;
 
@@ -137,7 +142,6 @@ signals:
 private:
     void updateDifference();
     void updateResult();
-    QString daysText(int count) const;
 
     bool m_differenceMode = true;
     QDate m_fromDate;
