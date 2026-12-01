@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -1472,6 +1473,202 @@ private slots:
         QVERIFY(calc.handleKey(Qt::Key_3, "3", Qt::KeypadModifier));
         QVERIFY(!calc.error());
         QCOMPARE(calc.display(), QString("3"));
+    }
+
+    // FEAT-007 (E13, G229): "a/b" shows the number as a fraction and back.
+    // The note is read as a property, so these tests build before it exists.
+    static QString note(const CalcEngine &calc) { return calc.property("note").toString(); }
+
+    void fractionViewTogglesBack() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "7 / 12 =");
+        const QString decimal = calc.display();
+        QVERIFY(decimal.startsWith("0.58333"));
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("7/12"));
+        QCOMPARE(note(calc), QString());
+        calc.press("frac");
+        QCOMPARE(calc.display(), decimal);
+    }
+
+    void fractionOfAWholeNumberIsTheNumber() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "2 / 3 * 3 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("2"));
+        QCOMPARE(note(calc), QString());
+    }
+
+    void noSimpleFractionLeavesTheNumber() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        calc.press("pi");
+        const QString shown = calc.display();
+        const QString expression = calc.expression();
+        calc.press("frac");
+        QCOMPARE(calc.display(), shown);
+        QCOMPARE(calc.expression(), expression);
+        QCOMPARE(note(calc), QString("No simple fraction"));
+        // The note goes with the next key.
+        calc.press("+");
+        QCOMPARE(note(calc), QString());
+    }
+
+    void fractionOfANegativeNumber() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "0 - 7 / 12 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("-7/12"));
+    }
+
+    void fractionNeedsAllShownDigitsAndASmallDenominator() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        // A typed decimal with a large denominator: 1/1,000,000 still fits.
+        keys(calc, "0.000001");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1/1,000,000"));
+        keys(calc, "C 0.0000001");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("0.0000001"));
+        QCOMPARE(note(calc), QString("No simple fraction"));
+        keys(calc, "C 2 sqrt");
+        calc.press("frac");
+        QCOMPARE(note(calc), QString("No simple fraction"));
+        keys(calc, "C 1234.5");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("2,469/2"));
+    }
+
+    void calculatingAfterAFractionUsesTheFullValue() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "2 / 7 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("2/7"));
+        keys(calc, "+ 1 =");
+        CalcEngine direct;
+        direct.setScientific(true);
+        keys(direct, "9 / 7 =");
+        QCOMPARE(calc.display(), direct.display());
+        // A digit after the fraction view starts a new number as usual.
+        keys(calc, "C 1 / 3 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1/3"));
+        keys(calc, "* 3 =");
+        QCOMPARE(calc.display(), QString("1"));
+        keys(calc, "1 / 4 =");
+        calc.press("frac");
+        calc.press("5");
+        QCOMPARE(calc.display(), QString("5"));
+    }
+
+    void fractionViewEndsWithAModeSwitch() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "1 / 4 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1/4"));
+        calc.dropPending();
+        QCOMPARE(calc.display(), QString("0.25"));
+    }
+
+    // FEAT-007 (E13, G230): the prime factors go into the expression line.
+    void primeFactors_data() {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("expression");
+        QTest::newRow("360") << "360" << QString("360 = 2³ × 3² × 5");
+        QTest::newRow("prime") << "97" << QString("97 is prime");
+        QTest::newRow("two") << "2" << QString("2 is prime");
+        QTest::newRow("10^18") << "1000000000000000000"
+                               << QString("1,000,000,000,000,000,000 = 2¹⁸ × 5¹⁸");
+        QTest::newRow("many") << "999999999999999999"
+                              << QString("999,999,999,999,999,999 = 3⁴ × 7 × 11 × 13 × 19 × 37 × 52,579 × 333,667");
+        QTest::newRow("semiprime") << "999999866000004473"
+                                   << QString("999,999,866,000,004,473 = 999,999,929 × 999,999,937");
+        QTest::newRow("big prime") << "999999999999999989" << QString("999,999,999,999,999,989 is prime");
+    }
+
+    void primeFactors() {
+        QFETCH(QString, typed);
+        QFETCH(QString, expression);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, typed);
+        const QString shown = calc.display();
+        QElapsedTimer timer;
+        timer.start();
+        calc.press("primes");
+        QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(calc.expression(), expression);
+        QCOMPARE(calc.display(), shown);
+        QCOMPARE(note(calc), QString());
+    }
+
+    void primeFactorsOfAResult() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "12 * 30 =");
+        calc.press("primes");
+        QCOMPARE(calc.expression(), QString("360 = 2³ × 3² × 5"));
+        QCOMPARE(calc.display(), QString("360"));
+        // The next key takes the expression line back; the number is the same.
+        calc.press("+");
+        QCOMPARE(calc.expression(), QString("360 +"));
+        keys(calc, "1 =");
+        QCOMPARE(calc.display(), QString("361"));
+        // A value with binary noise that shows as a whole number counts as one.
+        keys(calc, "C 0.1 * 30 =");
+        calc.press("primes");
+        QCOMPARE(calc.expression(), QString("3 is prime"));
+    }
+
+    void primeFactorsNeedAWholeNumberInRange_data() {
+        QTest::addColumn<QString>("sequence");
+        QTest::newRow("1") << "1";
+        QTest::newRow("0") << "0";
+        QTest::newRow("-5") << "5 negate";
+        QTest::newRow("2.5") << "2.5";
+        QTest::newRow("10^19") << "10000000000000000000";
+        QTest::newRow("10^18 + 1") << "1000000000000000001";
+        QTest::newRow("pi") << "pi";
+    }
+
+    void primeFactorsNeedAWholeNumberInRange() {
+        QFETCH(QString, sequence);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, sequence);
+        const QString shown = calc.display();
+        const QString expression = calc.expression();
+        calc.press("primes");
+        QCOMPARE(note(calc), QString("Prime factors need a whole number from 2 to 10¹⁸"));
+        QCOMPARE(calc.display(), shown);
+        QCOMPARE(calc.expression(), expression);
+        calc.press("C");
+        QCOMPARE(note(calc), QString());
+    }
+
+    void fractionAndPrimesAreScientificOnlyCommands() {
+        QVERIFY(CalcEngine::allCommands().contains("frac"));
+        QVERIFY(CalcEngine::allCommands().contains("primes"));
+        CalcEngine calc;
+        keys(calc, "1 / 4 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("0.25"));
+        const QString standardExpression = calc.expression();
+        calc.press("primes");
+        QCOMPARE(calc.expression(), standardExpression);
+        // In Scientific, F is the fraction view and Shift+F the prime factors.
+        calc.setScientific(true);
+        QVERIFY(calc.handleKey(Qt::Key_F, "f", Qt::NoModifier));
+        QCOMPARE(calc.display(), QString("1/4"));
+        keys(calc, "C 360");
+        QVERIFY(calc.handleKey(Qt::Key_F, "F", Qt::ShiftModifier));
+        QCOMPARE(calc.expression(), QString("360 = 2³ × 3² × 5"));
     }
 };
 

@@ -943,6 +943,59 @@ private slots:
         QVERIFY(!overlayBusy());
     }
 
+    // FEAT-007 (E13, G229, G230): "a/b" and the prime factors are entries of
+    // the Function flyout, not keys of the keypad, and F / Shift+F reach
+    // them from the keyboard. The note shows in the expression line.
+    void fractionAndPrimeFactorsInTheFunctionFlyout() {
+        resize(400, 640);
+        setMode("scientific");
+        press(Qt::Key_Escape);
+        // Not on the keypad itself.
+        QVERIFY(!find("key_frac"));
+        QVERIFY(!find("key_primes"));
+        type("7/12=");
+        const QString decimal = display();
+        clickKey("func");
+        QVERIFY(find("key_primes"));
+        clickKey("frac");
+        QCOMPARE(display(), QString("7/12"));
+        QTRY_VERIFY(!find("key_frac"));
+        clickKey("func");
+        clickKey("frac");
+        QCOMPARE(display(), decimal);
+        // Prime factors into the expression line, the number stays.
+        press(Qt::Key_Escape);
+        type("360");
+        clickKey("func");
+        clickKey("primes");
+        QCOMPARE(textOf("expression"), QString("360 = 2³ × 3² × 5"));
+        QCOMPARE(display(), QString("360"));
+        // Keyboard: F and Shift+F.
+        press(Qt::Key_Escape);
+        type("97");
+        press(Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(textOf("expression"), QString("97 is prime"));
+        press(Qt::Key_Escape);
+        type("0.75");
+        press(Qt::Key_F);
+        QCOMPARE(display(), QString("3/4"));
+        // The notes, in the expression line until the next key.
+        press(Qt::Key_Escape);
+        type("2.5");
+        press(Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(textOf("expression"), QString("Prime factors need a whole number from 2 to 10¹⁸"));
+        QCOMPARE(display(), QString("2.5"));
+        press(Qt::Key_Escape);
+        press(Qt::Key_P);
+        const QString pi = display();
+        press(Qt::Key_F);
+        QCOMPARE(textOf("expression"), QString("No simple fraction"));
+        QCOMPARE(display(), pi);
+        type("+");
+        QVERIFY(textOf("expression") != QString("No simple fraction"));
+        press(Qt::Key_Escape);
+    }
+
     // A flyout that is closing takes no more clicks: a double click on an
     // entry applies it once, and a click right after choosing an entry
     // reaches the key under the flyout.
@@ -3966,8 +4019,11 @@ private slots:
                              && !all[title].contains("Ctrl+PgUp"),
                          qPrintable(title));
         // Every Scientific key the engine takes.
-        for (const char *k : {"S O T", "U I J", "L / Shift+L", "R / Shift+R", "[ ]", "%", "Ctrl+H / Ctrl+Shift+D"})
+        for (const char *k : {"S O T", "U I J", "L / Shift+L", "R / Shift+R", "[ ]", "%", "Ctrl+H / Ctrl+Shift+D",
+                              "F / Shift+F"})
             QVERIFY2(keys["Scientific"].contains(k), k);
+        // FEAT-007: the Function flyout's fraction view and prime factors.
+        QVERIFY(all["Scientific"].contains("a/b") && all["Scientific"].contains("prime factors"));
         QVERIFY(!all["Scientific"].contains("Percent"));
         QVERIFY(all["Converter"].contains("F9") && all["Converter"].contains("Temperature"));
         QVERIFY(keys["Converter"].contains("Ctrl+Shift+C"));

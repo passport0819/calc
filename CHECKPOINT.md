@@ -429,3 +429,16 @@
   features for 0.13.0 (open a saved sheet, dates in the notepad, formula
   templates, desktop search, fraction key and prime factors).
 - Resume: `build/triple.sh v0121` to re-check, then commit.
+
+## 0.13.0 FEAT-007 (fraction view and prime factors) done
+
+- Branch `feat/fraction-primes` from c78e55e: "a/b" (`frac`, key F) and
+  "primes" (`primes`, Shift+F) in Scientific's Function flyout, engine
+  overlay for display/expression plus a `note` property; help row added.
+- Tests first (red before, green after): 11 engine tests in
+  `tests/test_calcengine.cpp`, one UI test plus the help check in
+  `tests/test_ui.cpp`.
+- `build/triple.sh feat007`: three times 3881 passed, 0 failed, 6 skipped
+  (28 classes at once in run c). qmllint: no warnings in the two changed files.
+- Next: merge into the 0.13.0 line; GATES.md G229/G230 are ticked there.
+- Resume: `build/triple.sh feat007` to re-check.

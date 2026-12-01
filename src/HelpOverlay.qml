@@ -87,6 +87,7 @@ Popup {
             ["[ ]", qsTr("Floor, ceiling")],
             ["P / Shift+E", qsTr("π / e")],
             ["X  V  M", qsTr("exp, F-E, →dms")],
+            ["F / Shift+F", qsTr("a/b: the number as a fraction and back / its prime factors (both in the Function menu too)")],
             ["F3 F4 F5", qsTr("Degrees, radians, gradians")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
             ["Ctrl+H / Ctrl+Shift+D", qsTr("History / clear history")],

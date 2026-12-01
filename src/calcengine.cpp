@@ -5,7 +5,10 @@
 #include <QJsonArray>
 #include <QRegularExpression>
 #include <QVariantMap>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <map>
 
 namespace {
 
@@ -357,7 +360,7 @@ CalcEngine::CalcEngine(QObject *parent) : QObject(parent) {
 }
 
 QStringList CalcEngine::allCommands() {
-    return commandTable().keys() + QStringList {"angle"};
+    return commandTable().keys() + QStringList {"angle", "frac", "primes"};
 }
 
 QString CalcEngine::angleUnit() const {
@@ -387,6 +390,7 @@ void CalcEngine::dropPending() {
 }
 
 void CalcEngine::startAnew(bool on) {
+    clearViews();
     // Windows resets the display when the mode changes; calc keeps the value
     // on screen (spec), but like Windows drops pending operations.
     Real value;
@@ -454,13 +458,17 @@ void CalcEngine::publish() {
         m_published.scientific = m_fPrecedence;
         emit scientificChanged();
     }
-    if (m_published.display != m_primaryText) {
-        m_published.display = m_primaryText;
+    if (m_published.display != display()) {
+        m_published.display = display();
         emit displayChanged();
     }
-    if (m_published.expression != m_expressionText) {
-        m_published.expression = m_expressionText;
+    if (m_published.expression != expression()) {
+        m_published.expression = expression();
         emit expressionChanged();
+    }
+    if (m_published.note != m_note) {
+        m_published.note = m_note;
+        emit noteChanged();
     }
     if (m_published.error != m_bError) {
         m_published.error = m_bError;
@@ -515,8 +523,221 @@ void CalcEngine::publish() {
 // Public actions
 
 void CalcEngine::press(const QString &command) {
-    dispatch(command);
+    // Any key ends the fraction view, the prime factors and the note; "frac"
+    // pressed during the fraction view only ends it, which shows the decimal.
+    const bool fractionShown = !m_fractionText.isEmpty();
+    clearViews();
+    if (command == QLatin1String("frac")) {
+        if (m_fPrecedence && !m_bError && !fractionShown)
+            showFraction();
+    } else if (command == QLatin1String("primes")) {
+        if (m_fPrecedence && !m_bError)
+            showPrimeFactors();
+    } else {
+        dispatch(command);
+    }
     publish();
+}
+
+// ---------------------------------------------------------------------------
+// FEAT-007: the number as a fraction, and its prime factors
+
+namespace {
+
+using u64 = std::uint64_t;
+using u128 = unsigned __int128;
+
+u64 mulMod(u64 a, u64 b, u64 m) {
+    return u64(u128(a) * b % m);
+}
+
+u64 powMod(u64 base, u64 exponent, u64 m) {
+    u64 result = 1;
+    base %= m;
+    while (exponent > 0) {
+        if (exponent & 1)
+            result = mulMod(result, base, m);
+        base = mulMod(base, base, m);
+        exponent >>= 1;
+    }
+    return result;
+}
+
+// Miller–Rabin with the first twelve primes as bases, which is exact for
+// every number below 3.3 × 10^24.
+bool isPrime(u64 n) {
+    static const u64 bases[] = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37};
+    if (n < 2)
+        return false;
+    for (u64 p : bases)
+        if (n % p == 0)
+            return n == p;
+    u64 d = n - 1;
+    int s = 0;
+    while ((d & 1) == 0) {
+        d >>= 1;
+        ++s;
+    }
+    for (u64 a : bases) {
+        u64 x = powMod(a, d, n);
+        if (x == 1 || x == n - 1)
+            continue;
+        bool composite = true;
+        for (int i = 1; i < s && composite; ++i) {
+            x = mulMod(x, x, n);
+            if (x == n - 1)
+                composite = false;
+        }
+        if (composite)
+            return false;
+    }
+    return true;
+}
+
+u64 gcd(u64 a, u64 b) {
+    while (b != 0) {
+        const u64 t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+// A factor of a composite odd n by Pollard's rho (Brent's cycle finding,
+// with the differences multiplied up so that gcd runs once per batch). For
+// n up to 10^18 its factors below 10^9 come out in some ten thousand steps.
+u64 pollardRho(u64 n) {
+    for (u64 c = 1;; ++c) {
+        auto f = [n, c](u64 v) { return (mulMod(v, v, n) + c) % n; };
+        u64 y = 2, x = 2, saved = 2, product = 1, d = 1;
+        const u64 batch = 128;
+        for (u64 length = 1; d == 1; length <<= 1) {
+            x = y;
+            for (u64 i = 0; i < length; ++i)
+                y = f(y);
+            for (u64 done = 0; done < length && d == 1; done += batch) {
+                saved = y;
+                const u64 steps = std::min(batch, length - done);
+                for (u64 i = 0; i < steps; ++i) {
+                    y = f(y);
+                    product = mulMod(product, x > y ? x - y : y - x, n);
+                }
+                d = gcd(product, n);
+            }
+        }
+        if (d == n) {
+            // The batch overshot: step through it one difference at a time.
+            do {
+                saved = f(saved);
+                d = gcd(x > saved ? x - saved : saved - x, n);
+            } while (d == 1);
+        }
+        if (d != n)
+            return d;
+    }
+}
+
+void factorInto(u64 n, std::map<u64, int> &factors) {
+    if (n == 1)
+        return;
+    if (isPrime(n)) {
+        ++factors[n];
+        return;
+    }
+    const u64 d = pollardRho(n);
+    factorInto(d, factors);
+    factorInto(n / d, factors);
+}
+
+std::map<u64, int> primeFactorsOf(u64 n) {
+    std::map<u64, int> factors;
+    for (u64 p = 2; p < 1000 && p * p <= n; ++p) {
+        while (n % p == 0) {
+            ++factors[p];
+            n /= p;
+        }
+    }
+    factorInto(n, factors);
+    return factors;
+}
+
+QString superscript(int n) {
+    static const QString digits = QStringLiteral("⁰¹²³⁴⁵⁶⁷⁸⁹");
+    QString text;
+    for (const QChar ch : QString::number(n))
+        text += digits.at(ch.digitValue());
+    return text;
+}
+
+} // namespace
+
+Real CalcEngine::shownValue() const {
+    return m_bRecord ? m_input.toReal() : m_currentVal;
+}
+
+void CalcEngine::clearViews() {
+    m_fractionText.clear();
+    m_factorText.clear();
+    m_note.clear();
+}
+
+void CalcEngine::showFraction() {
+    const Real value = shownValue();
+    if (!value.isFinite())
+        return;
+    // A whole number is shown as it is.
+    const QString target = stringForDisplay(value.abs());
+    if (stringForDisplay(value.abs().round()) == target)
+        return;
+    // The convergents of the continued fraction, smallest denominator first.
+    // A fraction that agrees with the number on all shown digits is within
+    // 1/(2q²) of it, so it is a convergent: none can be missed.
+    static const Real maxDenominator(1000000);
+    const Real maxNumerator = Real::parse(QStringLiteral("1e%1").arg(m_precision));
+    Real rest = value.abs();
+    Real h1(1), h2(0), k1(0), k2(1);
+    for (int step = 0; step < 64; ++step) {
+        const Real a = rest.floor();
+        const Real h = a * h1 + h2;
+        const Real k = a * k1 + k2;
+        if (k > maxDenominator || h >= maxNumerator)
+            break;
+        if (stringForDisplay(h / k) == target) {
+            m_fractionText = (value.isNegative() ? QStringLiteral("-") : QString())
+                             + groupDigits(h.format(m_precision)) + QLatin1Char('/')
+                             + groupDigits(k.format(m_precision));
+            return;
+        }
+        const Real fraction = rest - a;
+        if (fraction.isZero())
+            break;
+        rest = Real(1) / fraction;
+        h2 = h1;
+        h1 = h;
+        k2 = k1;
+        k1 = k;
+    }
+    m_note = tr("No simple fraction");
+}
+
+void CalcEngine::showPrimeFactors() {
+    static const Real limit = Real::parse(QStringLiteral("1e18"));
+    const Real value = shownValue().denoised();
+    if (!value.isFinite() || !value.isInteger() || value < Real(2) || value > limit) {
+        m_note = tr("Prime factors need a whole number from 2 to 10¹⁸");
+        return;
+    }
+    const u64 n = u64(value.toLongLong());
+    const std::map<u64, int> factors = primeFactorsOf(n);
+    const QString number = groupDigits(QString::number(n));
+    if (factors.size() == 1 && factors.begin()->second == 1) {
+        m_factorText = tr("%1 is prime").arg(number);
+        return;
+    }
+    QStringList parts;
+    for (const auto &[prime, power] : factors)
+        parts << groupDigits(QString::number(prime)) + (power > 1 ? superscript(power) : QString());
+    m_factorText = number + QStringLiteral(" = ") + parts.join(QStringLiteral(" × "));
 }
 
 void CalcEngine::dispatch(const QString &command) {
@@ -571,6 +792,7 @@ void CalcEngine::memorySubtract(int index) {
 }
 
 void CalcEngine::memoryAction(const QString &command, int index) {
+    clearViews();
     // The memory keys and the memory list are disabled during an error.
     if (m_bError) {
         publish();
@@ -705,6 +927,7 @@ void CalcEngine::recallHistory(int index) {
     const HistoryEntry entry = m_history.at(index);
     if (entry.textOnly)
         return;
+    clearViews();
     // Windows recalls an entry by resetting the engine and replaying the
     // entry's keys (StandardCalculatorViewModel.Recalculate). The state that
     // replay leaves behind is restored directly: the result is the current
@@ -768,7 +991,8 @@ bool CalcEngine::inputEmpty() const {
 QString CalcEngine::copyText() const {
     if (m_bError)
         return m_primaryText;
-    QString text = m_primaryText;
+    // What is shown: the fraction during the fraction view.
+    QString text = display();
     text.remove(',');
     return text;
 }
@@ -806,6 +1030,7 @@ bool CalcEngine::paste(const QString &text) {
     if (length > m_precision || exponent.size() > 4)
         return false;
 
+    clearViews();
     // Windows starts every paste with CE (StandardCalculatorViewModel.OnPaste),
     // which also ends an error and replaces a number being typed; then it
     // types the number: digits and point, the exponent, then the signs.
@@ -948,6 +1173,7 @@ bool CalcEngine::handleKey(int key, const QString &text, int modifiers) {
         case Qt::Key_M: return shift ? false : run("dms");
         case Qt::Key_V: return shift ? false : run("F-E");
         case Qt::Key_X: return shift ? false : run("EE");
+        case Qt::Key_F: return run(shift ? "primes" : "frac");
         default:
             return false;
         }

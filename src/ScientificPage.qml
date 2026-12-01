@@ -91,7 +91,9 @@ Item {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.round(Math.max(theme.fontSize * 5, Math.min(theme.fontSize * 11, page.height * 0.2)))
             id: numberDisplay
-            expression: calc.expression
+            // A note about the last key ("No simple fraction") stands in the
+            // expression line until the next key (FEAT-007).
+            expression: calc.note !== "" ? calc.note : calc.expression
             value: calc.display
             onMenuRequested: (position) => page.displayMenuRequested(numberDisplay, position)
         }
@@ -280,7 +282,7 @@ Item {
         preferredWidth: theme.fontSize * 22
 
         contentItem: KeyPad {
-            implicitHeight: Math.round(theme.fontSize * 6)
+            implicitHeight: Math.round(theme.fontSize * 9)
             columns: 3
             engine: calc
             keys: [
@@ -289,7 +291,11 @@ Item {
                 {c: "ceil", t: "⌈x⌉", n: qsTr("Ceiling")},
                 {c: "rand", t: "rand", n: qsTr("Random")},
                 {c: "dms", t: "→dms", n: qsTr("Degrees minutes seconds")},
-                {c: "degrees", t: "→deg", n: qsTr("Degrees")}
+                {c: "degrees", t: "→deg", n: qsTr("Degrees")},
+                // FEAT-007: the number as a fraction and back (F), and its
+                // prime factors in the expression line (Shift+F).
+                {c: "frac", t: "a/b", n: qsTr("Fraction")},
+                {c: "primes", t: "primes", n: qsTr("Prime factors")}
             ]
             onActivated: (command) => {
                 calc.press(command)
