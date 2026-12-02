@@ -1273,15 +1273,18 @@ is a date ("today + 6 weeks" → "Friday, December 25, 2026"); a date minus a
 date is a number of days ("tomorrow - today" → "1 day", "yesterday -
 tomorrow" → "-2 days"). Dates are today/heute, tomorrow/morgen,
 yesterday/gestern (counted from `RateTable::today()`), the names of date
-lines, and typed dates the user answered "a date" for: "2026-12-24 - 10
+lines, dates with dots, day.month.year ("24.12.2026", "1.2.2026"; no
+question, since a grouped number has three digits after each dot, a month
+at most two; the user's choice, 02.12.2026), and typed dates the user
+answered "a date" for: "2026-12-24 - 10
 days", "24/12/2026 - 10 Tage" or "1/2/2026" are asked about first as
 before (date or calculation), since they could be a subtraction or a
-division. A typed day its month does not have ("2026-02-31") is refused:
-"“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 month" → February 28).
+division. A typed day its month does not have ("2026-02-31", "31.02.2026") is
+refused: "“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 month" → February 28).
 "read as" shows the dates the words stand for ("2026-11-13 + 3 days"). A
 word alone stays a note ("Heute" as a heading). Not supported: parentheses
 around dates, weekdays, "in 3 Tagen", converting a difference ("… in
-weeks"), and dates with dots ("24.12.2026"). A difference line keeps its
+weeks"), and a date with a time. A difference line keeps its
 number of days for names below.
 
 ### Open a file, formula templates (0.13.0, E14, E15, G231, G232)

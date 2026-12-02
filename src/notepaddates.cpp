@@ -79,6 +79,8 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     // it asks about.
     static const QRegularExpression typed(
         QStringLiteral("(?<![^\\s(])(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})/(\\d{1,2})/(\\d{4}))(?![^\\s)])"));
+    static const QRegularExpression dottedDate(
+        QStringLiteral("(?<![^\\s(])(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?![^\\s)])"));
     static const QRegularExpression word(QStringLiteral("[\\p{L}_][\\p{L}\\p{N}_]*"),
                                          QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression number(QStringLiteral("\\d+"));
@@ -91,6 +93,18 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
             continue;
         }
         Token t;
+        // Day.month.year ("24.12.2026", "1.2.2026"): a date without a
+        // question, since a grouped number has three digits after a dot.
+        const QRegularExpressionMatch dotted = dottedDate.match(expr, i, QRegularExpression::NormalMatch,
+                                                                QRegularExpression::AnchorAtOffsetMatchOption);
+        if (dotted.hasMatch()) {
+            t.kind = Kind::Date;
+            t.typed = dotted.captured();
+            t.date = QDate(dotted.captured(3).toInt(), dotted.captured(2).toInt(), dotted.captured(1).toInt());
+            tokens << t;
+            i += int(dotted.capturedLength());
+            continue;
+        }
         if (typedDates) {
             const QRegularExpressionMatch m = typed.match(expr, i, QRegularExpression::NormalMatch,
                                                           QRegularExpression::AnchorAtOffsetMatchOption);

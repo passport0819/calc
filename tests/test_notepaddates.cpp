@@ -134,6 +134,38 @@ private slots:
         QCOMPARE(result(pad, 1), QString("Monday, January 29, 2024"));
     }
 
+    // 0.13.0 (the user's choice, 02.12.2026): the German way of writing a
+    // date, day.month.year, is a date without a question: a grouped number
+    // has groups of three digits after its dots, a month at most two.
+    void dottedDateIsADate_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("minus days") << "24.12.2026 - 10 Tage" << "Monday, December 14, 2026";
+        QTest::newRow("minus today") << "24.12.2026 - heute" << "41 days";
+        QTest::newRow("today minus") << "today - 24.12.2026" << "-41 days";
+        QTest::newRow("one digit") << "1.2.2026 + 1 day" << "Monday, February 2, 2026";
+        QTest::newRow("alone") << "24.12.2026" << "Thursday, December 24, 2026";
+        QTest::newRow("two dates") << "24.12.2026 - 1.12.2026" << "23 days";
+        QTest::newRow("label") << "Abgabe: 24.12.2026 + 2 Wochen" << "Thursday, January 7, 2027";
+    }
+    void dottedDateIsADate() {
+        QFETCH(QString, text);
+        QFETCH(QString, result);
+        Notepad pad(settings());
+        pad.setText(text);
+        QCOMPARE(state(pad), QString("ok"));
+        QCOMPARE(NotepadDateTests::result(pad), result);
+    }
+    void dottedDateThatIsNoDate() {
+        Notepad pad(settings());
+        pad.setText("31.02.2026 - heute\n1.000.000 + 1\n24.13.2026 + 1 Tag");
+        QCOMPARE(state(pad, 0), QString("error"));
+        QCOMPARE(message(pad, 0), QString("“31.02.2026” is not a date"));
+        QCOMPARE(state(pad, 1), QString("ok"));
+        QCOMPARE(result(pad, 1), QString("1,000,001"));
+        QVERIFY(state(pad, 2) != QLatin1String("ok"));
+    }
+
     // Internal review 0.13.0 (I-02): a day that does not exist in its month,
     // answered "a date", is refused, never "0 days" or "Date out of Bound".
     void impossibleTypedDateIsRefused_data() {

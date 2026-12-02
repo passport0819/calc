@@ -40,8 +40,9 @@ current Omarchy theme and following theme changes live.
   unit, markup, discount, splitting a bill with tip, hourly wage, percent
   change, rule of three, interest, …; type to filter, Enter inserts, Ctrl+Z
   takes it back). Dates calculate too: `today + 6 weeks`, `heute + 3 Tage`,
-  `tomorrow - today` (1 day); a typed date such as `2026-12-24 - 10 days`
-  is asked about first, since it could also be a subtraction.
+  `tomorrow - today` (1 day), `24.12.2026 - 10 Tage`, `24.12.2026 - heute`
+  (days); a date such as `2026-12-24 - 10 days` or `24/12/2026` is asked
+  about first, since it could also be a subtraction or a division.
   Calculation by [libqalculate](https://qalculate.github.io/), linked in,
   with 40 significant digits; results show 16.
 - **Simple**: the classic keypad calculator. Every operation is carried out
