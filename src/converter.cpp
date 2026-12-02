@@ -384,6 +384,9 @@ void Converter::init() {
 
     connect(m_rates, &RateTable::ratesChanged, this, &Converter::applyRates);
     connect(m_rates, &RateTable::statusChanged, this, &Converter::ratesChanged);
+    // Past midnight rates can be "outdated" with nothing fetched and no
+    // rate changed: the note under them is read again (reaudit F-021).
+    connect(m_rates, &RateTable::dayChanged, this, &Converter::ratesChanged);
     m_rates->refreshIfStale();
 }
 

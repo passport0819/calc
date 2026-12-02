@@ -2868,20 +2868,34 @@ QStringList Notepad::importedLines(const QString &text) const {
     other.showSheet(0);
     other.m_retry->stop();
     // A date line saved on another day: "today" has moved on, so the date
-    // or the number of days beside it is calc's all the same (F-002).
-    const auto dateResult = [](const QString &result) {
+    // or the number of days beside it is calc's all the same (F-002), when
+    // it is of the kind the line gives: a date for a date, days for days.
+    // A duration the user wrote beside a date stays (reaudit F-019).
+    const auto dateResult = [](const QVariantMap &map, const QString &result) {
         static const QRegularExpression days(QStringLiteral("^-?\\d+ days?$"));
-        return QLocale(QLocale::English, QLocale::UnitedStates)
-                   .toDate(result, QStringLiteral("dddd, MMMM d, yyyy"))
-                   .isValid()
-               || days.match(result).hasMatch();
+        if (!map.value("dateLine").toBool())
+            return false;
+        if (map.contains("date"))
+            return QLocale(QLocale::English, QLocale::UnitedStates)
+                .toDate(result, QStringLiteral("dddd, MMMM d, yyyy"))
+                .isValid();
+        return days.match(result).hasMatch();
     };
+    // What the tries of the answers may still go through (reaudit F-020).
+    qint64 tryBudget = NotepadImport::MaxAnswerTryLines;
     // A line calc asks about: the column beside it is calc's result only
     // when one answer gives exactly that (review F-006: "1,000  7" keeps
     // its 7). The answer that does is kept in the exporter's notepad, so a
     // name of the line has its value below (F-002); the sheet asks again.
-    const auto answerGives = [&other, &dateResult](int line, const QString &result) {
+    const auto answerGives = [&other, &dateResult, &tryBudget](int line, const QString &result) {
+        // A row begun is tried to its end; the next one is not begun.
+        if (tryBudget <= 0)
+            return false;
         const QString text = other.m_lineTexts.value(line);
+        const auto recalculate = [&] {
+            tryBudget -= other.m_lineTexts.size();
+            other.recalculate(line);
+        };
         const std::function<bool(int)> tryAnswers = [&](int depth) {
             const QVariantList questions = other.m_lines.value(line).toMap().value("questions").toList();
             if (questions.isEmpty() || depth > 2)
@@ -2890,20 +2904,18 @@ QStringList Notepad::importedLines(const QString &text) const {
             const QString key = question.value("key").toString();
             for (const QVariant &option : question.value("options").toList()) {
                 other.m_lineChoices[text].insert(key, option.toString());
-                other.recalculate(line);
+                recalculate();
                 const QVariantMap map = other.m_lines.value(line).toMap();
                 const QString state = map.value("state").toString();
                 // A date line answered "a date" may have been saved on
                 // another day (CodeRabbit: "2026-12-24 - today").
-                if (state == QLatin1String("ok")
-                    && (map.value("result").toString() == result
-                        || (map.value("dateLine").toBool() && dateResult(result))))
+                if (state == QLatin1String("ok") && (map.value("result").toString() == result || dateResult(map, result)))
                     return true;
                 if (state == QLatin1String("question") && tryAnswers(depth + 1))
                     return true;
                 other.m_lineChoices[text].remove(key);
             }
-            other.recalculate(line);
+            recalculate();
             return false;
         };
         return tryAnswers(0);
@@ -2923,7 +2935,7 @@ QStringList Notepad::importedLines(const QString &text) const {
             // understood without it; calc's own note says the row was its.
             const bool rates = state == QLatin1String("ok") && split.note.contains(QLatin1String("rates"));
             const bool ai = split.note.startsWith(QLatin1String("AI read as: "));
-            const bool dated = state == QLatin1String("ok") && map.value("dateLine").toBool() && dateResult(split.result);
+            const bool dated = state == QLatin1String("ok") && dateResult(map, split.result);
             // A question: calc calculates the line once it is answered.
             const bool asks = !same && state == QLatin1String("question") && answerGives(i, split.result);
             if (!same && !rates && !ai && !dated && !asks) {

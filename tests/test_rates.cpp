@@ -755,6 +755,23 @@ private slots:
         QVERIFY2(after.contains(QString::number(day.addDays(2).day())), qPrintable(after));
     }
 
+    // Review calc-2026-12-03-reaudit F-021: the converter's note under the
+    // rates ("Outdated — …") follows midnight like the notepad's, also when
+    // nothing is fetched and no rate changes.
+    void newDayRenewsTheConvertersNote() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        Converter converter(t.data());
+        QCOMPARE(converter.ratesStatus(), QString());
+        QSignalSpy renewed(&converter, &Converter::ratesChanged);
+        const QDate day = RateTable::today();
+        const auto sameDay = qScopeGuard([day] { RateTable::setToday(day); });
+        RateTable::setToday(day.addDays(10));
+        t->checkClock();
+        QCOMPARE(renewed.count(), 1);
+        QVERIFY2(converter.ratesStatus().startsWith("Outdated"), qPrintable(converter.ratesStatus()));
+    }
+
     // A source that fails is asked again once an hour on the clock, not at
     // every minute check.
     void failedSourceWaitsForTheHour() {

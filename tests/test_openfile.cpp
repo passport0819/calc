@@ -172,6 +172,41 @@ private slots:
                                      "2026-12-24 - heute"));
     }
 
+    // Review calc-2026-12-03-reaudit F-019: the column beside a date line is
+    // calc's result of another day only when it is of the kind the line
+    // gives: a date for a date, days for days. A duration the user wrote
+    // beside a date (a list of appointments) stays.
+    void aDateKeepsWhatIsNotItsResult() {
+        writeBytes(m_dir.filePath("plan.txt"), "24.12.2026  14 days\n"
+                                               "today + 6 weeks  3 days\n"
+                                               "today - 24.12.2026  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("plan.txt")), QString());
+        QCOMPARE(pad.text(), QString("24.12.2026  14 days\ntoday + 6 weeks  3 days\n"
+                                     "today - 24.12.2026  Friday, January 1, 2027"));
+    }
+
+    // Review calc-2026-12-03-reaudit F-020: a file with a question in every
+    // row held the window for minutes (2,000 rows: 66 s), each try of an
+    // answer going through the sheet. The tries of a file have a budget of
+    // lines gone through; a row beyond it keeps its column. Counted, not
+    // timed: the first rows lose calc's result, the last keep it.
+    void manyQuestionRowsHaveABudget() {
+        const int rows = 1000;
+        QVERIFY(qint64(rows) * rows > NotepadImport::MaxAnswerTryLines);
+        const QLocale english(QLocale::English, QLocale::UnitedStates);
+        QByteArray many;
+        for (int i = 1; i <= rows; ++i)
+            many += "1,000 + " + QByteArray::number(i) + "  " + english.toString(1000 + i).toUtf8() + "\n";
+        writeBytes(m_dir.filePath("asks.txt"), many);
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("asks.txt")), QString());
+        const QStringList lines = pad.text().split('\n');
+        QCOMPARE(lines.size(), rows);
+        QCOMPARE(lines.first(), QString("1,000 + 1"));
+        QCOMPARE(lines.last(), QString("1,000 + 1000  2,000"));
+    }
+
     // Windows line ends and a byte order mark are not part of the lines.
     void lineEndsAndByteOrderMark() {
         writeBytes(m_dir.filePath("win.txt"), "\xEF\xBB\xBF" "2 + 3\r\nRent = 850\r\n");

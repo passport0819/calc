@@ -27,6 +27,14 @@ constexpr qint64 MaxBytes = 1024 * 1024;
 // F-009); far more lines would also run past a notepad's reference slots
 // (F-008). 5,000 lines hold it up to about 9 s (the user's choice).
 constexpr int MaxLines = 5000;
+// Finding out whether the column beside a line calc asks about is calc's
+// result tries the answers, and each try goes through the sheet once. With
+// a question in every row that held the window for minutes (review
+// calc-2026-12-03-reaudit F-020: 2,000 rows 66 s). The tries of one file
+// may go through this many lines in all (measured: 1,000 to 5,000 such
+// rows open in 5 to 6 s); a row beyond that keeps its column, like a row
+// whose answers do not give it.
+constexpr qint64 MaxAnswerTryLines = 500000;
 
 // The text of a file's bytes, with line breaks as '\n', no byte order mark
 // and no-break spaces as spaces (as the editor gives text back); nothing,

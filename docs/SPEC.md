@@ -1312,7 +1312,14 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
   results; CSV is not read back (it opens as text). A column beside a
   line calc asks about is taken off only when one answer gives exactly
   that result ("1,000  7" keeps its 7), and a date or a number of days
-  beside a date line is taken off even when "today" has moved on since. Lines that came from a
+  beside a date line is taken off even when "today" has moved on since,
+  when it is of the kind the line gives (a date beside a line that gives a
+  date, days beside one that gives days; "24.12.2026  14 days" keeps its
+  14 days). Trying the answers goes through the sheet each time, so the
+  tries of one file have a budget (`NotepadImport::MaxAnswerTryLines`,
+  500,000 lines gone through; 1,000 to 5,000 rows with a question each
+  open in 5 to 6 s, before: 2,000 rows 66 s); a row beyond it keeps its
+  column. Lines that came from a
   file are never sent to the AI until they are changed (compared by text,
   kept in the session).
 - "Insert template …" in the same menu offers ten everyday calculations
@@ -1546,7 +1553,8 @@ hourly while calc runs. The hour is counted on the wall clock (0.13.0,
 time the machine is awake, so after a suspend the check came up to an hour
 late. A clock set back counts as a check due, measured against the minute
 check before (not only against the last hourly one). The same minute check emits
-`dayChanged()` when the date moved on, and the notepad recalculates, so
+`dayChanged()` when the date moved on; the converter reads its note under
+the rates again ("Outdated — …"), and the notepad recalculates, so
 "today" lines and "outdated" notes follow midnight without a key pressed.
 A broken answer changes nothing and is not cached.
 Without any cache the rates that ship with libqalculate
