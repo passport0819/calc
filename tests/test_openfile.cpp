@@ -137,6 +137,38 @@ private slots:
         QCOMPARE(pad.text(), QString("# Plan\n\n| Line | Result |\n| --- | ---: |\n| 2 | 3 |"));
     }
 
+    // Review calc-2026-12-02-wip F-006: a line calc would ask about keeps the
+    // column beside it unless one answer gives exactly that result.
+    void aQuestionLineKeepsAColumnThatIsNoAnswer() {
+        writeBytes(m_dir.filePath("two.txt"), "1,000  7\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("two.txt")), QString());
+        QCOMPARE(pad.text(), QString("1,000  7"));
+    }
+
+    // F-002: a line answered "this time" before saving, and a name of it
+    // used below, come back without their results.
+    void answeredLinesComeBackWithoutResults() {
+        Notepad pad(settings());
+        pad.setText("price = 1,000\nprice * 2");
+        pad.answer(0, "comma3", "thousands", false);
+        QCOMPARE(lineOf(pad, 1)["result"].toString(), QString("2,000"));
+        QVERIFY(pad.saveExport(url("asked.txt")).isEmpty());
+        QCOMPARE(pad.openFile(url("asked.txt")), QString());
+        QCOMPARE(pad.text(), QString("price = 1,000\nprice * 2"));
+    }
+
+    // F-002: a date line saved on another day comes back without the date
+    // or the number of days of that day.
+    void dateLinesFromAnotherDay() {
+        writeBytes(m_dir.filePath("dates.txt"), "today + 6 weeks  Friday, January 1, 2027\n"
+                                                "heute - 24.12.2026  -40 days\n"
+                                                "deadline  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("dates.txt")), QString());
+        QCOMPARE(pad.text(), QString("today + 6 weeks\nheute - 24.12.2026\ndeadline  Friday, January 1, 2027"));
+    }
+
     // Windows line ends and a byte order mark are not part of the lines.
     void lineEndsAndByteOrderMark() {
         writeBytes(m_dir.filePath("win.txt"), "\xEF\xBB\xBF" "2 + 3\r\nRent = 850\r\n");
@@ -181,6 +213,17 @@ private slots:
             QCOMPARE(pad.text(), QString("1 + 1"));
         }
         QCOMPARE(pad.openFile(QUrl("https://example.org/plan.txt")), QString("Could not open: choose a file on this computer"));
+        // Review calc-2026-12-02-wip F-008, F-009: more lines than a sheet
+        // calculates in a few seconds are refused; 2,000 still open.
+        QByteArray many;
+        for (int i = 0; i < NotepadImport::MaxLines; ++i)
+            many += "# x\n";
+        writeBytes(m_dir.filePath("long.txt"), many);
+        writeBytes(m_dir.filePath("longer.txt"), many + "1 + 1\n");
+        QCOMPARE(pad.openFile(url("longer.txt")), QString("Could not open “longer.txt”: more than 2,000 lines"));
+        QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
+        QCOMPARE(pad.openFile(url("long.txt")), QString());
+        QVERIFY(pad.closeSheet(1));
         // Exactly 1 MiB is still opened.
         writeBytes(m_dir.filePath("full.txt"), "# " + QByteArray(NotepadImport::MaxBytes - 2, 'x'));
         QCOMPARE(pad.openFile(url("full.txt")), QString());
@@ -450,6 +493,23 @@ private slots:
         r = pad.templateInsertion(2, 12);
         QCOMPARE(r["start"].toInt(), 12);
         QCOMPARE(r["text"].toString(), "\n" + lines);
+    }
+
+    // Review calc-2026-12-02-wip F-011: a name the sheet has already gets
+    // another one in the template, so no line of the sheet changes.
+    void namesOfTheSheetStayTheirs() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        const QString before = "price = 10 €\nprice * 3\nPrice + 1 €";
+        pad.setText(before);
+        const QVariantMap r = pad.templateInsertion(2, 0); // "Discount": price, discount
+        QString text = before;
+        text.replace(r["start"].toInt(), r["end"].toInt() - r["start"].toInt(), r["text"].toString());
+        QCOMPARE(text, QString("price = 10 €\nprice2 = 120 €\ndiscount = 15 %\nprice2 - discount\nprice * 3\nPrice + 1 €"));
+        pad.setText(text + "\n");
+        pad.setCursorLine(6);
+        QCOMPARE(lineOf(pad, 3)["result"].toString(), QString("102 €"));
+        QCOMPARE(lineOf(pad, 4)["result"].toString(), QString("30 €"));
+        QCOMPARE(lineOf(pad, 5)["result"].toString(), QString("11 €"));
     }
 };
 

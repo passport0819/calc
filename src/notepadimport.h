@@ -22,6 +22,11 @@
 namespace NotepadImport {
 
 constexpr qint64 MaxBytes = 1024 * 1024;
+// At most this many lines: each calculated line costs about 2 ms, and a
+// small file of short lines would hold the window for minutes (review
+// F-009); far more lines would also run past a notepad's reference slots
+// (F-008).
+constexpr int MaxLines = 2000;
 
 // The text of a file's bytes, with line breaks as '\n', no byte order mark
 // and no-break spaces as spaces (as the editor gives text back); nothing,

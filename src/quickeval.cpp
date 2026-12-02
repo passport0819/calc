@@ -5,6 +5,7 @@
 #include <QFile>
 #include <QProcess>
 #include <QProcessEnvironment>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QVariantMap>
 
@@ -45,13 +46,17 @@ QString copyCommand() {
 }
 
 // Runs a command and returns what it printed, without the last newline;
-// a null string when it failed or was cancelled.
-QString ask(const QString &program, const QStringList &arguments) {
+// a null string when it was cancelled (Esc ends the menu with an exit code)
+// and *broken set when it could not run at all or crashed (review F-013).
+QString ask(const QString &program, const QStringList &arguments, bool *broken) {
     QProcess process;
     process.setProcessChannelMode(QProcess::ForwardedErrorChannel);
     process.start(program, arguments);
-    if (!process.waitForStarted() || !process.waitForFinished(-1) || process.exitStatus() != QProcess::NormalExit
-        || process.exitCode() != 0)
+    if (!process.waitForStarted() || !process.waitForFinished(-1) || process.exitStatus() != QProcess::NormalExit) {
+        *broken = true;
+        return {};
+    }
+    if (process.exitCode() != 0)
         return {};
     QString out = QString::fromUtf8(process.readAllStandardOutput());
     while (out.endsWith(QLatin1Char('\n')) || out.endsWith(QLatin1Char('\r')))
@@ -72,13 +77,19 @@ bool copy(const QString &text) {
 int quick() {
     const QString copyChoice = QStringLiteral("Copy result");
     const QString againChoice = QStringLiteral("Calculate again");
-    QString last;
+    bool broken = false;
+    const auto noMenu = [] {
+        print(stderr, QStringLiteral("calc: cannot show the Omarchy menu (%1)").arg(menuCommand()));
+        return 1;
+    };
     for (;;) {
         const QString input = ask(menuCommand(), {QStringLiteral("menu"), QStringLiteral("input"),
-                                                   QStringLiteral("Calculate")});
+                                                   QStringLiteral("Calculate")},
+                                  &broken);
+        if (broken)
+            return noMenu();
         if (input.trimmed().isEmpty())
             return 0;
-        last = input;
         const QuickEval::Result result = QuickEval::evaluate(input);
         const QString shown = result.ok ? input.trimmed() + QStringLiteral(" = ") + result.text : result.text;
         QStringList options{shown};
@@ -87,7 +98,10 @@ int quick() {
         options << againChoice;
         const QString choice = ask(menuCommand(), QStringList{QStringLiteral("menu"), QStringLiteral("select"),
                                                               QStringLiteral("Result")}
-                                                      + options);
+                                                      + options,
+                                   &broken);
+        if (broken)
+            return noMenu();
         if (choice == copyChoice || (result.ok && choice == shown)) {
             if (!copy(result.text)) {
                 print(stderr, QStringLiteral("calc: could not copy the result"));
@@ -114,7 +128,10 @@ QuickEval::Result QuickEval::evaluate(const QString &text, const QString &stateD
             QFile::copy(from + QLatin1Char('/') + name, work.filePath(name));
     // Never started: no fetch, the cached (or shipped) rates only.
     RateTable rates(work.path(), {}, {}, QStringLiteral("/usr/share/qalculate"), RateTable::StartLater);
+    // Its own time limit, put back however this ends (review F-005).
+    const int limitBefore = Qalc::currentTimeLimit();
     Qalc::setTimeLimit(EvalTimeLimitMs);
+    const auto putBack = qScopeGuard([limitBefore] { Qalc::setTimeLimit(limitBefore); });
     // Settings and AI answers of a folder of its own, which is empty: no
     // AI, and nothing of the window's notepad is read.
     Notepad notepad(work.filePath(QStringLiteral("settings.json")));

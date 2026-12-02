@@ -80,7 +80,8 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     static const QRegularExpression typed(
         QStringLiteral("(?<![^\\s(])(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})/(\\d{1,2})/(\\d{4}))(?![^\\s)])"));
     static const QRegularExpression dottedDate(
-        QStringLiteral("(?<![^\\s(])(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?![^\\s)])"));
+        // Plus and minus may stand right beside it ("24.12.2026-heute").
+        QStringLiteral("(?<![^\\s(+\\-\u2212\u2013])(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})(?![^\\s)+\\-\u2212\u2013])"));
     static const QRegularExpression word(QStringLiteral("[\\p{L}_][\\p{L}\\p{N}_]*"),
                                          QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression number(QStringLiteral("\\d+"));
@@ -176,9 +177,16 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     // A typed day that its month does not have ("2026-02-31", "31/04/2026"):
     // FreeText only asks whether it is a date (internal review I-02).
     for (const Token &t : std::as_const(tokens))
-        if (t.kind == Kind::Date && !t.reference && !t.date.isValid()) {
-            r.error = QStringLiteral("“%1” is not a date").arg(t.typed);
-            return r;
+        if (t.kind == Kind::Date && !t.reference) {
+            if (!t.date.isValid()) {
+                r.error = QStringLiteral("“%1” is not a date").arg(t.typed);
+                return r;
+            }
+            // Outside the Date mode's range (1601 to 9999), as there (F-012).
+            if (!DateCalc::inSupportedRange(t.date)) {
+                r.error = DateCalc::longDate(QDate());
+                return r;
+            }
         }
     const QString refused = QStringLiteral("“%1” is a date: add or subtract days, weeks, months or years").arg(first);
 

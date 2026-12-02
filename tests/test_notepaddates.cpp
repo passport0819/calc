@@ -1,6 +1,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "calcengine.h"
 #include "datecalc.h"
 #include "notepad.h"
 #include "qalc.h"
@@ -147,6 +148,11 @@ private slots:
         QTest::newRow("alone") << "24.12.2026" << "Thursday, December 24, 2026";
         QTest::newRow("two dates") << "24.12.2026 - 1.12.2026" << "23 days";
         QTest::newRow("label") << "Abgabe: 24.12.2026 + 2 Wochen" << "Thursday, January 7, 2027";
+        // Review calc-2026-12-02-wip F-001: no spaces around + and -.
+        QTest::newRow("tight minus") << "24.12.2026-heute" << "41 days";
+        QTest::newRow("tight plus") << "24.12.2026+2 Wochen" << "Thursday, January 7, 2027";
+        QTest::newRow("tight after") << "heute-24.12.2026" << "-41 days";
+        QTest::newRow("tight minus sign") << "24.12.2026−10 Tage" << "Monday, December 14, 2026";
     }
     void dottedDateIsADate() {
         QFETCH(QString, text);
@@ -158,12 +164,13 @@ private slots:
     }
     void dottedDateThatIsNoDate() {
         Notepad pad(settings());
-        pad.setText("31.02.2026 - heute\n1.000.000 + 1\n24.13.2026 + 1 Tag");
+        pad.setText("31.02.2026 - heute\n1.000.000 + 1\n24.13.2026 + 1 Tag\n1.000.000-1");
         QCOMPARE(state(pad, 0), QString("error"));
         QCOMPARE(message(pad, 0), QString("“31.02.2026” is not a date"));
         QCOMPARE(state(pad, 1), QString("ok"));
         QCOMPARE(result(pad, 1), QString("1,000,001"));
         QVERIFY(state(pad, 2) != QLatin1String("ok"));
+        QCOMPARE(result(pad, 3), QString("999,999"));
     }
 
     // Internal review 0.13.0 (I-02): a day that does not exist in its month,
@@ -183,6 +190,50 @@ private slots:
             pad.answer(0, "date", "date", false);
         QCOMPARE(state(pad), QString("error"));
         QVERIFY2(message(pad).contains("is not a date"), qPrintable(message(pad)));
+    }
+
+    // Review calc-2026-12-02-wip F-012: a typed day outside the Date mode's
+    // range (1601 to 9999) is refused as there, also in a difference.
+    void typedDateOutsideTheRange() {
+        Notepad pad(settings());
+        pad.setText("01.01.1601 - 31.12.1600\n01.01.1601 - 01.01.1601\n31.12.9999 - 01.01.1601");
+        QCOMPARE(state(pad, 0), QString("error"));
+        QCOMPARE(message(pad, 0), QString("Date out of Bound"));
+        QCOMPARE(result(pad, 1), QString("0 days"));
+        QCOMPARE(state(pad, 2), QString("ok"));
+    }
+
+    // Review calc-2026-12-02-wip F-003: a date from the history goes into a
+    // line as day.month.year, which the notepad reads back as that date.
+    void dateFromTheHistoryReadsBack() {
+        CalcEngine calc;
+        Notepad pad(settings());
+        pad.setCalculator(&calc);
+        QSignalSpy inserted(&pad, &Notepad::insertRequested);
+        pad.setText("today + 6 weeks");
+        const QString shown = result(pad);
+        calc.addNotepadEntry("today + 6 weeks", shown, QString());
+        QVERIFY(pad.insertHistory(0));
+        const QString text = inserted.constFirst().constFirst().toString();
+        QCOMPARE(text, QString("25.12.2026"));
+        pad.setText(text + "\n" + text + " + 1 day");
+        QCOMPARE(result(pad, 0), shown);
+        QCOMPARE(result(pad, 1), QString("Saturday, December 26, 2026"));
+    }
+
+    // Review calc-2026-12-02-wip F-010: after midnight every line counts from
+    // the new day, also one above the line that is changed.
+    void aNewDayCountsForEveryLine() {
+        const QDate before = RateTable::today();
+        Notepad pad(settings());
+        const QString text = "deadline = today + 3 days\ndeadline - today";
+        pad.setText(text);
+        QCOMPARE(result(pad, 1), QString("3 days"));
+        RateTable::setToday(before.addDays(1));
+        pad.edit(text + " =", int(text.size()) + 2);
+        const QString after = result(pad, 1);
+        RateTable::setToday(before);
+        QCOMPARE(after, QString("3 days"));
     }
 
     // Internal review 0.13.0 (I-03): leading zeros do not make an amount large.

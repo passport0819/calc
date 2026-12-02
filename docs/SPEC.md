@@ -218,7 +218,10 @@ as main-row keys. Both Return and Enter mean `=`.
   menu select Result "<text> = <result>" "Copy result" "Calculate again"`;
   a last line with a question (two readings) gives "this can be read two
   ways; calc's notepad asks which is meant" (G236);
-  the result row or "Copy result" pipes the result into `wl-copy`. The
+  the result row or "Copy result" pipes the result into `wl-copy`. A menu
+  that cannot start or crashes gives "calc: cannot show the Omarchy menu
+  (<program>)" and exit 1; Esc in the menu ends with exit 0. The time
+  limit is put back afterwards. The
   commands can be replaced with `CALC_QUICK_MENU` and `CALC_QUICK_COPY`
   (tests).
 - Shared settings (0.12.1, release audit F-019): every save of
@@ -244,9 +247,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.12.1" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.13.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.12.1".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.13.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -585,10 +588,12 @@ fit.
     "31/12/2026", "2026-02-01", also after a label or in parentheses).
     Until 0.9.0 these were quietly two divisions (0.000246791707798618) or
     two subtractions (2,023). The answers are the calculation ("1 ÷ 2 ÷
-    2026", "2026 − 02 − 01") or "a date"; the notepad calculates no dates,
-    so a date is an error that says where to go: "“1/2/2026” is a date:
-    dates are calculated in Date calculation (Alt+4), not in the notepad"
-    (never a number, and nothing the AI is asked about). With spaces ("1 /
+    2026", "2026 − 02 − 01") or "a date"; since 0.13.0 a line answered "a
+    date" is calculated as one (see "Dates in the notepad"), and a date
+    used in nothing that dates allow is an error ("“1/2/2026” is a date:
+    add or subtract days, weeks, months or years"; never a number, and
+    nothing the AI is asked about). Dates with dots ("24.12.2026") are
+    dates without a question. With spaces ("1 /
     2 / 2026"), a part that does not exist ("13/13/2026", "2026-13-01"),
     one digit in the ISO form ("2026-2-1") or more glued on ("1/2/2026/2")
     the line divides and subtracts as always.
@@ -1285,20 +1290,27 @@ refused: "“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 
 word alone stays a note ("Heute" as a heading). Not supported: parentheses
 around dates, weekdays, "in 3 Tagen", converting a difference ("… in
 weeks"), and a date with a time. A difference line keeps its
-number of days for names below.
+number of days for names below. After midnight every line is calculated
+again with the new day (also lines above the one changed). A date from the
+history goes into a line as day.month.year ("25.12.2026"). A typed date
+outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
 
 ### Open a file, formula templates (0.13.0, E14, E15, G231, G232)
 
 - "Open …" in the notepad's "⋯" menu and `Ctrl+O` (Standard only; in
   Scientific `Ctrl+O` stays cosh) open a text or Markdown file as a new
-  sheet named after the file (`src/notepadimport.cpp`). Over 1 MiB, not
-  valid UTF-8, or not a regular file (a named pipe, a device): a note says
-  why and nothing opens. No-break spaces become spaces and line or
+  sheet named after the file (`src/notepadimport.cpp`). Over 1 MiB, over
+  2,000 lines (each calculated line costs about 2 ms), not valid UTF-8, or
+  not a regular file (a named pipe, a device): a note says why and nothing
+  opens. No-break spaces become spaces and line or
   paragraph separators (U+2028, U+2029) line breaks, as the editor hands
   the text back, so the first keystroke does not make the lines look
   changed. calc's own exports (text,
   Markdown, "Save all sheets") come back as the typed lines without their
-  results; CSV is not read back (it opens as text). Lines that came from a
+  results; CSV is not read back (it opens as text). A column beside a
+  line calc asks about is taken off only when one answer gives exactly
+  that result ("1,000  7" keeps its 7), and a date or a number of days
+  beside a date line is taken off even when "today" has moved on since. Lines that came from a
   file are never sent to the AI until they are changed (compared by text,
   kept in the session).
 - "Insert template …" in the same menu offers ten everyday calculations
@@ -1308,6 +1320,9 @@ number of days for names below.
   and German and English keywords); ↑/↓ choose, Enter inserts, Esc closes
   without a change. An empty line takes the template, otherwise it goes on
   lines after the cursor's line, never into it; one `Ctrl+Z` takes it back.
+  A name of the template that the sheet has already (in any case, defined
+  or used) gets a number there ("price2"), so no line of the sheet reads
+  the template's value.
   Every template calculates without an error in an empty sheet.
 
 ## Simple mode (CalcEngine, `scientific = false`; since 0.11.0)
@@ -1932,7 +1947,7 @@ gives it the keyboard.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
-history.
+history, Ctrl+O opens a file as a new sheet (0.13.0), F10 the "⋯" menu.
 
 Simple (CalcEngine with `scientific = false`; until 0.10 this map was built
 but not shown) has the first part of the Scientific map: digits, `.`/`,`, `+ - * /`, Enter/Return/`=`, Esc → `C`, Delete → `CE`,
@@ -1946,7 +1961,8 @@ not matter; symbols by the character typed):
 - `%` → `mod` (Scientific has no percent key), `R` → `inverse` (1/x),
   Shift+R → `rand`, `@` → `sqrt`, `Q` → `square`, `^` or `Y` → `pow`,
   Ctrl+Y → `root`, `#` → `cube`, `B` → `cuberoot`, `!` → `fact`, `|` →
-  `abs`, `[` → `floor`, `]` → `ceil`.
+  `abs`, `[` → `floor`, `]` → `ceil`, `F` → `frac` (the fraction view),
+  Shift+F → `primes` (0.13.0).
 - `S` `O` `T` → sin cos tan, `U` `I` `J` → sec csc cot; Shift for the
   inverse, Ctrl for the hyperbolic, Ctrl+Shift for the inverse hyperbolic.
   Since 0.12.0 Ctrl+T and Ctrl+Shift+T are the window's sheet keys, so
@@ -2035,7 +2051,9 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.12.1"). "Everywhere" names F10 since 0.12.1.
+(Qt's application version, "Calc 0.13.0"). "Everywhere" names F10 since 0.12.1;
+Standard names Ctrl+O, dates and `calc --eval`/`--quick`, Scientific F / Shift+F
+since 0.13.0.
 
 ## Corrections (13 Nov 2026)
 

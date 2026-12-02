@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "qalc.h"
 #include "quickeval.h"
 #include "testregistry.h"
 
@@ -144,6 +145,26 @@ private slots:
         QVERIFY(process.waitForFinished(RunMs));
         QCOMPARE(process.exitCode(), 0);
         QVERIFY(!QFileInfo::exists(copied));
+
+        // Review calc-2026-12-02-wip F-013: a menu that cannot start is an
+        // error with a reason, not a quiet success.
+        env.insert("CALC_QUICK_MENU", dir.filePath("no-such-menu"));
+        process.setProcessEnvironment(env);
+        process.start(app(), {"--quick"});
+        QVERIFY(process.waitForFinished(RunMs));
+        QCOMPARE(process.exitCode(), 1);
+        QVERIFY2(QString::fromUtf8(process.readAllStandardError()).contains("calc: cannot show the Omarchy menu"),
+                 "no reason on stderr");
+    }
+
+    // F-005: a calculation without a window leaves libqalculate's time
+    // limit as it found it.
+    void timeLimitIsPutBack() {
+        QTemporaryDir state;
+        QVERIFY(state.isValid());
+        Qalc::setTimeLimit(Qalc::TimeoutMs);
+        QuickEval::evaluate("2 + 3", state.path());
+        QCOMPARE(Qalc::currentTimeLimit(), Qalc::TimeoutMs);
     }
 };
 

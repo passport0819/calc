@@ -209,6 +209,9 @@ are open they have the keyboard.
 | `R` `@` `Q` | 1/x, square root, square (Simple, Scientific) |
 | `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Simple, Scientific, Programmer) |
 | `Ctrl+H` | History (Standard, Simple, Scientific) |
+| `Ctrl+O` | Open a text or Markdown file as a new sheet (Standard) |
+| `F10` | The `⋯` menu of the sheet or list, without a mouse |
+| `F`, `Shift+F` | The number as a fraction and back, its prime factors (Scientific) |
 | `Ctrl+Shift+D` | Clear the history (Simple, Scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Simple, Scientific, Programmer, Converter) |
 | `Ctrl+Shift+C` | Copy the converted value (Converter) |

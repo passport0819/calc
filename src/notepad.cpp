@@ -18,6 +18,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <functional>
 #include <unistd.h>
 
 #include "calcengine.h"
@@ -247,6 +248,12 @@ bool wrapsWhole(const QString &expr, int open) {
 // parentheses, so that after "10 " its sign is no minus of 10.
 QString insertable(QString shown) {
     shown = shown.trimmed();
+    // A date ("Friday, December 25, 2026") as day.month.year, which the
+    // notepad reads as that date without a question (review F-003).
+    const QDate date = QLocale(QLocale::English, QLocale::UnitedStates)
+                           .toDate(shown, QStringLiteral("dddd, MMMM d, yyyy"));
+    if (date.isValid())
+        return date.toString(QStringLiteral("d.M.yyyy"));
     shown.remove(QLatin1Char(','));
     static const QRegularExpression pointBeforeExponent(QStringLiteral("(\\d)\\.(?=[eE])"));
     shown.replace(pointBeforeExponent, QStringLiteral("\\1"));
@@ -1173,6 +1180,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 }
 
 void Notepad::recalculate(int from) {
+    const QDate day = RateTable::today();
+    if (day != m_calculatedDay) {
+        m_calculatedDay = day;
+        m_calculated.clear();
+        from = 0;
+    }
     from = qBound(0, from, int(m_lines.size()));
     // The results below from, by what they were calculated from: a line
     // whose key comes up again keeps its result instead of being
@@ -2854,6 +2867,43 @@ QStringList Notepad::importedLines(const QString &text) const {
     other.m_calculated.clear();
     other.showSheet(0);
     other.m_retry->stop();
+    // A line calc asks about: the column beside it is calc's result only
+    // when one answer gives exactly that (review F-006: "1,000  7" keeps
+    // its 7). The answer that does is kept in the exporter's notepad, so a
+    // name of the line has its value below (F-002); the sheet asks again.
+    const auto answerGives = [&other](int line, const QString &result) {
+        const QString text = other.m_lineTexts.value(line);
+        const std::function<bool(int)> tryAnswers = [&](int depth) {
+            const QVariantList questions = other.m_lines.value(line).toMap().value("questions").toList();
+            if (questions.isEmpty() || depth > 2)
+                return false;
+            const QVariantMap question = questions.constFirst().toMap();
+            const QString key = question.value("key").toString();
+            for (const QVariant &option : question.value("options").toList()) {
+                other.m_lineChoices[text].insert(key, option.toString());
+                other.recalculate(line);
+                const QVariantMap map = other.m_lines.value(line).toMap();
+                const QString state = map.value("state").toString();
+                if (state == QLatin1String("ok") && map.value("result").toString() == result)
+                    return true;
+                if (state == QLatin1String("question") && tryAnswers(depth + 1))
+                    return true;
+                other.m_lineChoices[text].remove(key);
+            }
+            other.recalculate(line);
+            return false;
+        };
+        return tryAnswers(0);
+    };
+    // A date line saved on another day: "today" has moved on, so the date
+    // or the number of days beside it is calc's all the same (F-002).
+    const auto dateResult = [](const QString &result) {
+        static const QRegularExpression days(QStringLiteral("^-?\\d+ days?$"));
+        return QLocale(QLocale::English, QLocale::UnitedStates)
+                   .toDate(result, QStringLiteral("dddd, MMMM d, yyyy"))
+                   .isValid()
+               || days.match(result).hasMatch();
+    };
     // A row given back its result can change the rows below it (a name
     // that has no value then); decided again until nothing changes.
     for (int round = 0; round < 20; ++round) {
@@ -2869,9 +2919,10 @@ QStringList Notepad::importedLines(const QString &text) const {
             // understood without it; calc's own note says the row was its.
             const bool rates = state == QLatin1String("ok") && split.note.contains(QLatin1String("rates"));
             const bool ai = split.note.startsWith(QLatin1String("AI read as: "));
+            const bool dated = state == QLatin1String("ok") && map.value("dateLine").toBool() && dateResult(split.result);
             // A question: calc calculates the line once it is answered.
-            const bool asks = state == QLatin1String("question");
-            if (!same && !rates && !ai && !asks) {
+            const bool asks = !same && state == QLatin1String("question") && answerGives(i, split.result);
+            if (!same && !rates && !ai && !dated && !asks) {
                 lines[i] = rows.at(i);
                 changed = true;
             }
@@ -2916,6 +2967,11 @@ QString Notepad::openFile(const QUrl &file, int cursorPosition) {
     const std::optional<QString> text = NotepadImport::decode(data, &why);
     if (!text)
         return refused(why);
+    QString counted = *text;
+    while (counted.endsWith(QLatin1Char('\n')))
+        counted.chop(1);
+    if (counted.count(QLatin1Char('\n')) + 1 > NotepadImport::MaxLines)
+        return refused(QStringLiteral("more than %1 lines").arg(QLocale(QLocale::English).toString(NotepadImport::MaxLines)));
     const QStringList lines = importedLines(*text);
 
     storeSheet(cursorPosition);
@@ -2945,7 +3001,31 @@ QVariantMap Notepad::templateInsertion(int index, int position) const {
     const QList<NotepadTemplates::Template> &all = NotepadTemplates::all();
     if (index < 0 || index >= all.size())
         return {};
-    const QString lines = all.at(index).lines.join(QLatin1Char('\n'));
+    QString lines = all.at(index).lines.join(QLatin1Char('\n'));
+    // A name the sheet has already (defined or used, in any case) gets a
+    // number in the template ("price2"), so that no line of the sheet
+    // reads the template's value (review F-011).
+    const auto wholeWord = [](const QString &word) {
+        return QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
+                                           .arg(QRegularExpression::escape(word)),
+                                       QRegularExpression::CaseInsensitiveOption
+                                           | QRegularExpression::UseUnicodePropertiesOption);
+    };
+    for (const QString &line : all.at(index).lines) {
+        const int equals = int(line.indexOf(QStringLiteral(" = ")));
+        if (equals <= 0)
+            continue;
+        const QString name = line.left(equals).trimmed();
+        if (!wholeWord(name).match(m_text).hasMatch())
+            continue;
+        QString other;
+        for (int n = 2;; ++n) {
+            other = name + QString::number(n);
+            if (!wholeWord(other).match(m_text).hasMatch() && !wholeWord(other).match(lines).hasMatch())
+                break;
+        }
+        lines.replace(wholeWord(name), other);
+    }
     position = qBound(0, position, int(m_text.size()));
     const int line = lineAt(position);
     const int start = lineStart(line);

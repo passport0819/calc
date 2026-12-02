@@ -472,6 +472,9 @@ private:
         bool stored = false; // its result is in its slot
     };
     QList<Calculated> m_calculated;
+    // The day the lines were calculated on: after midnight "today" moved,
+    // so every line is calculated again (review F-010).
+    QDate m_calculatedDay;
     // Reference slot -> version of the value in it, counted up every time
     // a line stores or empties it; a line that uses the slot is
     // calculated again when the version changed.
