@@ -501,3 +501,18 @@
 - Next: `bin/package` outside the sandbox, the user installs; push as a
   pull request after the user's go.
 - Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.0: second look of the external review (calc-2026-12-03-reaudit)
+
+- Two reviewers on 6afd3ce: no critical or high finding; F-001 to F-014
+  fixed or partly fixed (F-008, F-009, F-011 rest: left, medium), three new
+  medium findings fixed in f4ab0f1, each test red first: F-019 (a duration
+  beside a date stays when a file is opened), F-020 (budget for trying
+  answers when a file is opened: 5,000 question rows 5.6 s, before over
+  5 min), F-021 (the converter's "Outdated" note follows midnight).
+- CodeRabbit on 6afd3ce..f4ab0f1: one finding, declined (the tests run with
+  a fixed day, tests/main.cpp).
+- `build/triple.sh v0130j` on f4ab0f1: three times 4010 passed, 0 failed,
+  6 skipped.
+- Next: package, push as a pull request.
+- Resume: `build/triple.sh <tag>` to re-check.
