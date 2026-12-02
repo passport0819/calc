@@ -81,6 +81,13 @@ public:
 
     // Starts fetching (now, then hourly checks); nothing before that.
     void start();
+    // What the minute timer runs after start(): refreshIfStale() once a
+    // whole hour has passed on the wall clock since the last check, or the
+    // clock went back. A QTimer alone counts only the time the machine is
+    // awake, so after a suspend the hourly check would come up to an hour
+    // late (0.13.1). Also emits dayChanged() when the date moved on.
+    // Public for the tests.
+    void checkClock();
     // Fetches every source whose rates are missing or older than a day.
     void refreshIfStale();
     // Fetches both sources now (a source already being fetched is skipped).
@@ -99,11 +106,19 @@ public:
     // old with the calendar; an invalid date means the real one again.
     static QDate today();
     static void setToday(const QDate &day);
+    // The time it is (UTC), for the age of downloads and the hourly check;
+    // the tests fix it (setNow) to stand for a suspend. Invalid: real time.
+    static QDateTime now();
+    static void setNow(const QDateTime &time);
 
 signals:
     void ratesChanged();
     // loading() or offline() changed.
     void statusChanged();
+    // today() is another day than at the last minute check: whatever
+    // counts from today (the notepad's "today", "outdated" rates) is due
+    // again, also when calc was asleep over midnight (0.13.1).
+    void dayChanged();
 
 private:
     struct Feed {
@@ -141,4 +156,6 @@ private:
     QVector<Rate> m_rates;
     QNetworkAccessManager *m_network = nullptr;
     bool m_started = false;
+    QDateTime m_lastCheck; // wall clock of the last hourly check
+    QDate m_day;           // today() at the last minute check
 };

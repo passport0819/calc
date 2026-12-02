@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.13.0.
+This spec describes calc 0.13.1.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -244,9 +244,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.12.1" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.13.1" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.12.1".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.13.1".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -1272,7 +1272,8 @@ months", "today + 1 week - 1 day", the duration first: "6 weeks + today")
 is a date ("today + 6 weeks" → "Friday, December 25, 2026"); a date minus a
 date is a number of days ("tomorrow - today" → "1 day", "yesterday -
 tomorrow" → "-2 days"). Dates are today/heute, tomorrow/morgen,
-yesterday/gestern (counted from `RateTable::today()`), the names of date
+yesterday/gestern (counted from `RateTable::today()`; past midnight the
+notepad recalculates by itself within a minute, 0.13.1), the names of date
 lines, dates with dots, day.month.year ("24.12.2026", "1.2.2026"; no
 question, since a grouped number has three digits after each dot, a month
 at most two; the user's choice, 02.12.2026), and typed dates the user
@@ -1517,7 +1518,13 @@ when switched on and given a key, adds OpenRouter). Each answer is cached in
 `$XDG_STATE_HOME/calc` (`rates.json`, the file 0.4.0 wrote, and
 `rates-market.json`) with its download time; a source is fetched at start
 and when Currency is opened if its cache is older than 24 h, and checked
-hourly while calc runs. A broken answer changes nothing and is not cached.
+hourly while calc runs. The hour is counted on the wall clock (0.13.1,
+`RateTable::checkClock`, looked at once a minute): a QTimer counts only the
+time the machine is awake, so after a suspend the check came up to an hour
+late. A clock set back counts as a check due. The same minute check emits
+`dayChanged()` when the date moved on, and the notepad recalculates, so
+"today" lines and "outdated" notes follow midnight without a key pressed.
+A broken answer changes nothing and is not cached.
 Without any cache the rates that ship with libqalculate
 (`/usr/share/qalculate`) stand in with their own date, and the converter
 says "Offline — showing rates from …".
