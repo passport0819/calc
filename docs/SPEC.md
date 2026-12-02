@@ -1277,7 +1277,8 @@ months", "today + 1 week - 1 day", the duration first: "6 weeks + today")
 is a date ("today + 6 weeks" → "Friday, December 25, 2026"); a date minus a
 date is a number of days ("tomorrow - today" → "1 day", "yesterday -
 tomorrow" → "-2 days"). Dates are today/heute, tomorrow/morgen,
-yesterday/gestern (counted from `RateTable::today()`), the names of date
+yesterday/gestern (counted from `RateTable::today()`; past midnight the
+notepad recalculates by itself within a minute, 0.13.0), the names of date
 lines, dates with dots, day.month.year ("24.12.2026", "1.2.2026"; no
 question, since a grouped number has three digits after each dot, a month
 at most two; the user's choice, 02.12.2026), and typed dates the user
@@ -1532,7 +1533,13 @@ when switched on and given a key, adds OpenRouter). Each answer is cached in
 `$XDG_STATE_HOME/calc` (`rates.json`, the file 0.4.0 wrote, and
 `rates-market.json`) with its download time; a source is fetched at start
 and when Currency is opened if its cache is older than 24 h, and checked
-hourly while calc runs. A broken answer changes nothing and is not cached.
+hourly while calc runs. The hour is counted on the wall clock (0.13.0,
+`RateTable::checkClock`, looked at once a minute): a QTimer counts only the
+time the machine is awake, so after a suspend the check came up to an hour
+late. A clock set back counts as a check due. The same minute check emits
+`dayChanged()` when the date moved on, and the notepad recalculates, so
+"today" lines and "outdated" notes follow midnight without a key pressed.
+A broken answer changes nothing and is not cached.
 Without any cache the rates that ship with libqalculate
 (`/usr/share/qalculate`) stand in with their own date, and the converter
 says "Offline — showing rates from …".

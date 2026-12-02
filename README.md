@@ -113,9 +113,9 @@ degrees: Calc shows "Invalid input" instead of a wrong digit.
 The notepad and the converter share one table of exchange rates, so they
 always agree. Calc fetches it from exactly two addresses, by itself at most
 once a day each (further windows take what another window fetched from the
-shared cache; a source that failed is asked again later, and the refresh
-button asks at once), with plain requests that carry no cookies or
-identifiers:
+shared cache; a source that failed is asked again an hour later, also when
+the laptop slept in between, and the refresh button asks at once), with
+plain requests that carry no cookies or identifiers:
 
 - `api.frankfurter.dev`: the ECB reference rates (about 30 currencies; they
   win where both sources know a currency),

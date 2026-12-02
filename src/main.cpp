@@ -163,6 +163,8 @@ int main(int argc, char *argv[]) {
     // A further window keeps nothing, also no AI answer (F-020).
     notepad.setAiCacheKept(!newWindow);
     QObject::connect(&rates, &RateTable::ratesChanged, &notepad, &Notepad::ratesChanged);
+    // Past midnight "today" and the age of the rates move on without a key.
+    QObject::connect(&rates, &RateTable::dayChanged, &notepad, &Notepad::ratesChanged);
     // After the engines, so it is destroyed (and writes) while they still exist.
     Session session(&calc, &programmer, &converter, {},
                     newWindow ? Session::Kind::Scratch : Session::Kind::Normal);
