@@ -1009,7 +1009,11 @@ bool CalcEngine::paste(const QString &text) {
     // In Scientific a fraction as the fraction view copies it ("7/12",
     // "-7/12") is taken as its value, the way MR takes the memory: a
     // calculation already begun stays (review F-014, the user's choice).
-    static const QRegularExpression fraction(QStringLiteral("^\\s*(-?)(\\d{1,16})/(\\d{1,7})\\s*$"));
+    // The limits are the view's own (showFraction): as many digits above
+    // the bar as Scientific shows, at most 1,000,000 below it. The copy has
+    // no grouping, and none is read here: a lone comma is a decimal comma
+    // in calc ("1,001" is 1.001), so "1,001/3" would be a guess.
+    static const QRegularExpression fraction(QStringLiteral("^\\s*(-?)(\\d{1,32})/(\\d{1,7})\\s*$"));
     if (const QRegularExpressionMatch f = fraction.match(text); f.hasMatch()) {
         bool numeratorOk = false, denominatorOk = false;
         const Real numerator = Real::parse(f.captured(2), &numeratorOk);
@@ -1020,6 +1024,10 @@ bool CalcEngine::paste(const QString &text) {
         if (f.captured(1) == QLatin1String("-"))
             value = -value;
         clearViews();
+        // Over an error message the paste starts anew, as a pasted number
+        // does with its CE; MR alone would be refused and the message stay.
+        if (m_bError)
+            processCommand(IDC_CENTR);
         const Real memory = m_memoryValue;
         m_memoryValue = value;
         processCommand(IDC_RECALL);

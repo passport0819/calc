@@ -953,6 +953,48 @@ private slots:
         QVERIFY(!calc.paste("7/12"));
     }
 
+    // A fraction pasted over an error message ends the error, as a pasted
+    // number does (it used to say "pasted" and leave the message standing).
+    void pasteAFractionOverAnError() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "7 / 12 =");
+        const QString decimal = calc.display();
+        keys(calc, "1 / 0 =");
+        QVERIFY(calc.error());
+        QVERIFY(calc.paste("7/12"));
+        QVERIFY(!calc.error());
+        QCOMPARE(calc.display(), decimal);
+    }
+
+    // Whatever the fraction view copies comes back: Scientific shows 32
+    // digits, so the number above the bar may have more than 16, and the
+    // copy drops the grouping the view shows ("1,001/3" is copied "1001/3").
+    void pasteWhatTheFractionViewCopies() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "12345678901234567.5 =");
+        const QString decimal = calc.display();
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("24,691,357,802,469,135/2"));
+        const QString copied = calc.copyText();
+        QCOMPARE(copied, QString("24691357802469135/2"));
+        keys(calc, "C");
+        QVERIFY(calc.paste(copied));
+        QCOMPARE(calc.display(), decimal);
+        keys(calc, "C 1001 / 3 =");
+        const QString third = calc.display();
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1,001/3"));
+        QCOMPARE(calc.copyText(), QString("1001/3"));
+        keys(calc, "C");
+        QVERIFY(calc.paste("1001/3"));
+        QCOMPARE(calc.display(), third);
+        // More digits than the view can show are not a fraction of calc's.
+        QVERIFY(!calc.paste("123456789012345678901234567890123/2"));
+        QVERIFY(!calc.paste("1/12345678"));
+    }
+
     // Windows counts every digit of a pasted number except a leading "0."
     // (CopyPasteManager.StandardScientificOperandLength), so zeros after the
     // point count, and a paste that could not be typed is refused instead of

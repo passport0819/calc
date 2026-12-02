@@ -488,3 +488,16 @@
 - Next: `build/triple.sh v0130b` green, commit, `bin/package` outside the
   sandbox, then the external review.
 - Resume: `build/triple.sh v0130b`.
+
+## 0.13.0: CodeRabbit on 255083b..14c823a, three minor findings
+
+- Whole suite on the clean commit 14c823a (`build/triple.sh v0130h`): three
+  times 4004 passed, 0 failed, 6 skipped.
+- Fixed, each test red first: a clock set back within the hour is a check
+  due; a fraction pasted over an error ends the error; a fraction with up
+  to 32 digits above the bar pastes back. Grouping in a pasted fraction
+  stays refused (the copy has none; a lone comma is a decimal comma).
+- `build/triple.sh v0130i`: three times 4007 passed, 0 failed, 6 skipped.
+- Next: `bin/package` outside the sandbox, the user installs; push as a
+  pull request after the user's go.
+- Resume: `build/triple.sh <tag>` to re-check.

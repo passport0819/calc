@@ -360,6 +360,7 @@ void RateTable::start() {
     connect(timer, &QTimer::timeout, this, &RateTable::checkClock);
     timer->start();
     m_lastCheck = now();
+    m_lastSeen = m_lastCheck;
     m_day = today();
     refreshIfStale();
 }
@@ -372,8 +373,13 @@ void RateTable::checkClock() {
         emit dayChanged();
     }
     const QDateTime time = now();
+    // Set back: earlier than at the minute check before, which is not the
+    // same as earlier than the last hourly check (10:00 checked, 10:40
+    // seen, then 10:20).
+    const bool wentBack = m_lastSeen.isValid() && m_lastSeen.secsTo(time) < 0;
+    m_lastSeen = time;
     const qint64 passed = m_lastCheck.secsTo(time);
-    if (passed >= 0 && passed < CheckIntervalSeconds)
+    if (!wentBack && passed >= 0 && passed < CheckIntervalSeconds)
         return;
     m_lastCheck = time;
     refreshIfStale();

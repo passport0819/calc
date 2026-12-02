@@ -779,6 +779,36 @@ private slots:
         QVERIFY(onTheHour);
     }
 
+    // The clock set back is seen at the next minute check, also when it
+    // still stands after the last hourly check (10:00 checked, 10:40 seen,
+    // then 10:20): a check is due, not a wait until 11:00.
+    void clockSetBackWithinTheHourIsACheckDue() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(rates.offline());
+        const QDateTime start = QDateTime::currentDateTimeUtc();
+        const auto realTime = qScopeGuard([] { RateTable::setNow({}); });
+        RateTable::setNow(start.addSecs(40 * 60));
+        rates.checkClock();
+        const bool withinTheHour = rates.loading();
+        RateTable::setNow(start.addSecs(20 * 60));
+        rates.checkClock();
+        const bool afterGoingBack = rates.loading();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        // Once, not at every minute check from then on.
+        RateTable::setNow(start.addSecs(21 * 60));
+        rates.checkClock();
+        const bool aMinuteLater = rates.loading();
+        QVERIFY(!withinTheHour);
+        QVERIFY(afterGoingBack);
+        QVERIFY(!aMinuteLater);
+    }
+
     // calc's main() checks for another calc before the table goes online.
     void startLaterStaysOffline() {
         QTemporaryDir dir;

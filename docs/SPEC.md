@@ -1444,7 +1444,10 @@ for. The note stays until the next key. Ctrl+C in the fraction view copies
 the fraction ("7/12"); Ctrl+V of such a fraction in Scientific takes its
 value as MR takes the memory, so a calculation begun stays ("5 +", paste
 "-7/12", "=" → 4.4166…); Simple and Standard refuse it (review F-014,
-the user's choice).
+the user's choice). What the view copies comes back: up to 32 digits above
+the bar, up to 7 below, no grouping (the copy has none, and a lone comma
+is a decimal comma in calc). Over an error message the paste ends the
+error first, as a pasted number does.
 
 ## Programmer mode (ProgrammerEngine)
 
@@ -1541,7 +1544,8 @@ and when Currency is opened if its cache is older than 24 h, and checked
 hourly while calc runs. The hour is counted on the wall clock (0.13.0,
 `RateTable::checkClock`, looked at once a minute): a QTimer counts only the
 time the machine is awake, so after a suspend the check came up to an hour
-late. A clock set back counts as a check due. The same minute check emits
+late. A clock set back counts as a check due, measured against the minute
+check before (not only against the last hourly one). The same minute check emits
 `dayChanged()` when the date moved on, and the notepad recalculates, so
 "today" lines and "outdated" notes follow midnight without a key pressed.
 A broken answer changes nothing and is not cached.

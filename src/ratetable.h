@@ -157,5 +157,6 @@ private:
     QNetworkAccessManager *m_network = nullptr;
     bool m_started = false;
     QDateTime m_lastCheck; // wall clock of the last hourly check
+    QDateTime m_lastSeen;  // wall clock at the last minute check
     QDate m_day;           // today() at the last minute check
 };
