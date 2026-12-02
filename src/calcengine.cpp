@@ -638,7 +638,9 @@ u64 pollardRho(u64 n) {
 }
 
 void factorInto(u64 n, std::map<u64, int> &factors) {
-    if (n == 1)
+    // 0 has no factors either, and Pollard's rho would divide by it
+    // (showPrimeFactors() asks for 2 and more; SonarQube cpp:S3518).
+    if (n < 2)
         return;
     if (isPrime(n)) {
         ++factors[n];

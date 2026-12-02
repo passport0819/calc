@@ -14,7 +14,10 @@ from collections import defaultdict
 
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "providers.json")) as providers_file:
     allowed = {p["name"] for p in json.load(providers_file)["allow"]}
-with open(sys.argv[1]) as lines:
+# A developer's tool run by hand: it reads the results file named on its
+# command line, with the rights of whoever runs it; there is no request and
+# no other user (SonarQube pythonsecurity:S8707 is a false alarm here).
+with open(sys.argv[1]) as lines:  # NOSONAR
     rows = [json.loads(l) for l in lines if l.strip()]
 by = defaultdict(list)
 for r in rows:
