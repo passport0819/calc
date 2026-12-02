@@ -6,6 +6,8 @@
 #include <QTemporaryDir>
 #include <QUrl>
 
+#include <sys/stat.h>
+
 #include "aihelper.h"
 #include "fakeserver.h"
 #include "notepad.h"
@@ -163,7 +165,10 @@ private slots:
         writeBytes(m_dir.filePath("latin1.txt"), "Gr\xF6\xDF" "e = 5\n");
         writeBytes(m_dir.filePath("binary.txt"), QByteArray("5 + 3\0\x01", 7));
         QVERIFY(QDir(m_dir.path()).mkpath("folder.txt"));
+        // Internal review I-04: a named pipe would block on open.
+        QCOMPARE(::mkfifo(QFile::encodeName(m_dir.filePath("pipe.txt")).constData(), 0600), 0);
         const QList<QPair<QString, QString>> cases = {
+            {"pipe.txt", "Could not open “pipe.txt”: not a regular file"},
             {"big.txt", "Could not open “big.txt”: larger than 1 MiB"},
             {"latin1.txt", "Could not open “latin1.txt”: not a UTF-8 text file"},
             {"binary.txt", "Could not open “binary.txt”: not a text file"},
@@ -306,6 +311,32 @@ private slots:
         settleEvents();
         QCOMPARE(again.line(0)["aiNote"].toString(), QString("not sent to the AI"));
         QCOMPARE(again.server.requests, 0);
+    }
+
+    // Internal review 0.13.0 (I-01): a no-break space or a line or paragraph
+    // separator in the file is changed by the editor (TextEdit hands back a
+    // plain space and a line break). The first keystroke must not make the
+    // file's lines count as typed.
+    void editorSpacesAndSeparatorsAreNotAChange() {
+        Setup s(m_dir.path(), says("N2 * N1%"));
+        writeBytes(m_dir.filePath("web.txt"),
+                   "19 Prozent\xC2\xA0Mehrwertsteuer auf 240\n"
+                   "noch eine\xE2\x80\xA8Zeile mit 7 W\xC3\xB6rtern\xE2\x80\xA9und mehr Text hier\n");
+        QCOMPARE(s.pad.openFile(QUrl::fromLocalFile(m_dir.filePath("web.txt"))), QString());
+        settleEvents();
+        // What the editor gives back, plus one typed character on a new line.
+        QString edited = s.pad.text();
+        edited.replace(QChar(0x00a0), QLatin1Char(' '));
+        edited.replace(QChar(0x2028), QLatin1Char('\n'));
+        edited.replace(QChar(0x2029), QLatin1Char('\n'));
+        edited += QStringLiteral("\n2");
+        s.pad.edit(edited, int(edited.size()));
+        for (int i = 0; i < s.pad.lines().size() - 1; ++i)
+            s.pad.setCursorLine(i);
+        s.pad.setCursorLine(int(s.pad.lines().size()) - 1);
+        settleEvents();
+        QCOMPARE(s.server.requests, 0);
+        QCOMPARE(s.line(0)["aiNote"].toString(), QString("not sent to the AI"));
     }
 
     // The same sentence typed in another sheet is asked about as always.

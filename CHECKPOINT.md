@@ -467,3 +467,24 @@
 - `build/triple.sh feat005b`: three times 3904 passed, 0 failed, 6 skipped.
 - Next: merge into 0.13.0 by the coordinator.
 - Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.0 merged (all five features), whole-suite check pending
+
+- main = 5f1ba18: FEAT-011 (eeb3690), FEAT-007 (merge 01684d1), FEAT-009/010
+  (merge 1dcb0be), FEAT-005 (merge 5f1ba18); F-021 rest 9fd87f8.
+- README/SPEC text for --eval/--quick is in the working tree, not committed.
+- Next: read build/t3-v0130pre-summary.txt; if green, version 0.13.0, docs for
+  the other features, triple run, package.
+- Resume: `build/triple.sh v0130pre` (re-run if the summary is missing).
+
+## 0.13.0 finished in the working tree (version, docs, internal review fixes)
+
+- Whole suite on 5f1ba18 (`build/triple.sh v0130`): runs a and b 3974/0/6;
+  run c one timeout in `closePopups()` under load (now 30 s).
+- Version 0.13.0 in main.cpp, PKGBUILD, README, SPEC; help names dates in
+  the notepad and `calc --eval`/`--quick` (G236).
+- Internal review (13 agents) fixes I-01 to I-06, each test red first
+  (checked on a copy with the fixes taken out).
+- Next: `build/triple.sh v0130b` green, commit, `bin/package` outside the
+  sandbox, then the external review.
+- Resume: `build/triple.sh v0130b`.

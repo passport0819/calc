@@ -23,8 +23,9 @@ namespace NotepadImport {
 
 constexpr qint64 MaxBytes = 1024 * 1024;
 
-// The text of a file's bytes, with line breaks as '\n' and no byte order
-// mark; nothing, with *error set, when it is not UTF-8 text.
+// The text of a file's bytes, with line breaks as '\n', no byte order mark
+// and no-break spaces as spaces (as the editor gives text back); nothing,
+// with *error set, when it is not UTF-8 text.
 std::optional<QString> decode(const QByteArray &data, QString *error);
 
 // The lines typed, when the text is a Markdown file calc wrote (one table,

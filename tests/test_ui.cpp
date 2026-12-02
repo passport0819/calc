@@ -4024,6 +4024,11 @@ private slots:
             QVERIFY2(keys["Scientific"].contains(k), k);
         // FEAT-007: the Function flyout's fraction view and prime factors.
         QVERIFY(all["Scientific"].contains("a/b") && all["Scientific"].contains("prime factors"));
+        // FEAT-005 and FEAT-011 (0.13.0, G236): dates in the notepad and the
+        // calculation without a window are named in the help.
+        QVERIFY(keys["Standard (notepad)"].contains("today + 6 weeks"));
+        QVERIFY(all["Standard (notepad)"].contains("calc --eval"));
+        QVERIFY(all["Standard (notepad)"].contains("calc --quick"));
         QVERIFY(!all["Scientific"].contains("Percent"));
         QVERIFY(all["Converter"].contains("F9") && all["Converter"].contains("Temperature"));
         QVERIFY(keys["Converter"].contains("Ctrl+Shift+C"));

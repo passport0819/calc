@@ -43,6 +43,7 @@ Popup {
             ["Summe", qsTr("Adds up the results above, back to the last empty line; Mittel averages them")],
             ["100 € in $", qsTr("Currencies with the converter's rates; the date of the rates shows beside the result, or “offline” or “outdated”")],
             ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
+            ["today + 6 weeks", qsTr("Dates: a date plus or minus days, weeks, months or years, or the days between two dates (tomorrow - today); a date such as 2026-12-24 is asked about first; today, tomorrow, yesterday, heute, morgen, gestern")],
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
             ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, open a file, insert a formula template (price per unit, VAT, tip, …), or reopen a closed sheet")],
             ["Ctrl+O", qsTr("Opens a text or Markdown file (up to 1 MiB) as a new sheet; results calc saved in it are left out. Its lines go to the AI only once you change them")],
@@ -54,7 +55,8 @@ Popup {
             ["Tab / ↑ ↓ / Esc", qsTr("While typing a word: Tab or Enter takes the suggestion, the arrows choose another, Esc closes the list")],
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
-            ["Ctrl+H", qsTr("History")]
+            ["Ctrl+H", qsTr("History")],
+            ["calc --eval", qsTr("In a terminal: calc --eval \"100 € in USD\" prints the result without a window; calc --quick asks in the Omarchy menu and copies the result")]
         ]},
         {title: qsTr("Simple"), rows: [
             ["0–9 . ,", qsTr("Digits and decimal point")],

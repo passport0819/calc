@@ -134,6 +134,33 @@ private slots:
         QCOMPARE(result(pad, 1), QString("Monday, January 29, 2024"));
     }
 
+    // Internal review 0.13.0 (I-02): a day that does not exist in its month,
+    // answered "a date", is refused, never "0 days" or "Date out of Bound".
+    void impossibleTypedDateIsRefused_data() {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("difference") << "2026-02-31 - 2026-01-01";
+        QTest::newRow("today minus") << "today - 31/04/2026";
+        QTest::newRow("plus days") << "2026-02-31 + 1 day";
+        QTest::newRow("29 February") << "2025-02-29 - today";
+    }
+    void impossibleTypedDateIsRefused() {
+        QFETCH(QString, text);
+        Notepad pad(settings());
+        pad.setText(text);
+        if (state(pad) == QLatin1String("question"))
+            pad.answer(0, "date", "date", false);
+        QCOMPARE(state(pad), QString("error"));
+        QVERIFY2(message(pad).contains("is not a date"), qPrintable(message(pad)));
+    }
+
+    // Internal review 0.13.0 (I-03): leading zeros do not make an amount large.
+    void leadingZerosInAnAmount() {
+        Notepad pad(settings());
+        pad.setText("today + 0000001 day\ntoday + 1 day");
+        QCOMPARE(state(pad, 0), QString("ok"));
+        QCOMPARE(result(pad, 0), result(pad, 1));
+    }
+
     // Answered as a calculation, the line is what it was before.
     void typedDateAnsweredAsACalculation() {
         Notepad pad(settings());

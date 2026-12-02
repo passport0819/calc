@@ -34,7 +34,14 @@ current Omarchy theme and following theme changes live.
   `Ctrl+Shift+T` or `⋯` brings the last closed one back, `Ctrl+PgUp`/`PgDn` switch,
   double-click renames), each with its own lines and names. The menu `⋯`
   copies the notepad with its results or saves it as text, a Markdown table
-  or CSV, or saves all sheets in one Markdown file.
+  or CSV, or saves all sheets in one Markdown file; it also opens a text or
+  Markdown file as a new sheet (`Ctrl+O`, up to 1 MiB; its lines go to the
+  AI only once you change them) and inserts a formula template (price per
+  unit, markup, discount, splitting a bill with tip, hourly wage, percent
+  change, rule of three, interest, …; type to filter, Enter inserts, Ctrl+Z
+  takes it back). Dates calculate too: `today + 6 weeks`, `heute + 3 Tage`,
+  `tomorrow - today` (1 day); a typed date such as `2026-12-24 - 10 days`
+  is asked about first, since it could also be a subtraction.
   Calculation by [libqalculate](https://qalculate.github.io/), linked in,
   with 40 significant digits; results show 16.
 - **Simple**: the classic keypad calculator. Every operation is carried out
@@ -42,7 +49,9 @@ current Omarchy theme and following theme changes live.
   digits. It shares the number, the memory and the history with Scientific.
 - **Scientific**: precedence and parentheses, DEG/RAD/GRAD, trigonometry with
   inverse and hyperbolic functions, powers, roots, logarithms, `n!`, `mod`,
-  F-E notation, 32 digits shown.
+  F-E notation, 32 digits shown. In the Function menu `a/b` (key `F`) shows
+  the number as a fraction (`7 ÷ 12 =` → `7/12`) and back, and `primes`
+  (`Shift+F`) its prime factors (`360 = 2³ × 3² × 5`).
 - **Programmer**: 64-bit integers shown in HEX, DEC, OCT and BIN at once,
   QWORD/DWORD/WORD/BYTE, AND OR XOR NOT NAND NOR, shifts and rotations, a
   bit-toggling keypad.
@@ -73,6 +82,16 @@ last 50 conversions (`5 km = 3.107 mi`) the same way.
 Calculator key) opens another Calc beside the first, as a scratch pad: it
 starts empty and keeps nothing when it closes; the first window keeps
 everything.
+
+**Without a window**: `calc --eval "100 € in USD"` prints the result of a
+calculation the way the notepad reads it (several lines separated by
+newlines work too; the last line's result is printed) and exits 0, or says
+why not and exits 1. `calc --quick` asks for a calculation in the Omarchy
+menu's text field, shows the result there and copies it on request. Neither
+opens a window, touches the saved session, goes online or asks the AI;
+exchange rates are the ones Calc fetched last. A line the notepad would ask
+about (`1,000`, `2026-12-24 - 10 days`) is not guessed: Calc says it can be
+read two ways.
 
 **Keep on top** (navigation pane → Settings) keeps the window above the
 others: on Hyprland through `hyprctl` (the window floats and is pinned), on
@@ -165,7 +184,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.12.1); the help (`F1`) ends with it
+`calc --version` prints the version (0.13.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard

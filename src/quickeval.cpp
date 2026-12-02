@@ -109,7 +109,7 @@ QuickEval::Result QuickEval::evaluate(const QString &text, const QString &stateD
     if (!work.isValid())
         return {false, QStringLiteral("cannot create a temporary folder")};
     const QString from = stateDir.isEmpty() ? defaultStateDir() : stateDir;
-    for (const QString name : {QStringLiteral("rates.json"), QStringLiteral("rates-market.json")})
+    for (const QString &name : {QStringLiteral("rates.json"), QStringLiteral("rates-market.json")})
         if (QFile::exists(from + QLatin1Char('/') + name))
             QFile::copy(from + QLatin1Char('/') + name, work.filePath(name));
     // Never started: no fetch, the cached (or shipped) rates only.
@@ -121,8 +121,11 @@ QuickEval::Result QuickEval::evaluate(const QString &text, const QString &stateD
     notepad.setAiCacheKept(false);
     QString input = text;
     input.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
-    while (input.endsWith(QLatin1Char('\n')))
-        input.chop(1);
+    // Trailing lines with nothing but spaces are no calculation (I-06).
+    QStringList rows = input.split(QLatin1Char('\n'));
+    while (!rows.isEmpty() && rows.constLast().trimmed().isEmpty())
+        rows.removeLast();
+    input = rows.join(QLatin1Char('\n'));
     if (input.trimmed().isEmpty())
         return {false, QStringLiteral("nothing to calculate")};
     notepad.setText(input);
@@ -131,6 +134,10 @@ QuickEval::Result QuickEval::evaluate(const QString &text, const QString &stateD
     const QString state = line.value(QStringLiteral("state")).toString();
     if (state == QLatin1String("ok"))
         return {true, line.value(QStringLiteral("result")).toString()};
+    // A line with two readings ("1,000", "2026-12-24 - 10 days"): the
+    // notepad asks which is meant, which a command line cannot.
+    if (state == QLatin1String("question"))
+        return {false, QStringLiteral("this can be read two ways; calc's notepad asks which is meant")};
     QString message = line.value(QStringLiteral("message")).toString();
     if (message.isEmpty())
         message = line.value(QStringLiteral("outOfTime")).toBool() ? QStringLiteral("this takes too long")

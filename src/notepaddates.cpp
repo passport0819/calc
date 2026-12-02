@@ -159,6 +159,13 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     if (first.isEmpty())
         return r;
     r.matched = true;
+    // A typed day that its month does not have ("2026-02-31", "31/04/2026"):
+    // FreeText only asks whether it is a date (internal review I-02).
+    for (const Token &t : std::as_const(tokens))
+        if (t.kind == Kind::Date && !t.reference && !t.date.isValid()) {
+            r.error = QStringLiteral("“%1” is not a date").arg(t.typed);
+            return r;
+        }
     const QString refused = QStringLiteral("“%1” is a date: add or subtract days, weeks, months or years").arg(first);
 
     // date | duration, joined by + and −.
@@ -192,7 +199,10 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
                 const Unit unit = unitOf(tokens.at(k + 1).typed);
                 if (unit == Unit::None)
                     break;
-                const QString digits = tokens.at(k).typed;
+                QString digits = tokens.at(k).typed;
+                // Leading zeros do not make an amount large (I-03).
+                while (digits.size() > 1 && digits.startsWith(QLatin1Char('0')))
+                    digits.remove(0, 1);
                 if (digits.size() > 6) {
                     r.error = DateCalc::longDate(QDate());
                     return r;

@@ -125,6 +125,13 @@ std::optional<QString> decode(const QByteArray &data, QString *error) {
         text.remove(0, 1);
     text.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
     text.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    // As the editor hands the text back (QTextDocument::toPlainText): a
+    // no-break space is a space, a line or paragraph separator a line
+    // break. Otherwise the first keystroke would make the file's lines look
+    // changed and send them to the AI (internal review I-01).
+    text.replace(QChar(0x00a0), QLatin1Char(' '));
+    text.replace(QChar(0x2028), QLatin1Char('\n'));
+    text.replace(QChar(0x2029), QLatin1Char('\n'));
     return text;
 }
 

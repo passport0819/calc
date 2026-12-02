@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.12.1.
+This spec describes calc 0.13.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -40,6 +40,10 @@ src/finance.{h,cpp}      Finance: compound interest, loan payment, savings plan,
 src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
                          (lines, names, questions, what the keys do).
 src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV (0.10.0).
+src/notepadimport.{h,cpp} A text or Markdown file read back as notepad lines (0.13.0, E15).
+src/notepadtemplates.{h,cpp} The formula templates of "Insert template …" (0.13.0, E14).
+src/notepaddates.{h,cpp} Date arithmetic in the notepad (0.13.0, E16).
+src/quickeval.{h,cpp}    calc --eval and calc --quick, without a window (0.13.0, E17).
 src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
 src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later).
@@ -201,6 +205,22 @@ as main-row keys. Both Return and Enter mean `=`.
   answers) and the rate cache are not part of the session and are the same
   there. It prints "calc: a further window (--new-window): it starts empty
   and is not saved".
+- Without a window (0.13.0, E17, G234): `calc --eval <text>` and
+  `calc --quick` (`src/quickeval.cpp`), handled before the GUI starts. The
+  text is calculated by a `Notepad` of its own whose settings and AI cache
+  live in a temporary folder (no AI, nothing of the window's notepad read),
+  with a `RateTable` that is never started and reads a copy of
+  `rates.json` and `rates-market.json` from calc's state folder in that
+  temporary folder, so libqalculate's rate files are written there and not
+  into the state folder. The time limit per line is 3 s. `--eval` prints
+  the last line's result and exits 0, or "calc: <why>" on stderr and
+  exits 1. `--quick` runs `omarchy menu input Calculate`, then `omarchy
+  menu select Result "<text> = <result>" "Copy result" "Calculate again"`;
+  a last line with a question (two readings) gives "this can be read two
+  ways; calc's notepad asks which is meant" (G236);
+  the result row or "Copy result" pipes the result into `wl-copy`. The
+  commands can be replaced with `CALC_QUICK_MENU` and `CALC_QUICK_COPY`
+  (tests).
 - Shared settings (0.12.1, release audit F-019): every save of
   `settings.json` reads the file again and changes only what was changed in
   that window (the switch, one "always" answer); afterwards the window takes
@@ -1243,6 +1263,50 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
 is shown again since 0.11.0, as Simple mode.
 
+### Dates in the notepad (0.13.0, E16, G233)
+
+`src/notepaddates.cpp`, with the Date mode's rules (`DateCalc::addDuration`,
+`subtractDuration`, its long date format and its day text). A date plus or
+minus days, weeks, months or years (also several: "today + 1 year 2
+months", "today + 1 week - 1 day", the duration first: "6 weeks + today")
+is a date ("today + 6 weeks" → "Friday, December 25, 2026"); a date minus a
+date is a number of days ("tomorrow - today" → "1 day", "yesterday -
+tomorrow" → "-2 days"). Dates are today/heute, tomorrow/morgen,
+yesterday/gestern (counted from `RateTable::today()`), the names of date
+lines, and typed dates the user answered "a date" for: "2026-12-24 - 10
+days", "24/12/2026 - 10 Tage" or "1/2/2026" are asked about first as
+before (date or calculation), since they could be a subtraction or a
+division. A typed day its month does not have ("2026-02-31") is refused:
+"“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 month" → February 28).
+"read as" shows the dates the words stand for ("2026-11-13 + 3 days"). A
+word alone stays a note ("Heute" as a heading). Not supported: parentheses
+around dates, weekdays, "in 3 Tagen", converting a difference ("… in
+weeks"), and dates with dots ("24.12.2026"). A difference line keeps its
+number of days for names below.
+
+### Open a file, formula templates (0.13.0, E14, E15, G231, G232)
+
+- "Open …" in the notepad's "⋯" menu and `Ctrl+O` (Standard only; in
+  Scientific `Ctrl+O` stays cosh) open a text or Markdown file as a new
+  sheet named after the file (`src/notepadimport.cpp`). Over 1 MiB, not
+  valid UTF-8, or not a regular file (a named pipe, a device): a note says
+  why and nothing opens. No-break spaces become spaces and line or
+  paragraph separators (U+2028, U+2029) line breaks, as the editor hands
+  the text back, so the first keystroke does not make the lines look
+  changed. calc's own exports (text,
+  Markdown, "Save all sheets") come back as the typed lines without their
+  results; CSV is not read back (it opens as text). Lines that came from a
+  file are never sent to the AI until they are changed (compared by text,
+  kept in the session).
+- "Insert template …" in the same menu offers ten everyday calculations
+  (`src/notepadtemplates.cpp`: price per unit, markup in percent, discount,
+  split a bill with tip, hourly wage, percent change, rule of three,
+  interest for one year, …) in a list filtered by every word typed (title
+  and German and English keywords); ↑/↓ choose, Enter inserts, Esc closes
+  without a change. An empty line takes the template, otherwise it goes on
+  lines after the cursor's line, never into it; one `Ctrl+Z` takes it back.
+  Every template calculates without an error in an empty sheet.
+
 ## Simple mode (CalcEngine, `scientific = false`; since 0.11.0)
 
 The keypad calculator that Standard was until 0.3.0, under a name of its
@@ -1341,6 +1405,22 @@ typed entry has not been cleared, even when the display shows 0 (after
 than 0 is on the display (π), and C once CE, C or a fresh start has cleared
 the entry and the display shows 0. Pressing CE and then C always clears
 everything; 5 + 37 CE 4 = keeps the 5 + and gives 9.
+
+### Fraction and prime factors (0.13.0, E13, G229, G230)
+
+In the Function menu: `frac` ("a/b", key `F`) shows the number as a
+fraction when one with a denominator of at most 1,000,000 matches every
+digit shown (continued-fraction convergents on the 256-bit value): "7 ÷ 12
+=" → "7/12", negative "-7/12"; pressed again (or any other key) the
+decimal comes back. Whole numbers stay as they are ("2 ÷ 3 × 3 =" → "2").
+Otherwise the number stays and the expression line says "No simple
+fraction" (π). The view changes nothing in the engine: the next key
+calculates with the full value. `primes` (`Shift+F`) writes the
+factorisation of a whole number from 2 to 10^18 into the expression line
+("360 = 2³ × 3² × 5", "97 is prime"; trial division, Miller-Rabin and
+Pollard rho with 128-bit products, under a second near 10^18); 1, 0,
+negative, non-whole and larger numbers get a note saying what it works
+for. The note stays until the next key.
 
 ## Programmer mode (ProgrammerEngine)
 

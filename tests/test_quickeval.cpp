@@ -68,6 +68,17 @@ private slots:
         QVERIFY(!r.text.isEmpty());
         r = QuickEval::evaluate("   \n", state.path());
         QVERIFY(!r.ok);
+        // Internal review I-06: trailing lines of spaces are no calculation.
+        r = QuickEval::evaluate("5+5\n\n   \n", state.path());
+        QVERIFY2(r.ok, qPrintable(r.text));
+        QCOMPARE(r.text, QString("10"));
+        // G236: a line with two readings, which the notepad would ask about,
+        // says so instead of "cannot calculate this".
+        for (const char *twoWays : {"1,000 + 1", "2026-12-24 - 10 days"}) {
+            r = QuickEval::evaluate(QString::fromUtf8(twoWays), state.path());
+            QVERIFY(!r.ok);
+            QVERIFY2(r.text.contains("two ways"), qPrintable(r.text));
+        }
         // Nothing was written into calc's state folder.
         QCOMPARE(filesIn(state.path()), QStringList());
     }

@@ -2250,8 +2250,9 @@ QJsonObject Notepad::saveState() const {
         };
         // The lines still as they came from an opened file (E15).
         QStringList fromFile;
+        const QSet<QString> present(lines.cbegin(), lines.cend()); // not a scan per line (I-05)
         for (const QString &line : (shown ? m_fromFile : sheet.fromFile))
-            if (lines.contains(line))
+            if (present.contains(line))
                 fromFile << line;
         if (!fromFile.isEmpty()) {
             fromFile.sort();
@@ -2896,6 +2897,10 @@ QString Notepad::openFile(const QUrl &file, int cursorPosition) {
         return refused(QStringLiteral("no such file"));
     if (info.isDir())
         return refused(QStringLiteral("it is a folder"));
+    // A named pipe, socket or device would block the window on open
+    // (internal review I-04); a link to a regular file is fine.
+    if (!info.isFile())
+        return refused(QStringLiteral("not a regular file"));
     if (info.size() > NotepadImport::MaxBytes)
         return refused(QStringLiteral("larger than 1 MiB"));
     QFile in(path);

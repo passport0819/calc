@@ -382,11 +382,14 @@ protected:
     }
 
     // Closes every popup through the window, the way Escape does, and waits
-    // until their exit transitions are over.
+    // until their exit transitions are over. The transitions run on the
+    // clock: with every test class at once on a busy machine they took 11 s
+    // once (triple run v0130, 02.12.2026), so the wait is longer than
+    // QTRY's 5 s.
     void closePopups() {
         for (int i = 0; i < 5; ++i)
             QMetaObject::invokeMethod(root(), "closeTopPopup");
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), 30000);
         settle();
     }
 
