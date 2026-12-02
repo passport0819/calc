@@ -163,10 +163,13 @@ private slots:
     void dateLinesFromAnotherDay() {
         writeBytes(m_dir.filePath("dates.txt"), "today + 6 weeks  Friday, January 1, 2027\n"
                                                 "heute - 24.12.2026  -40 days\n"
-                                                "deadline  Friday, January 1, 2027\n");
+                                                "deadline  Friday, January 1, 2027\n"
+                                                "2026-12-24 - heute  -5 days\n");
         Notepad pad(settings());
         QCOMPARE(pad.openFile(url("dates.txt")), QString());
-        QCOMPARE(pad.text(), QString("today + 6 weeks\nheute - 24.12.2026\ndeadline  Friday, January 1, 2027"));
+        // CodeRabbit: also a date line calc asks about first.
+        QCOMPARE(pad.text(), QString("today + 6 weeks\nheute - 24.12.2026\ndeadline  Friday, January 1, 2027\n"
+                                     "2026-12-24 - heute"));
     }
 
     // Windows line ends and a byte order mark are not part of the lines.
@@ -221,6 +224,9 @@ private slots:
         writeBytes(m_dir.filePath("long.txt"), many);
         writeBytes(m_dir.filePath("longer.txt"), many + "1 + 1\n");
         QCOMPARE(pad.openFile(url("longer.txt")), QString("Could not open “longer.txt”: more than 2,000 lines"));
+        // CodeRabbit: empty lines at the end count too.
+        writeBytes(m_dir.filePath("tail.txt"), "1" + QByteArray(NotepadImport::MaxLines + 1, '\n'));
+        QCOMPARE(pad.openFile(url("tail.txt")), QString("Could not open “tail.txt”: more than 2,000 lines"));
         QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
         QCOMPARE(pad.openFile(url("long.txt")), QString());
         QVERIFY(pad.closeSheet(1));

@@ -2867,11 +2867,20 @@ QStringList Notepad::importedLines(const QString &text) const {
     other.m_calculated.clear();
     other.showSheet(0);
     other.m_retry->stop();
+    // A date line saved on another day: "today" has moved on, so the date
+    // or the number of days beside it is calc's all the same (F-002).
+    const auto dateResult = [](const QString &result) {
+        static const QRegularExpression days(QStringLiteral("^-?\\d+ days?$"));
+        return QLocale(QLocale::English, QLocale::UnitedStates)
+                   .toDate(result, QStringLiteral("dddd, MMMM d, yyyy"))
+                   .isValid()
+               || days.match(result).hasMatch();
+    };
     // A line calc asks about: the column beside it is calc's result only
     // when one answer gives exactly that (review F-006: "1,000  7" keeps
     // its 7). The answer that does is kept in the exporter's notepad, so a
     // name of the line has its value below (F-002); the sheet asks again.
-    const auto answerGives = [&other](int line, const QString &result) {
+    const auto answerGives = [&other, &dateResult](int line, const QString &result) {
         const QString text = other.m_lineTexts.value(line);
         const std::function<bool(int)> tryAnswers = [&](int depth) {
             const QVariantList questions = other.m_lines.value(line).toMap().value("questions").toList();
@@ -2884,7 +2893,11 @@ QStringList Notepad::importedLines(const QString &text) const {
                 other.recalculate(line);
                 const QVariantMap map = other.m_lines.value(line).toMap();
                 const QString state = map.value("state").toString();
-                if (state == QLatin1String("ok") && map.value("result").toString() == result)
+                // A date line answered "a date" may have been saved on
+                // another day (CodeRabbit: "2026-12-24 - today").
+                if (state == QLatin1String("ok")
+                    && (map.value("result").toString() == result
+                        || (map.value("dateLine").toBool() && dateResult(result))))
                     return true;
                 if (state == QLatin1String("question") && tryAnswers(depth + 1))
                     return true;
@@ -2894,15 +2907,6 @@ QStringList Notepad::importedLines(const QString &text) const {
             return false;
         };
         return tryAnswers(0);
-    };
-    // A date line saved on another day: "today" has moved on, so the date
-    // or the number of days beside it is calc's all the same (F-002).
-    const auto dateResult = [](const QString &result) {
-        static const QRegularExpression days(QStringLiteral("^-?\\d+ days?$"));
-        return QLocale(QLocale::English, QLocale::UnitedStates)
-                   .toDate(result, QStringLiteral("dddd, MMMM d, yyyy"))
-                   .isValid()
-               || days.match(result).hasMatch();
     };
     // A row given back its result can change the rows below it (a name
     // that has no value then); decided again until nothing changes.
@@ -2967,10 +2971,12 @@ QString Notepad::openFile(const QUrl &file, int cursorPosition) {
     const std::optional<QString> text = NotepadImport::decode(data, &why);
     if (!text)
         return refused(why);
-    QString counted = *text;
-    while (counted.endsWith(QLatin1Char('\n')))
-        counted.chop(1);
-    if (counted.count(QLatin1Char('\n')) + 1 > NotepadImport::MaxLines)
+    // Counted as the sheet gets them: only the one line break at the end is
+    // no line of its own (CodeRabbit: "1" and 100,000 line breaks).
+    qsizetype count = text->count(QLatin1Char('\n')) + 1;
+    if (count > 1 && text->endsWith(QLatin1Char('\n')))
+        --count;
+    if (count > NotepadImport::MaxLines)
         return refused(QStringLiteral("more than %1 lines").arg(QLocale(QLocale::English).toString(NotepadImport::MaxLines)));
     const QStringList lines = importedLines(*text);
 
