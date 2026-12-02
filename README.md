@@ -52,7 +52,8 @@ current Omarchy theme and following theme changes live.
   inverse and hyperbolic functions, powers, roots, logarithms, `n!`, `mod`,
   F-E notation, 32 digits shown. In the Function menu `a/b` (key `F`) shows
   the number as a fraction (`7 ÷ 12 =` → `7/12`) and back, and `primes`
-  (`Shift+F`) its prime factors (`360 = 2³ × 3² × 5`).
+  (`Shift+F`) its prime factors (`360 = 2³ × 3² × 5`); a copied fraction
+  pastes back as its value.
 - **Programmer**: 64-bit integers shown in HEX, DEC, OCT and BIN at once,
   QWORD/DWORD/WORD/BYTE, AND OR XOR NOT NAND NOR, shifts and rotations, a
   bit-toggling keypad.

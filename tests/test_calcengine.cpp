@@ -929,6 +929,30 @@ private slots:
         QCOMPARE(calc.display(), QString("12,345,678,901,234,567"));
     }
 
+    // Review calc-2026-12-02-wip F-014 (the user's choice: allow it): a
+    // fraction copied from the fraction view pastes back in Scientific as
+    // its value, also into a calculation already begun.
+    void pasteAFractionInScientific() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "7 / 12 =");
+        const QString decimal = calc.display();
+        calc.press("frac");
+        QCOMPARE(calc.copyText(), QString("7/12"));
+        keys(calc, "C");
+        QVERIFY(calc.paste("7/12"));
+        QCOMPARE(calc.display(), decimal);
+        keys(calc, "C 5 +");
+        QVERIFY(calc.paste(" -7/12 "));
+        keys(calc, "=");
+        QVERIFY2(calc.display().startsWith("4.41666666666666666666666666666"), qPrintable(calc.display()));
+        QVERIFY(!calc.paste("7/0"));
+        QVERIFY(!calc.paste("7/12/3"));
+        // Simple and Standard keep refusing it.
+        calc.setScientific(false);
+        QVERIFY(!calc.paste("7/12"));
+    }
+
     // Windows counts every digit of a pasted number except a leading "0."
     // (CopyPasteManager.StandardScientificOperandLength), so zeros after the
     // point count, and a paste that could not be typed is refused instead of

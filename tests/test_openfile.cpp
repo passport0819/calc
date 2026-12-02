@@ -217,16 +217,17 @@ private slots:
         }
         QCOMPARE(pad.openFile(QUrl("https://example.org/plan.txt")), QString("Could not open: choose a file on this computer"));
         // Review calc-2026-12-02-wip F-008, F-009: more lines than a sheet
-        // calculates in a few seconds are refused; 2,000 still open.
+        // calculates in a few seconds are refused; 5,000 still open (the
+        // user's choice, 02.12.2026).
         QByteArray many;
         for (int i = 0; i < NotepadImport::MaxLines; ++i)
             many += "# x\n";
         writeBytes(m_dir.filePath("long.txt"), many);
         writeBytes(m_dir.filePath("longer.txt"), many + "1 + 1\n");
-        QCOMPARE(pad.openFile(url("longer.txt")), QString("Could not open “longer.txt”: more than 2,000 lines"));
+        QCOMPARE(pad.openFile(url("longer.txt")), QString("Could not open “longer.txt”: more than 5,000 lines"));
         // CodeRabbit: empty lines at the end count too.
         writeBytes(m_dir.filePath("tail.txt"), "1" + QByteArray(NotepadImport::MaxLines + 1, '\n'));
-        QCOMPARE(pad.openFile(url("tail.txt")), QString("Could not open “tail.txt”: more than 2,000 lines"));
+        QCOMPARE(pad.openFile(url("tail.txt")), QString("Could not open “tail.txt”: more than 5,000 lines"));
         QCOMPARE(pad.sheets(), QStringList({"Sheet 1"}));
         QCOMPARE(pad.openFile(url("long.txt")), QString());
         QVERIFY(pad.closeSheet(1));

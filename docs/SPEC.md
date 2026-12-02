@@ -1301,7 +1301,8 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
 - "Open …" in the notepad's "⋯" menu and `Ctrl+O` (Standard only; in
   Scientific `Ctrl+O` stays cosh) open a text or Markdown file as a new
   sheet named after the file (`src/notepadimport.cpp`). Over 1 MiB, over
-  2,000 lines (each calculated line costs about 2 ms), not valid UTF-8, or
+  5,000 lines (each calculated line costs about 2 ms, so up to about 9 s;
+  the user's choice), not valid UTF-8, or
   not a regular file (a named pipe, a device): a note says why and nothing
   opens. No-break spaces become spaces and line or
   paragraph separators (U+2028, U+2029) line breaks, as the editor hands
@@ -1439,7 +1440,11 @@ factorisation of a whole number from 2 to 10^18 into the expression line
 ("360 = 2³ × 3² × 5", "97 is prime"; trial division, Miller-Rabin and
 Pollard rho with 128-bit products, under a second near 10^18); 1, 0,
 negative, non-whole and larger numbers get a note saying what it works
-for. The note stays until the next key.
+for. The note stays until the next key. Ctrl+C in the fraction view copies
+the fraction ("7/12"); Ctrl+V of such a fraction in Scientific takes its
+value as MR takes the memory, so a calculation begun stays ("5 +", paste
+"-7/12", "=" → 4.4166…); Simple and Standard refuse it (review F-014,
+the user's choice).
 
 ## Programmer mode (ProgrammerEngine)
 

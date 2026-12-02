@@ -1005,6 +1005,28 @@ bool CalcEngine::paste(const QString &text) {
     // a text it cannot read for sure is refused. What it returns ("-1234.5e3")
     // then follows the Windows paste rules (CopyPasteManager): optional
     // sign, decimal number, optional e-notation, and the length limit below.
+    //
+    // In Scientific a fraction as the fraction view copies it ("7/12",
+    // "-7/12") is taken as its value, the way MR takes the memory: a
+    // calculation already begun stays (review F-014, the user's choice).
+    static const QRegularExpression fraction(QStringLiteral("^\\s*(-?)(\\d{1,16})/(\\d{1,7})\\s*$"));
+    if (const QRegularExpressionMatch f = fraction.match(text); f.hasMatch()) {
+        bool numeratorOk = false, denominatorOk = false;
+        const Real numerator = Real::parse(f.captured(2), &numeratorOk);
+        const Real denominator = Real::parse(f.captured(3), &denominatorOk);
+        if (!m_fPrecedence || !numeratorOk || !denominatorOk || denominator.isZero())
+            return false;
+        Real value = numerator / denominator;
+        if (f.captured(1) == QLatin1String("-"))
+            value = -value;
+        clearViews();
+        const Real memory = m_memoryValue;
+        m_memoryValue = value;
+        processCommand(IDC_RECALL);
+        m_memoryValue = memory;
+        publish();
+        return true;
+    }
     const QString cleaned = NumberText::plain(text);
     if (cleaned.isEmpty())
         return false;
