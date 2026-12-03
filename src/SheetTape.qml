@@ -112,7 +112,10 @@ Rectangle {
                 }
             }
             Accessible.role: Accessible.ListItem
-            Accessible.name: tape.list ? tape.list.entryText(index) : ""
+            // With the number base Programmer shows after the result.
+            Accessible.name: tape.list ? tape.list.entryText(index)
+                                         + (tape.list.kind === "programmer" && row.modelData.note ? " " + row.modelData.note : "")
+                                       : ""
         }
 
         footer: Label {

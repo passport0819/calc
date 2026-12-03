@@ -56,7 +56,7 @@ Popup {
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
             ["Ctrl+H", qsTr("History")],
-            ["calc --eval", qsTr("In a terminal: calc --eval \"100 € in USD\" prints the result without a window; calc --quick asks in the Omarchy menu and copies the result")]
+            ["calc --eval", qsTr("In a terminal: calc --eval \"100 € in USD\" prints the result without a window; calc --quick asks in the Omarchy menu, shows the result and copies it when you choose it")]
         ]},
         {title: qsTr("Simple"), rows: [
             ["0–9 . ,", qsTr("Digits and decimal point")],
@@ -119,7 +119,7 @@ Popup {
             [qsTr("Click a value"), qsTr("Type into that field")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")],
             ["Ctrl+Shift+C", qsTr("Copy the converted value")],
-            ["Enter, Ctrl+Enter", qsTr("Add the conversion shown to the list of recent conversions (copying adds it too)")],
+            ["Enter, Ctrl+Enter", qsTr("Add the conversion shown to the list of recent conversions (Enter: when no unit list has the keyboard; copying adds it too)")],
             ["Tab / Shift+Tab", qsTr("To the menu button and the unit lists: arrows choose, Space or Enter opens")]
         ]},
         {title: qsTr("Date calculation"), rows: [
@@ -136,13 +136,13 @@ Popup {
             ["Ctrl+C", qsTr("Copy the main result (in a field: the selected text)")],
             ["Ctrl+Shift+Backspace", qsTr("Clear the fields of this calculation (the others keep theirs)")],
             [qsTr("Copy plan"), qsTr("The plan year by year, tab-separated for a spreadsheet")],
-            ["Enter, Ctrl+Enter", qsTr("Add the calculation shown, with its inputs, to the sheet (copying adds it too)")]
+            ["Enter, Ctrl+Enter", qsTr("Add the calculation shown, with its inputs, to the sheet (Enter: in a field; copying adds it too)")]
         ]},
         // 0.12.0: the sheets of the other modes, as the notepad's.
         {title: qsTr("Sheets and the converter's list"), rows: [
             ["⋯", qsTr("Above the list: copy the sheet with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, rename, close or reopen a sheet; in Finance also “Include plans”")],
-            ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has calculations); double-click a tab to rename it")],
-            ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open")],
+            ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has calculations; not in the converter); double-click a tab to rename it")],
+            ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open (not in the converter)")],
             ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; every mode but the converter has its own sheets")],
             [qsTr("Right-click"), qsTr("On a calculation in the list: copy it or delete it")]
         ]}

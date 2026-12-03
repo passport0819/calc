@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <QClipboard>
+#include <QFontMetricsF>
 #include <QGuiApplication>
 
 #include "testregistry.h"
@@ -78,6 +79,7 @@ private slots:
         startTest();
         setMode("simple");
         m_sheets->restoreState({});
+        m_notepad->restoreState({});
         m_calc->press("C");
         m_calc->clearHistory();
         m_programmer->press("C");
@@ -221,6 +223,10 @@ private slots:
         clickKeys({"7", "*", "6", "="});
         QCOMPARE(listOf("programmer")->entryText(0), QString("7 × 6 = 42"));
         QCOMPARE(entryResult(0), QString("42 DEC"));
+        // A screen reader hears the number base the row shows (PR #5 review).
+        QQuickItem *row = find("sheetEntry_0");
+        QVERIFY(row);
+        QCOMPARE(QQmlProperty(row, "Accessible.name", qmlContext(row)).read().toString(), QString("7 × 6 = 42 DEC"));
     }
 
     // G210: "Copy with results" and "Save as …" write the sheet shown;
@@ -457,6 +463,27 @@ private slots:
         settle();
         QTRY_VERIFY(!find("sheetEntryDelete"));
         QCOMPARE(list->entries().size(), 1);
+    }
+
+    // PR #5 review: a sheet's title is shown as typed, not as rich text.
+    void titlesAreShownAsTyped() {
+        const QString title = "<b>Work</b>";
+        for (const QString &mode : {QString("simple"), QString("standard")}) {
+            setMode(mode);
+            if (mode == "standard")
+                m_notepad->renameSheet(0, title);
+            else
+                listOf(mode)->renameSheet(0, title);
+            settle();
+            QQuickItem *tab = find("sheetTab_0");
+            QVERIFY2(tab, qPrintable(mode));
+            QQuickItem *label = tab->property("contentItem").value<QQuickItem *>();
+            QVERIFY(label);
+            const QFontMetricsF metrics(label->property("font").value<QFont>());
+            QVERIFY2(label->implicitWidth() >= metrics.horizontalAdvance(title) - 1,
+                     qPrintable(QStringLiteral("%1: %2 < %3").arg(mode).arg(label->implicitWidth())
+                                    .arg(metrics.horizontalAdvance(title))));
+        }
     }
 
     // 0.12.1 (F-013): "Save all sheets as …" only when a sheet has

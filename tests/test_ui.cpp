@@ -4029,6 +4029,15 @@ private slots:
         QVERIFY(keys["Standard (notepad)"].contains("today + 6 weeks"));
         QVERIFY(all["Standard (notepad)"].contains("calc --eval"));
         QVERIFY(all["Standard (notepad)"].contains("calc --quick"));
+        // PR #5 review: --quick copies only the row the user picks.
+        QVERIFY2(all["Standard (notepad)"].contains("copies it when you choose it"), qPrintable(all["Standard (notepad)"]));
+        // PR #5 review: Enter keeps a calculation only where the window says
+        // so (a picker with the keyboard opens its list instead), and the
+        // converter has no sheets to add, close or bring back.
+        QVERIFY2(all["Finance"].contains("Enter: in a field"), qPrintable(all["Finance"]));
+        QVERIFY2(all["Converter"].contains("Enter: when no unit list has the keyboard"), qPrintable(all["Converter"]));
+        QVERIFY2(all["Sheets and the converter's list"].count("not in the converter") >= 2,
+                 qPrintable(all["Sheets and the converter's list"]));
         QVERIFY(!all["Scientific"].contains("Percent"));
         QVERIFY(all["Converter"].contains("F9") && all["Converter"].contains("Temperature"));
         QVERIFY(keys["Converter"].contains("Ctrl+Shift+C"));

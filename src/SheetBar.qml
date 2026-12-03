@@ -260,6 +260,8 @@ Item {
                     contentItem: Label {
                         id: tabLabel
                         text: sheetTab.modelData
+                        // A title is shown as typed, "<b>" and all.
+                        textFormat: Text.PlainText
                         color: sheetTab.current ? theme.foreground : theme.muted
                         font.family: theme.fontFamily
                         font.pixelSize: Math.round(theme.fontSize * 1.0)

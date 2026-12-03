@@ -471,7 +471,10 @@ class UiProbeTests : public UiWindow {
         if (QTest::currentTestFailed())
             return 1;
         startTest();
-        for (const QString &line : lines) {
+        for (QString line : lines) {
+            // A script saved with Windows line endings.
+            if (line.endsWith('\r'))
+                line.chop(1);
             if (line.trimmed().isEmpty() || line.startsWith('#'))
                 continue;
             say("> " + line);
@@ -582,6 +585,15 @@ private slots:
 
     // The scripts that come with calc (tools/ui-probe) stay true: each one
     // plays without a problem.
+    // PR #5 review: a script saved with Windows line endings plays like
+    // any other; the "\r" left by the split is not part of the words.
+    void windowsLineEndingsPlay() {
+        const int problems = play({"mode scientific\r", "expect @root mode scientific\r", "type 2+3=\r",
+                                   "expect display text 5\r"},
+                                  m_dir.path());
+        QVERIFY2(problems == 0, qPrintable(m_log.join('\n')));
+    }
+
     void shippedScriptsPlay_data() {
         QTest::addColumn<QString>("path");
         const QDir scripts(QStringLiteral(CALC_SOURCE_DIR "/tools/ui-probe"));

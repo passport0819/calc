@@ -41,6 +41,9 @@ expect display text 255
 mode date
 restart
 expect @root mode date
+# Enter, with the window's keyboard, keeps the calculation shown.
+key Enter
+check @root sheets.date.entries.length === 1
 
 # The notepad keeps its text and takes the next key.
 mode standard
