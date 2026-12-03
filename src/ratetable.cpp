@@ -396,10 +396,12 @@ void RateTable::refreshIfStale() {
             continue;
         // calc and its further windows share the cache: rates another
         // window fetched meanwhile are taken, not fetched again (release
-        // audit F-022).
+        // audit F-022). Not rates of an earlier day than those in use (an
+        // answer late on its way), which onReply would not take either.
         Feed cached = *feed;
         loadCache(cached);
-        if (!stale(cached) && (!feed->fetchedAt.isValid() || cached.fetchedAt > feed->fetchedAt)) {
+        const bool notOlder = feed->bundled || !feed->date.isValid() || cached.date >= feed->date;
+        if (!stale(cached) && notOlder && (!feed->fetchedAt.isValid() || cached.fetchedAt > feed->fetchedAt)) {
             feed->rates = cached.rates;
             feed->date = cached.date;
             feed->fetchedAt = cached.fetchedAt;

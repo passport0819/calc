@@ -993,6 +993,41 @@ private slots:
         // More digits than the view can show are not a fraction of calc's.
         QVERIFY(!calc.paste("123456789012345678901234567890123/2"));
         QVERIFY(!calc.paste("1/12345678"));
+        // PR #5 review: the view's own limit below the bar, 1,000,000.
+        QVERIFY(calc.paste("1/1000000"));
+        QCOMPARE(calc.display(), QString("0.000001"));
+        QVERIFY(!calc.paste("1/1000001"));
+        QVERIFY(!calc.paste("1/9999999"));
+    }
+
+    // PR #5 review: a run of functions such as √(9) becomes its own history
+    // entry when a fraction is pasted (or MR pressed) after it; the entry
+    // keeps its own value, not the one recalled.
+    void recallAfterAFunctionKeepsItsHistoryValue() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "9 sqrt");
+        QVERIFY(calc.paste("1/2"));
+        QCOMPARE(calc.display(), QString("0.5"));
+        QCOMPARE(calc.history().size(), 1);
+        QCOMPARE(historyExpression(calc, 0), QString("√(9)"));
+        QCOMPARE(historyResult(calc, 0), QString("3"));
+        calc.recallHistory(0);
+        QCOMPARE(calc.display(), QString("3"));
+        // The same through the memory key.
+        keys(calc, "C 2");
+        calc.memoryAction("MS");
+        keys(calc, "16 sqrt");
+        calc.memoryAction("MR");
+        QCOMPARE(calc.display(), QString("2"));
+        QCOMPARE(historyExpression(calc, 0), QString("√(16)"));
+        calc.recallHistory(0);
+        QCOMPARE(calc.display(), QString("4"));
+        // A calculation already begun stays: 5 + ½ = 5.5.
+        keys(calc, "C 5 +");
+        QVERIFY(calc.paste("1/2"));
+        keys(calc, "=");
+        QCOMPARE(calc.display(), QString("5.5"));
     }
 
     // Windows counts every digit of a pasted number except a leading "0."

@@ -688,6 +688,28 @@ private slots:
         QVERIFY(!rates.offline());
     }
 
+    // PR #5 review: a cache another window wrote later can still hold rates
+    // of an earlier day (an answer that was late on its way). Those would
+    // replace newer rates, which an answer to this window never does
+    // (onReply's "older"): they are not taken, the source is asked instead.
+    void olderRatesAnotherWindowWroteAreNotTaken() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString(), RateTable::StartLater);
+        QCOMPARE(rates.find("USD")->text, QString("1.25"));
+        QJsonObject earlier = ecbRates();
+        earlier.insert("USD", 1.5);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-09", QDateTime::currentDateTimeUtc(), earlier));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-10", QDateTime::currentDateTimeUtc(), marketRates()));
+        rates.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QCOMPARE(rates.find("USD")->text, QString("1.25"));
+    }
+
     // 0.13.0: the hourly check follows the wall clock. A QTimer counts only
     // the time the machine is awake, so a calc left open over a weekend of
     // suspend kept Friday's rates for up to an hour after waking. The

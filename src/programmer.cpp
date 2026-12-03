@@ -1577,8 +1577,11 @@ void ProgrammerEngine::completeHistoryLine()
     // expression here and leaves the shown line alone. Since 0.12.0 the
     // finished calculation goes into the tab shown (ModeSheets).
     const QString expression = expressionText();
-    if (!m_bError && !expression.isEmpty())
-        emit calculationDone(expression, groupDigits(valueString(m_currentVal, m_radix), m_radix));
+    if (!m_bError && !expression.isEmpty()) {
+        // As the display shows it: binary padded to whole groups of four.
+        const QString result = groupDigits(valueString(m_currentVal, m_radix), m_radix);
+        emit calculationDone(expression, m_radix == 2 ? padBinary(result) : result);
+    }
     reinitHistory();
 }
 

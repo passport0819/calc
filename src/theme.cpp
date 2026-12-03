@@ -261,8 +261,13 @@ QColor Theme::readable(const QColor &text, const QList<QColor> &grounds, const Q
     if (reaches(text, grounds, minimum))
         return text;
     // Towards the foreground, which the theme made to be read; where even
-    // that falls short, towards white (dark theme) or black (light theme).
-    const QColor target = reaches(toward, grounds, minimum) ? toward : dark ? QColor(Qt::white) : QColor(Qt::black);
+    // that falls short, towards white (dark theme) or black (light theme),
+    // and where even that falls short (a middle grey ground), the other way.
+    const QColor side = dark ? QColor(Qt::white) : QColor(Qt::black);
+    const QColor other = dark ? QColor(Qt::black) : QColor(Qt::white);
+    const QColor target = reaches(toward, grounds, minimum) ? toward
+                          : reaches(side, grounds, minimum) || !reaches(other, grounds, minimum) ? side
+                                                                                                 : other;
     if (!reaches(target, grounds, minimum))
         return target;
     // The smallest step that reaches it: halve the interval, then make sure

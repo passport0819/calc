@@ -792,6 +792,9 @@ private slots:
             keys(calc, "7 * 6 =");
             notepad.setText("1 + 1");
             scratch.setMode("finance");
+            // PR #5 review: nothing is ever written, so no save is waited
+            // for either (the timer had no receiver and repeated).
+            QVERIFY(!scratch.saveScheduled());
             QVERIFY(!scratch.flush());
         }
         QCOMPARE(readFile(file()), saved);

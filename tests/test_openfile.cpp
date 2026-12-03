@@ -559,6 +559,21 @@ private slots:
         QVERIFY(pad.templateInsertion(int(all.size()), 0).isEmpty());
     }
 
+    // PR #5 review: a margin is a share of the price, a markup a share of
+    // the cost (25 % margin on 80 € is 106.67 €, 25 % markup is 100 €). No
+    // template answers a search for "margin" (or "Marge") with a markup.
+    void marginFindsNoMarkup() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        for (const QVariant &t : pad.templates()) {
+            const QVariantMap map = t.toMap();
+            const QString words = map["title"].toString() + ' ' + map["keywords"].toString();
+            if (!words.contains("markup", Qt::CaseInsensitive))
+                continue;
+            QVERIFY2(!words.contains("margin", Qt::CaseInsensitive) && !words.contains("marge", Qt::CaseInsensitive),
+                     qPrintable(words));
+        }
+    }
+
     // On lines of their own: in place of an empty line, after a line with
     // text (wherever the cursor is in it), never inside it.
     void insertsOnLinesOfTheirOwn() {

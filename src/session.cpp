@@ -246,6 +246,9 @@ bool Session::moveAside() {
 }
 
 void Session::scheduleSave() {
+    // A scratch pad never writes; its timer is not even connected.
+    if (m_kind == Kind::Scratch)
+        return;
     // At most SaveDelayMs after the first change, however busy the keys are.
     if (!m_timer.isActive())
         m_timer.start(SaveDelayMs);

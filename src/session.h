@@ -91,6 +91,9 @@ public:
     // second calc, which never saves on purpose, is not counted.
     bool saveFailed() const { return m_failing || m_cannotSave; }
     bool cannotSaveThisRun() const { return m_cannotSave; }
+    // True while a change waits to be written (or a failed write to be
+    // tried again).
+    bool saveScheduled() const { return m_timer.isActive(); }
 
     static QStringList modes();
 

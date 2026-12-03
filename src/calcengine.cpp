@@ -1020,7 +1020,8 @@ bool CalcEngine::paste(const QString &text) {
         bool numeratorOk = false, denominatorOk = false;
         const Real numerator = Real::parse(f.captured(2), &numeratorOk);
         const Real denominator = Real::parse(f.captured(3), &denominatorOk);
-        if (!m_fPrecedence || !numeratorOk || !denominatorOk || denominator.isZero())
+        if (!m_fPrecedence || !numeratorOk || !denominatorOk || denominator.isZero()
+            || denominator > Real(1000000))
             return false;
         Real value = numerator / denominator;
         if (f.captured(1) == QLatin1String("-"))
@@ -1624,8 +1625,10 @@ void CalcEngine::processCommand(int op) {
         break;
 
     case IDC_RECALL:
-        m_currentVal = m_memoryValue;
+        // A finished run of functions such as √(9) becomes its history entry
+        // with its own value first, as for π (PR #5 review).
         checkAndAddLastBinOpToHistory();
+        m_currentVal = m_memoryValue;
         displayNum();
         break;
 

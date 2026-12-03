@@ -6,7 +6,7 @@ const QList<Template> &all() {
     static const QList<Template> list = {
         {QStringLiteral("Price per unit"), QStringLiteral("unit price per kg compare Grundpreis Preis pro Kilo"),
          {QStringLiteral("price = 4.99 €"), QStringLiteral("amount = 500 g"), QStringLiteral("price / amount in €/kg")}},
-        {QStringLiteral("Markup in percent"), QStringLiteral("margin surcharge Aufschlag Prozent"),
+        {QStringLiteral("Markup in percent"), QStringLiteral("surcharge Aufschlag Prozent"),
          {QStringLiteral("cost = 80 €"), QStringLiteral("markup = 25 %"), QStringLiteral("cost + markup")}},
         {QStringLiteral("Discount"), QStringLiteral("sale reduction percent off Rabatt Nachlass"),
          {QStringLiteral("price = 120 €"), QStringLiteral("discount = 15 %"), QStringLiteral("price - discount")}},

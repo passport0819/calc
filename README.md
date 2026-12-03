@@ -91,7 +91,8 @@ newlines work too; the last line's result is printed) and exits 0, or says
 why not and exits 1. `calc --quick` asks for a calculation in the Omarchy
 menu's text field, shows the result there and copies it on request. Neither
 opens a window, touches the saved session, goes online or asks the AI;
-exchange rates are the ones Calc fetched last. A line the notepad would ask
+exchange rates are the ones Calc fetched last, or before Calc's first
+fetch the ones libqalculate ships with, which can be months old. A line the notepad would ask
 about (`1,000`, `2026-12-24 - 10 days`) is not guessed: Calc says it can be
 read two ways.
 

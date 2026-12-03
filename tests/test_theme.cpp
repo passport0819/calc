@@ -111,10 +111,19 @@ private slots:
                 continue;
             }
             QVERIFY2(muted != QColor(c.muted), c.name);
-            // Only as far as needed: one step less would fall short.
-            QVERIFY2(qMin(onBackground, onSurface) < 4.65,
-                     qPrintable(QStringLiteral("%1: %2 is more than needed (%3)").arg(c.name, muted.name())
-                                    .arg(qMin(onBackground, onSurface))));
+            // Only as far as needed: one step less would fall short. A step
+            // is one colour value back towards the theme's grey in every
+            // channel that moved.
+            const QColor original(c.muted);
+            auto back = [](int now, int was) { return now == was ? now : now + (was > now ? 1 : -1); };
+            const QColor oneLess(back(muted.red(), original.red()), back(muted.green(), original.green()),
+                                 back(muted.blue(), original.blue()));
+            const double lessOnBackground = Theme::contrast(oneLess, theme.background());
+            const double lessOnSurface = Theme::contrast(oneLess, theme.surface());
+            QVERIFY2(qMin(lessOnBackground, lessOnSurface) < 4.5,
+                     qPrintable(QStringLiteral("%1: %2 is more than needed (%3 still reaches %4)")
+                                    .arg(c.name, muted.name(), oneLess.name())
+                                    .arg(qMin(lessOnBackground, lessOnSurface))));
             // Lighter on a dark theme, darker on a light one.
             QVERIFY2(c.dark ? muted.lightnessF() > QColor(c.muted).lightnessF()
                             : muted.lightnessF() < QColor(c.muted).lightnessF(), c.name);
@@ -122,6 +131,23 @@ private slots:
         // The formula itself: black on white is 21 : 1, a colour on itself 1 : 1.
         QCOMPARE(qRound(Theme::contrast(QColor("#000000"), QColor("#ffffff")) * 100), 2100);
         QCOMPARE(Theme::contrast(QColor("#777777"), QColor("#777777")), 1.0);
+    }
+
+    // PR #5 review: where neither the foreground nor the colour of the
+    // theme's side (white for a dark theme) reaches 4.5 : 1, as on a middle
+    // grey, the grey goes the other way, which does reach it.
+    void greyTextTakesTheOtherSideWhenNeeded() {
+        const QColor ground("#777777");
+        QVERIFY(Theme::contrast(QColor(Qt::white), ground) < 4.5);
+        QVERIFY(Theme::contrast(QColor(Qt::black), ground) >= 4.5);
+        const QColor dark = Theme::readable(QColor("#707070"), {ground}, QColor("#ffffff"), true);
+        QVERIFY2(Theme::contrast(dark, ground) >= 4.5,
+                 qPrintable(QStringLiteral("%1 gives %2").arg(dark.name()).arg(Theme::contrast(dark, ground))));
+        // The same for a light theme on a ground where black falls short.
+        const QColor light = Theme::readable(QColor("#606060"), {QColor("#595959")}, QColor("#000000"), false);
+        QVERIFY2(Theme::contrast(light, QColor("#595959")) >= 4.5,
+                 qPrintable(QStringLiteral("%1 gives %2").arg(light.name())
+                                .arg(Theme::contrast(light, QColor("#595959")))));
     }
 
     void roundingFollowsHyprlandReloadsOnly() {

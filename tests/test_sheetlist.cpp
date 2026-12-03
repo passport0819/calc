@@ -242,6 +242,13 @@ private slots:
             programmer.press(key);
         QCOMPARE(sheets.programmer()->entryText(0), QString("F + 1 = 10"));
         QCOMPARE(sheets.programmer()->entries().value(0).toMap().value("note").toString(), QString("HEX"));
+        // PR #5 review: a binary result as the display shows it, padded to
+        // whole groups of four.
+        programmer.setRadix(2);
+        for (const QString &key : {"1", "0", "1", "+", "1", "="})
+            programmer.press(key);
+        QCOMPARE(programmer.display(), QString("0110"));
+        QCOMPARE(sheets.programmer()->entries().value(1).toMap().value("result").toString(), programmer.display());
         QCOMPARE(sheets.forMode("simple"), sheets.simple());
         QCOMPARE(sheets.forMode("converter"), sheets.converter());
         QCOMPARE(sheets.forMode("standard"), nullptr);
