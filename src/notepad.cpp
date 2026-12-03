@@ -2896,15 +2896,30 @@ QStringList Notepad::importedLines(const QString &text) const {
         static const QRegularExpression dayWord(
             QStringLiteral("(?<![\\p{L}\\p{N}_])(?:today|heute|tomorrow|morgen|yesterday|gestern)(?![\\p{L}\\p{N}_])"),
             QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        // Only what is calculated (no comment), a line going on from the
+        // lines above it in its block, and a name as a whole word, as
+        // long as it still names a line counting from today (CodeRabbit).
         QStringList names;
+        bool blockCounts = false;
         for (int i = 0; i < lines.size(); ++i) {
-            const QString lower = lines.at(i).toLower();
-            bool counts = dayWord.match(lines.at(i)).hasMatch();
+            if (lines.at(i).trimmed().isEmpty())
+                blockCounts = false;
+            const QString part = calculatedPart(lines.at(i));
+            bool counts = dayWord.match(part).hasMatch() || (blockCounts && aboveUse(part) != AboveUse::None);
             for (int n = 0; n < names.size() && !counts; ++n)
-                counts = lower.contains(names.at(n));
+                counts = QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
+                                                .arg(QRegularExpression::escape(names.at(n))),
+                                            QRegularExpression::CaseInsensitiveOption
+                                                | QRegularExpression::UseUnicodePropertiesOption)
+                             .match(part)
+                             .hasMatch();
             fromToday << counts;
+            blockCounts = blockCounts || counts;
             const QString name = other.m_lines.value(i).toMap().value("name").toString().toLower();
-            if (counts && !name.isEmpty())
+            if (name.isEmpty())
+                continue;
+            names.removeAll(name);
+            if (counts)
                 names << name;
         }
     }

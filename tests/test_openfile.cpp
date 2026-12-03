@@ -205,6 +205,28 @@ private slots:
                                      "deadline - 24.12.2026"));
     }
 
+    // CodeRabbit on that: what counts from today is the calculated part
+    // (no comment), a line going on from the line above, and a name as a
+    // whole word as long as it still names a line counting from today.
+    void whatCountsFromToday() {
+        writeBytes(m_dir.filePath("today.txt"), "today + 1 day  Saturday, January 2, 2027\n"
+                                                "+ 1 day  Sunday, January 3, 2027\n"
+                                                "\n"
+                                                "24.12.2026 + 1 day # today  Monday, December 28, 2026\n"
+                                                "deadline = today + 6 weeks  Friday, January 1, 2027\n"
+                                                "deadline = 24.12.2026\n"
+                                                "deadline + 1 day  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("today.txt")), QString());
+        QCOMPARE(pad.text(), QString("today + 1 day\n"
+                                     "+ 1 day\n"
+                                     "\n"
+                                     "24.12.2026 + 1 day # today  Monday, December 28, 2026\n"
+                                     "deadline = today + 6 weeks\n"
+                                     "deadline = 24.12.2026\n"
+                                     "deadline + 1 day  Friday, January 1, 2027"));
+    }
+
     // Pull request 5 (cubic): a note with the word "rates" beside a line
     // that calculates with no currency does not make the column calc's.
     void aNoteAboutRatesIsNoRateLine() {
