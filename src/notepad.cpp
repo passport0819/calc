@@ -1510,10 +1510,12 @@ bool Notepad::writeSettings(const std::function<void(QJsonObject &root)> &change
     // same moment would both read the old file, and the later one would
     // write its old state over what the other just saved (pull request 5).
     // The lock is held for a few milliseconds; a window that does not get
-    // it saves nothing and says so, like any save that failed.
+    // it saves nothing and says so, like any save that failed. Where no
+    // lock file can be made (a folder that cannot be written, a full disk)
+    // the save goes on without one and fails or works as it would.
     QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
     QLockFile lock(m_settingsPath + QStringLiteral(".lock"));
-    if (!lock.tryLock(s_settingsLockWait)) {
+    if (!lock.tryLock(s_settingsLockWait) && lock.error() == QLockFile::LockFailedError) {
         qWarning("calc: cannot lock %s, settings are not saved", qPrintable(m_settingsPath));
         return false;
     }

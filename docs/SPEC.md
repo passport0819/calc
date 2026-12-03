@@ -230,7 +230,14 @@ as main-row keys. Both Return and Enter mean `=`.
   over what the file says. Before a line goes to the AI, and when the AI
   settings open, the window reads the switch again: a switch turned off in
   another window holds before anything is sent. An unreadable file or a
-  switch that is no true or false means off, as at the start.
+  switch that is no true or false means off, as at the start; a save of
+  something else writes such a switch as off, also when the window was on
+  before the file became so (only switching on in the settings turns it
+  on). Reading, changing and writing is one step under
+  `settings.json.lock` (held for milliseconds), so two windows saving at
+  the same moment never write an old state over each other; a window that
+  does not get the lock within 2 s saves nothing and shows the save as
+  failed.
 - A further window keeps its AI answers in memory only; `ai-cache.json` is
   not written there (F-020).
 - Unsaved session (0.12.1, F-021): while `session.json` cannot be written
@@ -239,7 +246,8 @@ as main-row keys. Both Return and Enter mean `=`.
   default for Enter and Esc, or "Close anyway").
 - Rates and further windows (0.12.1, F-022): before an automatic fetch of a
   stale source, the table reads the shared cache again and takes rates that
-  another window fetched meanwhile instead of asking the source.
+  another window fetched meanwhile instead of asking the source, unless
+  they are of an earlier day than the rates in use.
 - Very large currency amounts (0.12.1, F-010): from 1e30 on an amount shows
   in e-notation without the currency's decimals ("1.25e+35 BTC").
 - Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit like
@@ -1209,7 +1217,9 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   that is complete where Windows completes a history line
   (`calculationDone` of the engines; "=" and a finished run of functions):
   Simple's into Simple's sheet shown, Scientific's into Scientific's,
-  although they share the engine; notepad lines into neither. Date, Finance
+  although they share the engine; notepad lines into neither. A binary
+  result of Programmer is padded to whole groups of four as in the display
+  ("101 + 1 = 0110"). Date, Finance
   and the converter have no "=": "Add to list" in the bar, Ctrl+Enter, Enter
   (Date and the converter: only while the window's key handler has the
   keyboard, not a date field or list, whose Enter opens it; Finance: Enter
@@ -1288,8 +1298,9 @@ before (date or calculation), since they could be a subtraction or a
 division. A typed day its month does not have ("2026-02-31", "31.02.2026") is
 refused: "“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 month" → February 28).
 "read as" shows the dates the words stand for ("2026-11-13 + 3 days"). A
-word alone stays a note ("Heute" as a heading). Not supported: parentheses
-around dates, weekdays, "in 3 Tagen", converting a difference ("… in
+word alone stays a note ("Heute" as a heading). Parentheses around one
+date alone change nothing ("(2026-12-24) + 1 day", "(heute) + 3 Tage").
+Not supported: weekdays, "in 3 Tagen", converting a difference ("… in
 weeks"), and a date with a time. A difference line keeps its
 number of days for names below. After midnight every line is calculated
 again with the new day (also lines above the one changed). A date from the
@@ -1312,10 +1323,14 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
   results; CSV is not read back (it opens as text). A column beside a
   line calc asks about is taken off only when one answer gives exactly
   that result ("1,000  7" keeps its 7), and a date or a number of days
-  beside a date line is taken off even when "today" has moved on since,
-  when it is of the kind the line gives (a date beside a line that gives a
+  beside a date line that counts from today (a word for a day in it, or
+  the name of such a line above) is taken off even when "today" has moved
+  on since; fixed dates give the same on every day, so there only calc's
+  own result is taken off ("24.12.2026 - 23.12.2026  999 days" keeps its
+  999 days). The column must be of the kind the line gives (a date beside a line that gives a
   date, days beside one that gives days; "24.12.2026  14 days" keeps its
-  14 days). Trying the answers goes through the sheet each time, so the
+  14 days). A note with the word "rates" marks calc's column only beside
+  a line that calculates with exchange rates. Trying the answers goes through the sheet each time, so the
   tries of one file have a budget (`NotepadImport::MaxAnswerTryLines`,
   500,000 lines gone through; 1,000 to 5,000 rows with a question each
   open in 5 to 6 s, before: 2,000 rows 66 s); a row beyond it keeps its
@@ -2035,7 +2050,8 @@ Grey text (`theme.muted`, since 0.12.0, G216; the user's choice "help
 automatically") reaches the WCAG contrast of 4.5 : 1 on the window's
 background and on menus and lists (`lighter_background`, `theme.surface`):
 where the theme's grey falls short, `Theme::readable` mixes it towards the
-theme's foreground (towards white or black where even that falls short)
+theme's foreground (towards white or black where even that falls short,
+and to the other of the two on a middle grey ground where only that reaches it)
 only as far as it takes; where it is enough, the theme's grey stays exactly.
 In a black theme #7a7a7a on #1a1a1a (4.05 : 1) becomes about
 #828282. The theme's red is not changed.

@@ -516,3 +516,27 @@
   6 skipped.
 - Next: package, push as a pull request.
 - Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.0: review comments on pull request 5 (cubic 27, CodeRabbit app 4)
+
+- Every comment checked against the code at 5fc2bd0. Confirmed and fixed,
+  each test red first: 24. Declined with a reason: 7.
+- f0a39db notepad: settings saved under a lock file; a broken AI switch is
+  written as off; opening a file takes a date column off only beside a line
+  counting from today, a "rates" note counts only beside a rate line; a
+  date in parentheses calculates; the new-day test checks the line above.
+  Declined: more than 20 rounds when opening (a chain needs one round, test
+  added), trailing spaces before the result column.
+- 7e1a4e9 engines: grey text tries the other of black and white; older
+  rates of another window are not taken; "margin" no longer finds the
+  markup template; README on the rates of --eval; no save timer in a
+  further window; binary sheet results padded; pasted fraction up to a
+  denominator of 1,000,000; MR after a function keeps the history value.
+- 3dc1fcc UI: accessible name of a sheet row says the base; tab titles are
+  plain text; bridge scripts with Windows line ends; test setup resets the
+  notepad; four help lines; the 0.11.1 script checks the keyboard.
+  Declined (measured): row menu after Ctrl+PgDn, F10 over the result menu,
+  pointer over the template menu, Programmer keys at 500 px (SPEC rule).
+- Next: `build/triple.sh v0130l`, push to release/0.13.0, answer and
+  resolve the threads, merge, package.
+- Resume: `build/triple.sh <tag>` to re-check.
