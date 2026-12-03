@@ -186,6 +186,52 @@ private slots:
                                      "today - 24.12.2026  Friday, January 1, 2027"));
     }
 
+    // Pull request 5 (cubic): a calculation with fixed dates gives the same
+    // number of days on every day, so a column beside it that calc does not
+    // get stays; only a line that counts from today (a word for a day, or a
+    // name of such a line) may have been saved on another day.
+    void fixedDatesKeepAColumnThatIsNoResult() {
+        writeBytes(m_dir.filePath("fixed.txt"), "24.12.2026 - 23.12.2026  999 days\n"
+                                                "24.12.2026 + 1 Tag  Friday, January 1, 2027\n"
+                                                "24.12.2026 - 1.12.2026  23 days\n"
+                                                "deadline = today + 6 weeks  Friday, January 1, 2027\n"
+                                                "deadline - 24.12.2026  8 days\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("fixed.txt")), QString());
+        QCOMPARE(pad.text(), QString("24.12.2026 - 23.12.2026  999 days\n"
+                                     "24.12.2026 + 1 Tag  Friday, January 1, 2027\n"
+                                     "24.12.2026 - 1.12.2026\n"
+                                     "deadline = today + 6 weeks\n"
+                                     "deadline - 24.12.2026"));
+    }
+
+    // Pull request 5 (cubic): a note with the word "rates" beside a line
+    // that calculates with no currency does not make the column calc's.
+    void aNoteAboutRatesIsNoRateLine() {
+        writeBytes(m_dir.filePath("rates.txt"), "2 + 2  10  (rates are stale)\n"
+                                                "2 + 2  4  (rates are stale)\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("rates.txt")), QString());
+        QCOMPARE(pad.text(), QString("2 + 2  10  (rates are stale)\n2 + 2"));
+    }
+
+    // Pull request 5 (cubic, not confirmed): rows are decided again after a
+    // row above got its column back, at most 20 times. A chain of names
+    // needs one round, however long: a row that got its column back has no
+    // value, and every row counting on it fails in the same calculation.
+    void aLongChainOfNamesKeepsItsColumns() {
+        QByteArray chain = "rowa = 1  2\n";
+        const int rows = 26;
+        for (int i = 1; i < rows; ++i)
+            chain += "row" + QByteArray(1, char('a' + i)) + " = row" + QByteArray(1, char('a' + i - 1)) + " + 1  "
+                     + QByteArray::number(i + 1) + "\n";
+        writeBytes(m_dir.filePath("chain.txt"), chain);
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("chain.txt")), QString());
+        chain.chop(1);
+        QCOMPARE(pad.text(), QString::fromUtf8(chain));
+    }
+
     // Review calc-2026-12-03-reaudit F-020: a file with a question in every
     // row held the window for minutes (2,000 rows: 66 s), each try of an
     // answer going through the sheet. The tries of a file have a budget of

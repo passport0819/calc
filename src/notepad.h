@@ -202,6 +202,10 @@ public:
     void restoreState(const QJsonObject &state);
     QString settingsPath() const { return m_settingsPath; }
     bool settingsSaved() const { return m_settingsSaved; }
+    // How long a save waits for the settings file while another window
+    // saves (milliseconds); tests set it to 0.
+    static int settingsLockWait() { return s_settingsLockWait; }
+    static void setSettingsLockWait(int milliseconds) { s_settingsLockWait = milliseconds; }
 
     // The AI fallback; without a client (tests, calc --ai-bench) there is none.
     void setAi(AiClient *client);
@@ -484,6 +488,7 @@ private:
     int m_slotBase = 0;
     QString m_settingsPath;
     bool m_settingsSaved = true;
+    static inline int s_settingsLockWait = 2000;
     QMap<QString, QString> m_always;
     // A notepad of its own for exportAllText, made at its first use.
     mutable std::unique_ptr<Notepad> m_exporter;

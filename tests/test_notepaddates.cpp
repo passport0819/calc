@@ -232,8 +232,42 @@ private slots:
         RateTable::setToday(before.addDays(1));
         pad.edit(text + " =", int(text.size()) + 2);
         const QString after = result(pad, 1);
+        // The line above the change shows the new day (pull request 5,
+        // cubic: "3 days" alone holds on both days).
+        const QString deadline = result(pad, 0);
         RateTable::setToday(before);
         QCOMPARE(after, QString("3 days"));
+        QCOMPARE(deadline, QString("Tuesday, November 17, 2026"));
+    }
+
+    // Pull request 5 (cubic): parentheses around a date alone change
+    // nothing: the line asked about "(2026-12-24)" and answered "a date"
+    // calculates with it.
+    void aDateInParentheses_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("typed") << "(2026-12-24) + 1 day" << "Friday, December 25, 2026";
+        QTest::newRow("dotted") << "(24.12.2026) + 1 Tag" << "Friday, December 25, 2026";
+        QTest::newRow("word") << "(heute) + 3 Tage" << "Monday, November 16, 2026";
+        QTest::newRow("both") << "(24.12.2026) - (heute)" << "41 days";
+        QTest::newRow("second") << "today - (24.12.2026)" << "-41 days";
+    }
+    void aDateInParentheses() {
+        QFETCH(QString, text);
+        QFETCH(QString, result);
+        Notepad pad(settings());
+        pad.setText(text);
+        if (state(pad) == QLatin1String("question"))
+            pad.answer(0, "date", "date", false);
+        QCOMPARE(state(pad), QString("ok"));
+        QCOMPARE(NotepadDateTests::result(pad), result);
+    }
+    // A word for a day in parentheses beside other words stays what it was.
+    void aWordInParenthesesIsNoDate() {
+        Notepad pad(settings());
+        pad.setText("Einkauf (heute)\n(heute)");
+        QCOMPARE(state(pad, 0), QString("note"));
+        QCOMPARE(state(pad, 1), QString("note"));
     }
 
     // Internal review 0.13.0 (I-03): leading zeros do not make an amount large.

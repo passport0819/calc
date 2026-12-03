@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLockFile>
 #include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -2734,6 +2735,78 @@ private slots:
         Notepad last(settings);
         QCOMPARE(last.rememberedKeys(), QStringList({"comma3"}));
         QVERIFY(!last.aiEnabled());
+    }
+
+    // Pull request 5 (cubic, CodeRabbit): reading the file, changing one
+    // setting and writing it is one step under a lock file, so two windows
+    // saving at the same moment never write an old state over each other.
+    // While another window holds the lock nothing is written; the next
+    // save that gets it writes what is still owed.
+    void aSaveWaitsForTheOtherWindowsSave() {
+        QTemporaryDir dir;
+        const QString settings = dir.filePath("settings.json");
+        Notepad main(settings);
+        main.setAiEnabled(false);
+        const auto fileSays = [&settings] {
+            QFile file(settings);
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
+        };
+        QCOMPARE(fileSays().value("ai").toObject().value("enabled"), QJsonValue(false));
+        Notepad scratch(settings);
+        const int wait = Notepad::settingsLockWait();
+        Notepad::setSettingsLockWait(0);
+        {
+            // The other window is in the middle of its save.
+            QLockFile other(settings + ".lock");
+            QVERIFY(other.tryLock(0));
+            scratch.setText("1,000 + 1");
+            scratch.answer(0, "comma3", "decimal", true);
+            QVERIFY(!scratch.settingsSaved());
+            QVERIFY(!fileSays().value("freetext").toObject().value("always").toObject().contains("comma3"));
+        }
+        Notepad::setSettingsLockWait(wait);
+        scratch.setText("1.000 + 1");
+        scratch.answer(0, "dot3", "thousands", true);
+        QVERIFY(scratch.settingsSaved());
+        QCOMPARE(fileSays().value("ai").toObject().value("enabled"), QJsonValue(false));
+        // No lock file stays behind.
+        QVERIFY(!QFile::exists(settings + ".lock"));
+    }
+
+    // Pull request 5 (CodeRabbit): a switch that became unreadable while
+    // this window was on ("false" in quotes, typed by hand) is never
+    // written back as "on" by a save of something else: it might mean
+    // "off". Switching on in the settings still does it.
+    void aBrokenSwitchIsNeverRepairedToOn_data() {
+        QTest::addColumn<QByteArray>("file");
+        QTest::newRow("in quotes") << QByteArray(R"({"ai": {"enabled": "false"}, "version": 1})");
+        QTest::newRow("no object") << QByteArray(R"({"ai": false, "version": 1})");
+        QTest::newRow("no JSON") << QByteArray("{\"ai\": {\"enabled\": fal");
+    }
+    void aBrokenSwitchIsNeverRepairedToOn() {
+        QFETCH(QByteArray, file);
+        QTemporaryDir dir;
+        const QString settings = dir.filePath("settings.json");
+        Notepad pad(settings);
+        QVERIFY(pad.aiEnabled());
+        {
+            QFile out(settings);
+            QVERIFY(out.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(out.write(file), file.size());
+        }
+        const auto switchInFile = [&settings] {
+            QFile in(settings);
+            return in.open(QIODevice::ReadOnly)
+                       ? QJsonDocument::fromJson(in.readAll()).object().value("ai").toObject().value("enabled")
+                       : QJsonValue();
+        };
+        pad.setText("1,000 + 1");
+        pad.answer(0, "comma3", "decimal", true);
+        QCOMPARE(switchInFile(), QJsonValue(false));
+        QVERIFY(!pad.aiEnabled());
+        pad.setAiEnabled(true);
+        QCOMPARE(switchInFile(), QJsonValue(true));
+        QVERIFY(pad.aiEnabled());
     }
 
     // 0.12.1 (F-020): a further window keeps nothing when it closes, also

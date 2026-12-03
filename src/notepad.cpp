@@ -9,6 +9,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLockFile>
 #include <QRegularExpression>
 #include <QQuickTextDocument>
 #include <QSaveFile>
@@ -1505,6 +1506,17 @@ bool Notepad::saveSettings(const std::function<void(QJsonObject &root)> &change)
 // a window never writes its old state of the switch (or of an "always"
 // answer) over what another window saved; then it takes that state over.
 bool Notepad::writeSettings(const std::function<void(QJsonObject &root)> &change) {
+    // Reading, changing and writing is one step: two windows saving at the
+    // same moment would both read the old file, and the later one would
+    // write its old state over what the other just saved (pull request 5).
+    // The lock is held for a few milliseconds; a window that does not get
+    // it saves nothing and says so, like any save that failed.
+    QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
+    QLockFile lock(m_settingsPath + QStringLiteral(".lock"));
+    if (!lock.tryLock(s_settingsLockWait)) {
+        qWarning("calc: cannot lock %s, settings are not saved", qPrintable(m_settingsPath));
+        return false;
+    }
     // Read again, so keys this calc does not know (written by hand or by a
     // newer calc) are kept; a file that cannot be read is never written
     // over, only moved aside first.
@@ -1512,16 +1524,20 @@ bool Notepad::writeSettings(const std::function<void(QJsonObject &root)> &change
     QJsonObject root = readSettings(&ok);
     if (!ok && !moveSettingsAside())
         return false;
+    // A switch that is there but is no true or false, or a file that cannot
+    // be read, might mean "off" (loadSettings()): it is written as off, also
+    // when this window was on before the file became so (pull request 5).
+    // Only switching on in the settings (the change below) turns it on.
+    const bool switchBroken = !ok || (root.contains("ai") && !root.value("ai").isObject())
+                              || (root.value("ai").toObject().contains("enabled")
+                                  && !root.value("ai").toObject().value("enabled").isBool());
     QJsonObject ai = root.value("ai").toObject();
-    // A switch the file does not have, or not as true or false (or a file
-    // that could not be read), is written as this window has it: off after
-    // such a file (loadSettings()), so a file never turns into "on" without
-    // the owner's say.
-    const bool switchReadable = ok && (!root.contains("ai") || root.value("ai").isObject())
-                                && ai.value("enabled").isBool();
+    // A switch the file does not have is written as this window has it.
     // This window's switch that a failed save did not write yet is written
     // now; an "on" never over an "off" another window saved meanwhile.
-    if (!switchReadable || (m_aiSwitchUnsaved && (!m_aiEnabled || ai.value("enabled").toBool())))
+    if (switchBroken)
+        ai.insert("enabled", false);
+    else if (!ai.contains("enabled") || (m_aiSwitchUnsaved && (!m_aiEnabled || ai.value("enabled").toBool())))
         ai.insert("enabled", m_aiEnabled);
     root.insert("ai", ai);
     QJsonObject freetext = root.value("freetext").toObject();
@@ -1539,7 +1555,6 @@ bool Notepad::writeSettings(const std::function<void(QJsonObject &root)> &change
     if (change)
         change(root);
 
-    QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
     QSaveFile file(m_settingsPath);
     if (!file.open(QIODevice::WriteOnly)) {
         qWarning("calc: cannot save %s", qPrintable(m_settingsPath));
@@ -2870,10 +2885,30 @@ QStringList Notepad::importedLines(const QString &text) const {
     // A date line saved on another day: "today" has moved on, so the date
     // or the number of days beside it is calc's all the same (F-002), when
     // it is of the kind the line gives: a date for a date, days for days.
-    // A duration the user wrote beside a date stays (reaudit F-019).
-    const auto dateResult = [](const QVariantMap &map, const QString &result) {
+    // A duration the user wrote beside a date stays (reaudit F-019). Only
+    // a line that counts from today can have moved on: a word for a day in
+    // it, or the name of such a line above. Fixed dates give the same on
+    // every day, so there the result itself decides (pull request 5).
+    QList<bool> fromToday;
+    {
+        static const QRegularExpression dayWord(
+            QStringLiteral("(?<![\\p{L}\\p{N}_])(?:today|heute|tomorrow|morgen|yesterday|gestern)(?![\\p{L}\\p{N}_])"),
+            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        QStringList names;
+        for (int i = 0; i < lines.size(); ++i) {
+            const QString lower = lines.at(i).toLower();
+            bool counts = dayWord.match(lines.at(i)).hasMatch();
+            for (int n = 0; n < names.size() && !counts; ++n)
+                counts = lower.contains(names.at(n));
+            fromToday << counts;
+            const QString name = other.m_lines.value(i).toMap().value("name").toString().toLower();
+            if (counts && !name.isEmpty())
+                names << name;
+        }
+    }
+    const auto dateResult = [&fromToday](int line, const QVariantMap &map, const QString &result) {
         static const QRegularExpression days(QStringLiteral("^-?\\d+ days?$"));
-        if (!map.value("dateLine").toBool())
+        if (!map.value("dateLine").toBool() || !fromToday.value(line))
             return false;
         if (map.contains("date"))
             return QLocale(QLocale::English, QLocale::UnitedStates)
@@ -2909,7 +2944,7 @@ QStringList Notepad::importedLines(const QString &text) const {
                 const QString state = map.value("state").toString();
                 // A date line answered "a date" may have been saved on
                 // another day (CodeRabbit: "2026-12-24 - today").
-                if (state == QLatin1String("ok") && (map.value("result").toString() == result || dateResult(map, result)))
+                if (state == QLatin1String("ok") && (map.value("result").toString() == result || dateResult(line, map, result)))
                     return true;
                 if (state == QLatin1String("question") && tryAnswers(depth + 1))
                     return true;
@@ -2933,9 +2968,12 @@ QStringList Notepad::importedLines(const QString &text) const {
             const bool same = state == QLatin1String("ok") && map.value("result").toString() == split.result;
             // Rates change from day to day, and a line the AI read is not
             // understood without it; calc's own note says the row was its.
-            const bool rates = state == QLatin1String("ok") && split.note.contains(QLatin1String("rates"));
+            // A rate note only counts beside a line that calculates with
+            // rates ("2 + 2  10  (rates are stale)" keeps its 10).
+            const bool rates = state == QLatin1String("ok") && split.note.contains(QLatin1String("rates"))
+                               && !map.value("rates").toString().isEmpty();
             const bool ai = split.note.startsWith(QLatin1String("AI read as: "));
-            const bool dated = state == QLatin1String("ok") && dateResult(map, split.result);
+            const bool dated = state == QLatin1String("ok") && dateResult(i, map, split.result);
             // A question: calc calculates the line once it is answered.
             const bool asks = !same && state == QLatin1String("question") && answerGives(i, split.result);
             if (!same && !rates && !ai && !dated && !asks) {

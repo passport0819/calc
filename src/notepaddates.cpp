@@ -143,6 +143,18 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         tokens << t;
     }
 
+    // Parentheses around one date or word alone change nothing: "(heute)
+    // + 3 Tage", "(2026-12-24) + 1 day" (pull request 5).
+    for (int k = 1; k + 1 < tokens.size(); ++k) {
+        const Token &t = tokens.at(k);
+        if ((t.kind == Kind::Date || t.kind == Kind::Word) && tokens.at(k - 1).typed == QLatin1String("(")
+            && tokens.at(k + 1).typed == QLatin1String(")")) {
+            tokens.removeAt(k + 1);
+            tokens.removeAt(k - 1);
+            --k;
+        }
+    }
+
     auto isOp = [&tokens](int at) {
         if (at < 0 || at >= tokens.size())
             return true; // the start and the end of the line count as one
