@@ -145,6 +145,12 @@ private slots:
         QCOMPARE(m_startPages, qsizetype(1));
         QCOMPARE(textOf("modeTitle"), QString("Finance"));
         QVERIFY(find("key_fincalc"));
+        // 0.11.3: the keyboard starts in the first field, so an amount can
+        // be typed at once.
+        QTRY_COMPARE(focusName(), QString("field_compound_principal"));
+        type("12");
+        QCOMPARE(m_finance->inputs().value("compound.principal").toString(), QString("12"));
+        m_finance->clear();
         setMode("programmer");
         QCOMPARE(m_session->mode(), QString("programmer"));
         setMode("finance");
@@ -158,6 +164,7 @@ private slots:
     // From the navigation pane (right after Date calculation) and by Alt+5.
     void switchesByNavigationAndAltFive() {
         setMode("scientific");
+        fill(Finance::Loan, {});
         click(find("key_nav"));
         QTRY_VERIFY(find("nav_finance"));
         QQuickItem *date = find("nav_date");
@@ -174,13 +181,31 @@ private slots:
         QTRY_VERIFY(!overlayBusy());
         QCOMPARE(mode(), QString("finance"));
         QCOMPARE(textOf("modeTitle"), QString("Finance"));
-        QCOMPARE(focusName(), QString("keyHandler"));
+        // 0.11.3: the keyboard is in the first field of the calculation
+        // shown; what is typed goes there.
+        QTRY_COMPARE(focusName(), QString("field_loan_amount"));
+        type("1500");
+        QCOMPARE(m_finance->inputs().value("loan.amount").toString(), QString("1500"));
 
         press(Qt::Key_2, Qt::AltModifier);
         QCOMPARE(mode(), QString("scientific"));
+        QCOMPARE(focusName(), QString("keyHandler"));
         press(Qt::Key_5, Qt::AltModifier);
         QCOMPARE(mode(), QString("finance"));
         QVERIFY(find("key_fincalc"));
+        // What was typed is still there, and the cursor is behind it.
+        QTRY_COMPARE(focusName(), QString("field_loan_amount"));
+        type("0");
+        QCOMPARE(m_finance->inputs().value("loan.amount").toString(), QString("15000"));
+        // The help opens from the field (F1), and Escape closes it.
+        QObject *help = root()->findChild<QObject *>("help");
+        QVERIFY(help);
+        press(Qt::Key_F1);
+        QTRY_VERIFY(help->property("visible").toBool());
+        press(Qt::Key_Escape);
+        QTRY_VERIFY(!help->property("visible").toBool());
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_finance->inputs().value("loan.amount").toString(), QString("15000"));
         // Alt+5 works from a field too, and from Finance Alt+4 goes on.
         m_finance->setCalculation(Finance::Loan);
         settle();
@@ -191,6 +216,187 @@ private slots:
         QCOMPARE(focusName(), QString("keyHandler"));
         press(Qt::Key_5, Qt::AltModifier);
         QCOMPARE(mode(), QString("finance"));
+        QTRY_COMPARE(focusName(), QString("field_loan_amount"));
+        m_finance->clear();
+        unfocus();
+    }
+
+    // 0.11.3: in a wide window the plan year by year stands to the right of
+    // the fields and the result; in a narrow one below them, as before.
+    void planBesideTheFieldsWhenWide() {
+        setMode("finance");
+        unfocus();
+        auto rect = [&](const char *name) {
+            QQuickItem *item = find(name);
+            return item ? item->mapRectToScene(QRectF(0, 0, item->width(), item->height())) : QRectF();
+        };
+        auto said = [](const QRectF &r) {
+            return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+        };
+        resize(760, 640);
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "12"}, {"loan.years", "2"}});
+        QVERIFY(m_finance->ok());
+        settle();
+        QRectF plan = rect("financePlan");
+        QRectF copy = rect("key_financeplancopy");
+        QRectF picker = rect("key_fincalc");
+        QRectF result = rect("financeResult");
+        QRectF assumption = rect("financeAssumption");
+        QVERIFY(plan.isValid() && copy.isValid() && picker.isValid() && result.isValid() && assumption.isValid());
+        // To the right of the fields, from the top of the page, in the window.
+        QVERIFY2(plan.left() >= picker.right() + 8, qPrintable(said(plan) + " / " + said(picker)));
+        QVERIFY2(plan.top() < result.top(), qPrintable(said(plan) + " / " + said(result)));
+        QVERIFY2(plan.right() <= 760 - 8, qPrintable(said(plan)));
+        QVERIFY2(plan.width() >= 240, qPrintable(said(plan)));
+        QVERIFY2(copy.left() >= picker.right() + 8 && copy.bottom() <= plan.top(), qPrintable(said(copy)));
+        // What the calculation assumes stays at the left, under the result.
+        QVERIFY2(assumption.right() <= picker.right() + 0.5 && assumption.top() > result.bottom(),
+                 qPrintable(said(assumption)));
+        QVERIFY(!flick()->property("interactive").toBool());
+        checkGeometry("760x640, loan over 2 years");
+        // A plan longer than the window: the page scrolls to its end.
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "5"}, {"loan.years", "60"}});
+        settle();
+        QVERIFY(flick()->property("interactive").toBool());
+        plan = rect("financePlan");
+        const QRectF page = flick()->mapRectToScene(QRectF(0, 0, flick()->width(), flick()->height()));
+        QVERIFY2(qAbs(page.top() + flick()->property("contentHeight").toReal() - plan.bottom() - 8) <= 16,
+                 qPrintable(QString("content %1, plan %2").arg(flick()->property("contentHeight").toReal()).arg(said(plan))));
+        checkGeometry("760x640, loan over 60 years", true);
+        // Scrolled to the plan's end, the fields and the result are still
+        // where they were: only the plan moves.
+        const QRectF pickerAtTop = rect("key_fincalc");
+        const QRectF resultAtTop = rect("financeResult");
+        flick()->setProperty("contentY", flick()->property("contentHeight").toReal() - flick()->height());
+        settle();
+        QVERIFY2(rect("financePlan").bottom() <= 640, qPrintable(said(rect("financePlan"))));
+        QCOMPARE(rect("key_fincalc"), pickerAtTop);
+        QCOMPARE(rect("financeResult"), resultAtTop);
+        QCOMPARE(rect("financeAssumption").left(), pickerAtTop.left());
+        QVERIFY2(rect("financeAssumption").bottom() <= 640, qPrintable(said(rect("financeAssumption"))));
+        // A window too low for the fields and the result scrolls them too.
+        resize(760, 300);
+        flick()->setProperty("contentY", 100);
+        settle();
+        QVERIFY2(rect("key_fincalc").top() < pickerAtTop.top() - 50, qPrintable(said(rect("key_fincalc"))));
+        resize(760, 640);
+        flick()->setProperty("contentY", 0);
+        settle();
+        QCOMPARE(rect("key_fincalc"), pickerAtTop);
+        // No plan (depreciation): nothing at the right, the page fits.
+        fill(Finance::Depreciation, {{"depreciation.cost", "12000"}, {"depreciation.residual", "2000"},
+                                     {"depreciation.life", "5"}});
+        settle();
+        QVERIFY(!find("financePlan"));
+        checkGeometry("760x640, depreciation");
+
+        // Narrow: the plan below the result and its rows, the assumption last.
+        resize(400, 640);
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "12"}, {"loan.years", "2"}});
+        settle();
+        plan = rect("financePlan");
+        picker = rect("key_fincalc");
+        assumption = rect("financeAssumption");
+        const QRectF lastRow = rect("financeRow_1");
+        QVERIFY(plan.isValid() && lastRow.isValid());
+        QVERIFY2(qAbs(plan.left() - picker.left()) <= 0.5, qPrintable(said(plan)));
+        QVERIFY2(plan.top() > lastRow.bottom(), qPrintable(said(plan) + " / " + said(lastRow)));
+        QVERIFY2(assumption.top() > plan.bottom(), qPrintable(said(assumption) + " / " + said(plan)));
+        checkGeometry("400x640, loan over 2 years");
+        m_finance->clear();
+        unfocus();
+    }
+
+    // 0.11.4: scrolled past, the plan's column titles stay at the top of
+    // the page, each over its column, beside the fields and below them.
+    void planTitlesStayWhenScrolling_data() {
+        QTest::addColumn<int>("width");
+        QTest::newRow("beside the fields") << 760;
+        QTest::newRow("below the result") << 400;
+    }
+    void planTitlesStayWhenScrolling() {
+        QFETCH(int, width);
+        setMode("finance");
+        unfocus();
+        resize(width, 640);
+        fill(Finance::Loan, {{"loan.amount", "10000"}, {"loan.rate", "5"}, {"loan.years", "60"}});
+        QVERIFY(m_finance->ok());
+        settle();
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        const auto named = [this](const QString &name) {
+            QList<QQuickItem *> items;
+            for (QQuickItem *item : allItems())
+                if (item->objectName() == name && item->isVisible())
+                    items << item;
+            return items;
+        };
+        const auto said = [](const QRectF &r) {
+            return QString("%1,%2 %3x%4").arg(r.x()).arg(r.y()).arg(r.width()).arg(r.height());
+        };
+        // At the top the plan shows its own titles and nothing is pinned.
+        QVERIFY(!find("financePlanHead"));
+        const QList<QQuickItem *> cells = named("financePlanCell");
+        QCOMPARE(cells.size(), 62 * 4);
+        QStringList titles;
+        for (int i = 0; i < 4; ++i)
+            titles << cells.at(i)->property("text").toString();
+        QCOMPARE(titles.at(0), QString("Year"));
+
+        // Scrolled into the plan: the titles are at the top of the page.
+        const QRectF page = scene(flick());
+        const qreal last = flick()->property("contentHeight").toReal() - flick()->height();
+        // Not yet where the plan's own titles are still in view.
+        const qreal planTop = scene(find("financePlan")).top() - page.top();
+        QVERIFY2(planTop + 150 < last, qPrintable(QString("%1 of %2").arg(planTop).arg(last)));
+        if (planTop > 20) {
+            flick()->setProperty("contentY", planTop - 10);
+            settle();
+            QVERIFY(!find("financePlanHead"));
+        }
+        flick()->setProperty("contentY", planTop + 150);
+        settle();
+        QQuickItem *head = find("financePlanHead");
+        QVERIFY(head);
+        const QRectF bar = scene(head);
+        QVERIFY2(qAbs(bar.top() - page.top()) <= 0.5, qPrintable(said(bar) + " / " + said(page)));
+        // Nothing of the rows under it shows through.
+        QCOMPARE(head->property("color").value<QColor>().alpha(), 255);
+        QVERIFY(head->z() > 0);
+        const QList<QQuickItem *> pinned = named("financePlanHeadCell");
+        QCOMPARE(pinned.size(), 4);
+        for (int i = 0; i < 4; ++i) {
+            QCOMPARE(pinned.at(i)->property("text").toString(), titles.at(i));
+            // Over its column: the sides of the cells of a row below.
+            const QRectF title = scene(pinned.at(i));
+            const QRectF below = scene(cells.at(4 * 30 + i));
+            QVERIFY2(qAbs(title.left() - below.left()) <= 0.5 && qAbs(title.right() - below.right()) <= 0.5,
+                     qPrintable(said(title) + " / " + said(below)));
+            QVERIFY2(bar.adjusted(-0.5, -0.5, 0.5, 0.5).contains(title), qPrintable(said(title) + " / " + said(bar)));
+            QCOMPARE(pinned.at(i)->property("color"), cells.at(i)->property("color"));
+            // As large as the titles in the plan.
+            QCOMPARE(pinned.at(i)->property("fontInfo").value<QJSValue>().property("pixelSize").toInt(),
+                     cells.at(i)->property("fontInfo").value<QJSValue>().property("pixelSize").toInt());
+        }
+        checkGeometry(QString("%1x640, titles pinned").arg(width), true);
+
+        // At the plan's end they are still there, above the last years, and
+        // lie over nothing that comes after the plan.
+        flick()->setProperty("contentY", last);
+        settle();
+        head = find("financePlanHead");
+        QVERIFY(head);
+        QVERIFY2(qAbs(scene(head).top() - page.top()) <= 0.5, qPrintable(said(scene(head))));
+        const QRectF total = scene(cells.at(4 * 61));
+        QVERIFY2(total.top() >= scene(head).bottom() && total.bottom() <= 640, qPrintable(said(total)));
+        const QRectF assumption = scene(find("financeAssumption"));
+        QVERIFY2(!assumption.intersects(scene(head)), qPrintable(said(assumption) + " / " + said(scene(head))));
+
+        // Back at the top: the plan's own titles again.
+        flick()->setProperty("contentY", 0);
+        settle();
+        QVERIFY(!find("financePlanHead"));
+        m_finance->clear();
+        unfocus();
     }
 
     // Tab walks menu button → calculation list → fields → menu button; the
@@ -404,6 +610,8 @@ private slots:
         QTest::addColumn<int>("height");
         QTest::newRow("320x500") << 320 << 500;
         QTest::newRow("400x640") << 400 << 640;
+        // 0.11.3: wide, with the plan beside the fields.
+        QTest::newRow("760x640") << 760 << 640;
     }
 
     void fitsTheWindow() {
@@ -591,6 +799,11 @@ private slots:
             QVERIFY2(*ends.second - *ends.first <= 0.75,
                      qPrintable(QString("baselines of one row differ by %1").arg(*ends.second - *ends.first)));
         }
+        // 0.11.2: every amount is on one line here, so every row is as high
+        // as the header's (a smaller amount left its row twice as high).
+        const qreal headerHeight = cells.first()->parentItem()->height();
+        for (QQuickItem *cell : cells)
+            QCOMPARE(cell->parentItem()->height(), headerHeight);
         // F-002 (review of 0.10.3): the scroll bar lies right of the plan.
         QObject *bar = root()->findChild<QObject *>("financeScrollBar");
         if (bar && bar->property("visible").toBool()) {
@@ -670,6 +883,10 @@ private slots:
         settle();
         const qreal row = qRound(m_theme->fontSize() * 1.6);
         QCOMPARE(f->property("contentY").toReal(), row * 3);
+        // 0.11.2: the bar shows while the wheel turns (to a scroll bar, a
+        // view moved by hand does not scroll), and lets go a moment later.
+        QVERIFY(bar->property("active").toBool());
+        QTRY_VERIFY(!bar->property("active").toBool());
         f->setProperty("contentY", 0);
         settle();
         unfocus();
@@ -710,7 +927,10 @@ private slots:
                     financeKeys += line + "\n";
             }
         }
-        QCOMPARE(titles.last(), QString("Finance"));
+        // Finance is the last mode; the sheets of the modes follow (0.12.0).
+        QCOMPARE(titles.at(titles.size() - 2), QString("Finance"));
+        QCOMPARE(titles.last(), QString("Sheets and the converter's list"));
+        QVERIFY(financeKeys.contains("Enter, Ctrl+Enter"));
         QVERIFY(everywhere.contains("Alt+1 … Alt+6") && everywhere.contains("Finance"));
         QVERIFY(financeKeys.contains("Tab / Shift+Tab") && financeKeys.contains("Ctrl+C"));
         // F-006: and the keys of 0.10.2.

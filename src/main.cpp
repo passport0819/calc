@@ -27,8 +27,10 @@
 #include "datecalc.h"
 #include "finance.h"
 #include "keepontop.h"
+#include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
+#include "quickeval.h"
 #include "ratetable.h"
 #include "session.h"
 #include "theme.h"
@@ -38,7 +40,7 @@ namespace {
 
 // The one place that names calc's version: "calc --version" prints it and
 // Qt hands it on (QCoreApplication::applicationVersion()).
-constexpr char Version[] = "0.11.1";
+constexpr char Version[] = "0.13.0";
 
 // Termination signals end calc the way closing its window does, so the
 // session is written and the lock released (logout, pkill, Ctrl+C, a closed
@@ -107,15 +109,24 @@ void raise(QQuickWindow *window) {
 
 int main(int argc, char *argv[]) {
     // Before anything else: no window, and the session is not touched.
+    // "--new-window" (0.12.0, G214; Super+Calculator): a further window
+    // beside the first, empty, that keeps nothing.
+    bool newWindow = false;
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--version") == 0 || std::strcmp(argv[i], "-v") == 0) {
             std::printf("calc %s\n", Version);
             return 0;
         }
+        if (std::strcmp(argv[i], "--new-window") == 0)
+            newWindow = true;
     }
 
     // Command line tools for the AI fallback; no window.
     if (const int code = runAiCommand(argc, argv); code >= 0)
+        return code;
+    // 0.13.0 (E17): "--eval" and "--quick" for the desktop search; no
+    // window, no session, no network, no AI.
+    if (const int code = runQuickCommand(argc, argv); code >= 0)
         return code;
 
     QGuiApplication app(argc, argv);
@@ -124,8 +135,10 @@ int main(int argc, char *argv[]) {
     quitOnTerminationSignals(&app);
 
     // Matches the window to calc.desktop, so the compositor (Wayland app_id)
-    // and the launcher pick up the installed icon.
-    app.setDesktopFileName("calc");
+    // and the launcher pick up the installed icon. A further window has an
+    // app_id of its own, so Hyprland's "focus the calc window" rule of the
+    // Calculator key keeps finding the first one.
+    app.setDesktopFileName(newWindow ? "calc-scratch" : "calc");
     app.setWindowIcon(QIcon::fromTheme("calc"));
 
     QQuickStyle::setStyle("Material");
@@ -147,9 +160,18 @@ int main(int argc, char *argv[]) {
     // Before the session, which saves it when it is destroyed.
     Notepad notepad;
     notepad.setCalculator(&calc);
+    // A further window keeps nothing, also no AI answer (F-020).
+    notepad.setAiCacheKept(!newWindow);
     QObject::connect(&rates, &RateTable::ratesChanged, &notepad, &Notepad::ratesChanged);
+    // Past midnight "today" and the age of the rates move on without a key.
+    QObject::connect(&rates, &RateTable::dayChanged, &notepad, &Notepad::ratesChanged);
     // After the engines, so it is destroyed (and writes) while they still exist.
-    Session session(&calc, &programmer, &converter);
+    Session session(&calc, &programmer, &converter, {},
+                    newWindow ? Session::Kind::Scratch : Session::Kind::Normal);
+    if (newWindow)
+        qInfo("calc: a further window (--new-window): it starts empty and is not saved");
+    // The tabs of the other modes and the converter's list (0.12.0).
+    ModeSheets sheets(&calc, &programmer, &datecalc, &finance, &converter);
 
     // Only one calc: a second start brings the running one to the front
     // and quits.
@@ -160,6 +182,7 @@ int main(int argc, char *argv[]) {
     }
 
     session.attachNotepad(&notepad);
+    session.attachSheets(&sheets);
     // Lines calc does not understand go (masked) to a model at OpenRouter.
     AiClient ai;
     notepad.setKeyStore(&AiKey::load, &AiKey::store);
@@ -179,6 +202,7 @@ int main(int argc, char *argv[]) {
     context->setContextProperty("finance", &finance);
     context->setContextProperty("session", &session);
     context->setContextProperty("notepad", &notepad);
+    context->setContextProperty("sheets", &sheets);
     context->setContextProperty("keepOnTop", &keepOnTop);
     engine.load(QUrl("qrc:/Main.qml"));
     if (engine.rootObjects().isEmpty())

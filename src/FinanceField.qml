@@ -17,6 +17,8 @@ T.TextField {
     objectName: "field_" + key.replace(".", "_")
     text: finance.inputs[key] ?? ""
     onTextEdited: finance.setInput(key, text)
+    // 0.12.0: Enter puts the calculation shown into the sheet shown.
+    onAccepted: if (ApplicationWindow.window) ApplicationWindow.window.keepCalculation()
 
     activeFocusOnTab: true
     hoverEnabled: true

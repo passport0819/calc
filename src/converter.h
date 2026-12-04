@@ -109,6 +109,9 @@ public:
     bool isCurrency() const { return m_category == Currency; }
     QString ratesDate() const;
     QString ratesStatus() const;
+    // "offline", "outdated" or empty: what ratesStatus() says, as one word
+    // for the note of a kept conversion (F-012).
+    QString ratesState() const;
     bool ratesLoading() const;
     QString currencyRatio() const { return m_currencyRatio; }
 

@@ -1,0 +1,73 @@
+# calc 0.11.3 in the window: the keyboard starts in the first field of the
+# Finance page, and a wide window has the plan year by year beside the
+# fields. (Its other changes are in 0.10.0-notepad.txt: one Ctrl+Z for what
+# a menu wrote, arrow down in the suggestions, "als Dau", the menu of a
+# plain number.) bin/ui-probe tools/ui-probe/0.11.3.txt
+
+# Alt+5 from the notepad: the amount can be typed at once.
+mode standard
+set @finance calculation 1
+key 5+alt
+expect @root mode finance
+check @root activeFocusItem.objectName === "field_loan_amount"
+type 10000
+expect field_loan_amount text 10000
+key Tab
+type 12
+key Tab
+type 2
+expect financeResult text 470.73
+# The help opens from a field with F1; Escape closes it.
+key F1
+expect help visible true
+key Esc
+expect help visible false
+# Away and back by the menu: what was typed is there, the cursor behind it.
+mode scientific
+check @root activeFocusItem.objectName === "keyHandler"
+click key_nav
+click nav_finance
+check @root activeFocusItem.objectName === "field_loan_amount"
+type 0
+expect field_loan_amount text 100000
+key Backspace
+expect financeResult text 470.73
+
+# 400 px wide: the plan below the result, as before.
+check financeFlick !page.sideBySide && planPart.x === column.x && planPart.y > column.y + column.height
+check financeFlick assumption.y > planPart.y + planPart.height
+shot narrow
+
+# 760 px wide: the plan to the right of the fields, from the top of the
+# page; what the calculation assumes stays under the result.
+size 760 640
+check financeFlick page.sideBySide && planPart.x >= column.x + column.width + 8 && planPart.y === column.y && column.y === 8
+check financeFlick planPart.x + planPart.width <= page.width - 8 && planPart.width >= 240
+check financeFlick assumption.x === column.x && assumption.y > column.y + column.height
+expect financeFlick interactive false
+shot wide
+# A loan over 40 years beside the fields: the plan scrolls, three rows a
+# notch, and the fields and the result stay where they are.
+click field_loan_years
+key a+ctrl
+type 40
+expect financeFlick interactive true
+wheel financeFlick -1
+expect financeFlick contentY 57
+check financeFlick page.leftStays && column.y === 8 + 57
+check key_fincalc mapToItem(flick, 0, 0).y === 8
+shot wide-40-years
+wheel financeFlick 1
+# A calculation without a plan: nothing at the right.
+set @finance calculation 3
+absent financePlan
+shot wide-depreciation
+
+# Closed in Finance and started again: the keyboard is in the first field.
+size 400 640
+set @finance calculation 1
+restart
+expect @root mode finance
+check @root activeFocusItem.objectName === "field_compound_principal"
+type 5000
+expect field_compound_principal text 5000

@@ -15,12 +15,30 @@ Item {
     property bool trigSecond: false
     property bool trigHyperbolic: false
 
+    // F10 opens the "⋯" menu (0.12.1).
+    function openSheetMenu() { sheetBar.openMenu() }
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         const wasOpen = trigFlyout.visible || functionFlyout.visible
         trigFlyout.close()
         functionFlyout.close()
         return wasOpen
     }
+
+    // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
+    // Ctrl+PgUp/PgDn) and its check for an open question.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+    function addSheet() { sheetBar.addSheet() }
+    function closeCurrentSheet() { sheetBar.closeCurrentSheet() }
+    function reopenSheet() { sheetBar.reopenSheet() }
+    function stepSheet(step) { sheetBar.stepSheet(step) }
+    // As many rows of calculations as the page has room for besides its keys.
+    // Where the number ends on the page: the history sheet of a narrow
+    // window starts below it, so the number stays in view (0.12.0: the
+    // sheets above it moved it down).
+    readonly property real numberBottom: numberDisplay.y + numberDisplay.height + 4
+    readonly property int tapeRows: Math.max(1, Math.min(4, Math.floor(page.height / 200)))
 
     function subscript(n) {
         const digits = "₀₁₂₃₄₅₆₇₈₉"
@@ -50,11 +68,32 @@ Item {
         anchors.margins: 4
         spacing: 4
 
+        // 0.12.0: the sheets of this mode and the calculations of the one
+        // shown, newest at the bottom.
+        SheetBar {
+            id: sheetBar
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.scientific
+            mode: "scientific"
+        }
+        SheetTape {
+            id: sheetTape
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.scientific
+            bar: sheetBar
+            rows: page.tapeRows
+            hint: qsTr("Calculations finished with = are listed here")
+        }
+
         NumberDisplay {
             Layout.fillWidth: true
             Layout.preferredHeight: Math.round(Math.max(theme.fontSize * 5, Math.min(theme.fontSize * 11, page.height * 0.2)))
             id: numberDisplay
-            expression: calc.expression
+            // A note about the last key ("No simple fraction") stands in the
+            // expression line until the next key (FEAT-007).
+            expression: calc.note !== "" ? calc.note : calc.expression
             value: calc.display
             onMenuRequested: (position) => page.displayMenuRequested(numberDisplay, position)
         }
@@ -243,7 +282,7 @@ Item {
         preferredWidth: theme.fontSize * 22
 
         contentItem: KeyPad {
-            implicitHeight: Math.round(theme.fontSize * 6)
+            implicitHeight: Math.round(theme.fontSize * 9)
             columns: 3
             engine: calc
             keys: [
@@ -252,7 +291,11 @@ Item {
                 {c: "ceil", t: "⌈x⌉", n: qsTr("Ceiling")},
                 {c: "rand", t: "rand", n: qsTr("Random")},
                 {c: "dms", t: "→dms", n: qsTr("Degrees minutes seconds")},
-                {c: "degrees", t: "→deg", n: qsTr("Degrees")}
+                {c: "degrees", t: "→deg", n: qsTr("Degrees")},
+                // FEAT-007: the number as a fraction and back (F), and its
+                // prime factors in the expression line (Shift+F).
+                {c: "frac", t: "a/b", n: qsTr("Fraction")},
+                {c: "primes", t: "primes", n: qsTr("Prime factors")}
             ]
             onActivated: (command) => {
                 calc.press(command)

@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <algorithm>
 #include <cmath>
 #include <unistd.h>
 
@@ -203,7 +204,7 @@ void Theme::reload() {
     color(m_background, colors, {}, {"background"});
     color(m_surface, colors, {}, {"lighter_background", "selection"});
     color(m_foreground, colors, {}, {"foreground"});
-    color(m_muted, colors, {}, {"muted", "dark_foreground"});
+    color(m_themeMuted, colors, {}, {"muted", "dark_foreground"});
     color(m_accent, colors, {}, {"accent"});
     color(m_selection, colors, {}, {"selection"});
     color(m_error, colors, {}, {"red", "color1"});
@@ -221,6 +222,66 @@ void Theme::reload() {
     if (int(width) != m_borderWidth) { m_borderWidth = int(width); any = true; }
     if (int(size) != m_fontSize && size >= 6) { m_fontSize = int(size); any = true; }
 
+    // G216: grey text stands on the window and on menus and lists.
+    const QColor muted = readable(m_themeMuted, {m_background, m_surface}, m_foreground, m_dark);
+    if (muted != m_muted) { m_muted = muted; any = true; }
+
     if (any)
         emit changed();
+}
+
+namespace {
+
+double luminance(const QColor &color) {
+    auto channel = [](double c) { return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4); };
+    return 0.2126 * channel(color.redF()) + 0.7152 * channel(color.greenF()) + 0.0722 * channel(color.blueF());
+}
+
+QColor mixed(const QColor &from, const QColor &to, double t) {
+    auto part = [t](int a, int b) { return int(std::lround(a + (b - a) * t)); };
+    return QColor(part(from.red(), to.red()), part(from.green(), to.green()), part(from.blue(), to.blue()));
+}
+
+bool reaches(const QColor &text, const QList<QColor> &grounds, double minimum) {
+    for (const QColor &ground : grounds)
+        if (Theme::contrast(text, ground) < minimum)
+            return false;
+    return true;
+}
+
+} // namespace
+
+double Theme::contrast(const QColor &a, const QColor &b) {
+    const double la = luminance(a), lb = luminance(b);
+    return (std::max(la, lb) + 0.05) / (std::min(la, lb) + 0.05);
+}
+
+QColor Theme::readable(const QColor &text, const QList<QColor> &grounds, const QColor &toward, bool dark,
+                       double minimum) {
+    if (reaches(text, grounds, minimum))
+        return text;
+    // Towards the foreground, which the theme made to be read; where even
+    // that falls short, towards white (dark theme) or black (light theme),
+    // and where even that falls short (a middle grey ground), the other way.
+    const QColor side = dark ? QColor(Qt::white) : QColor(Qt::black);
+    const QColor other = dark ? QColor(Qt::black) : QColor(Qt::white);
+    const QColor target = reaches(toward, grounds, minimum) ? toward
+                          : reaches(side, grounds, minimum) || !reaches(other, grounds, minimum) ? side
+                                                                                                 : other;
+    if (!reaches(target, grounds, minimum))
+        return target;
+    // The smallest step that reaches it: halve the interval, then make sure
+    // the rounding to whole colour values did not fall back below.
+    double low = 0, high = 1;
+    for (int i = 0; i < 30; ++i) {
+        const double middle = (low + high) / 2;
+        (reaches(mixed(text, target, middle), grounds, minimum) ? high : low) = middle;
+    }
+    double t = high;
+    QColor result = mixed(text, target, t);
+    while (!reaches(result, grounds, minimum) && t < 1) {
+        t = std::min(1.0, t + 1.0 / 255);
+        result = mixed(text, target, t);
+    }
+    return result;
 }

@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.11.1.
+This spec describes calc 0.13.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -40,10 +40,22 @@ src/finance.{h,cpp}      Finance: compound interest, loan payment, savings plan,
 src/notepad.{h,cpp}      Standard mode since 0.4.0: the notepad of calculations
                          (lines, names, questions, what the keys do).
 src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV (0.10.0).
+src/notepadimport.{h,cpp} A text or Markdown file read back as notepad lines (0.13.0, E15).
+src/notepadtemplates.{h,cpp} The formula templates of "Insert template …" (0.13.0, E14).
+src/notepaddates.{h,cpp} Date arithmetic in the notepad (0.13.0, E16).
+src/quickeval.{h,cpp}    calc --eval and calc --quick, without a window (0.13.0, E17).
 src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
 src/qalc.{h,cpp}         The bridge to libqalculate (linked in, GPL-2.0-or-later).
-src/session.{h,cpp}      What survives closing calc; the single-window lock.
+src/session.{h,cpp}      What survives closing calc; the single-window lock;
+                         a further window that keeps nothing (0.12.0).
+src/sheetlist.{h,cpp}    The sheets of one mode other than Standard, each a
+                         list of finished calculations, and their exports (0.12.0).
+src/modesheets.{h,cpp}   One SheetList per mode and the converter's list;
+                         fills them from the engines and the pages (0.12.0).
+src/SheetBar.qml, src/SheetTape.qml
+                         The tabs and "⋯" menu above a mode's page, and the
+                         list of the sheet shown (0.12.0).
 src/keepontop.{h,cpp}    "Keep on top" (0.8.0): hyprctl on Hyprland, the window hint on X11.
 src/main.cpp             Wiring: context properties theme, translator, calc,
                          programmer, converter, datecalc, finance, session,
@@ -60,6 +72,11 @@ tests/test_ui_finance.cpp, tests/test_ui_simple.cpp
 tests/uiwindow.h         What the three UI test classes share (0.11.1): the
                          window built as main() builds it, and the helpers
                          that click and type.
+tests/test_ui_probe.cpp  The UI probe (0.11.2): plays a script against the
+                         real window offscreen and prints what it shows
+                         (`bin/ui-probe script.txt`; the instructions are
+                         listed at the top of the file). The scripts in
+                         tools/ui-probe/ walk through what a version changed.
 tools/probe/             calc-probe: the engines on the command line, for checks.
 bin/package              Builds the Arch package (pkgbuild/) from a `git archive`
                          of the committed state (since 0.8.0); bin/install runs
@@ -151,7 +168,10 @@ as main-row keys. Both Return and Enter mean `=`.
   notepad's text and its "this time" answers by line text). A file without it
   (0.3.0) opens an empty notepad; the version number stays 1. Since the
   sheets (G154) the file is version 2 and `notepad` holds every sheet (see
-  "Sheets"); version 1 files are still read. A restored
+  "Sheets"); version 1 files are still read. Since 0.12.0 it is version 3
+  with `sheets` (the other modes' sheets and the converter's list, see
+  "Sheets in the other modes"); version 2 files open with one empty
+  "Sheet 1" in each mode. A restored
   value is the stored value exactly, and Scientific's rules depend on that
   value alone (see "Scientific mode"), so nothing changes with a restart.
   Since 0.11.1 the window's mode is the session's (`readonly property string
@@ -174,14 +194,70 @@ as main-row keys. Both Return and Enter mean `=`.
   lock held by a running calc is never taken (also one on another machine
   sharing the home folder, as long as the share supports file locking; on
   NFS without locking it can be).
+- Further windows (0.12.0, G214): `calc --new-window` (Super+Calculator in
+  Hyprland) opens a window beside a running calc, also a third or more. It
+  starts in Standard with nothing in it, reads no `session.json`, takes no
+  lock, writes nothing, never asks another calc to come forward and is not
+  asked itself (`Session::Kind::Scratch`). Its title is "Calc (scratch)",
+  its Wayland app_id `calc-scratch`, and the top bar says "not saved", so
+  the Calculator key's rule that focuses a window with class or title
+  "calc" still finds the first window. The settings (the AI, the "always"
+  answers) and the rate cache are not part of the session and are the same
+  there. It prints "calc: a further window (--new-window): it starts empty
+  and is not saved".
+- Without a window (0.13.0, E17, G234): `calc --eval <text>` and
+  `calc --quick` (`src/quickeval.cpp`), handled before the GUI starts. The
+  text is calculated by a `Notepad` of its own whose settings and AI cache
+  live in a temporary folder (no AI, nothing of the window's notepad read),
+  with a `RateTable` that is never started and reads a copy of
+  `rates.json` and `rates-market.json` from calc's state folder in that
+  temporary folder, so libqalculate's rate files are written there and not
+  into the state folder. The time limit per line is 3 s. `--eval` prints
+  the last line's result and exits 0, or "calc: <why>" on stderr and
+  exits 1. `--quick` runs `omarchy menu input Calculate`, then `omarchy
+  menu select Result "<text> = <result>" "Copy result" "Calculate again"`;
+  a last line with a question (two readings) gives "this can be read two
+  ways; calc's notepad asks which is meant" (G236);
+  the result row or "Copy result" pipes the result into `wl-copy`. A menu
+  that cannot start or crashes gives "calc: cannot show the Omarchy menu
+  (<program>)" and exit 1; Esc in the menu ends with exit 0. The time
+  limit is put back afterwards. The
+  commands can be replaced with `CALC_QUICK_MENU` and `CALC_QUICK_COPY`
+  (tests).
+- Shared settings (0.12.1, release audit F-019): every save of
+  `settings.json` reads the file again and changes only what was changed in
+  that window (the switch, one "always" answer); afterwards the window takes
+  over what the file says. Before a line goes to the AI, and when the AI
+  settings open, the window reads the switch again: a switch turned off in
+  another window holds before anything is sent. An unreadable file or a
+  switch that is no true or false means off, as at the start; a save of
+  something else writes such a switch as off, also when the window was on
+  before the file became so (only switching on in the settings turns it
+  on). Reading, changing and writing is one step under
+  `settings.json.lock` (held for milliseconds), so two windows saving at
+  the same moment never write an old state over each other; a window that
+  does not get the lock within 2 s saves nothing and shows the save as
+  failed.
+- A further window keeps its AI answers in memory only; `ai-cache.json` is
+  not written there (F-020).
+- Unsaved session (0.12.1, F-021): while `session.json` cannot be written
+  (`Session::saveFailed`), the top bar shows "not saved" in the error colour
+  with a tooltip; closing tries once more and then asks ("Keep open", the
+  default for Enter and Esc, or "Close anyway").
+- Rates and further windows (0.12.1, F-022): before an automatic fetch of a
+  stale source, the table reads the shared cache again and takes rates that
+  another window fetched meanwhile instead of asking the source, unless
+  they are of an earlier day than the rates in use.
+- Very large currency amounts (0.12.1, F-010): from 1e30 on an amount shows
+  in e-notation without the currency's decimals ("1.25e+35 BTC").
 - Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit like
   closing the window (the session is written, the lock released); a second
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.11.1" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.13.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.11.1".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.13.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -520,10 +596,12 @@ fit.
     "31/12/2026", "2026-02-01", also after a label or in parentheses).
     Until 0.9.0 these were quietly two divisions (0.000246791707798618) or
     two subtractions (2,023). The answers are the calculation ("1 ÷ 2 ÷
-    2026", "2026 − 02 − 01") or "a date"; the notepad calculates no dates,
-    so a date is an error that says where to go: "“1/2/2026” is a date:
-    dates are calculated in Date calculation (Alt+4), not in the notepad"
-    (never a number, and nothing the AI is asked about). With spaces ("1 /
+    2026", "2026 − 02 − 01") or "a date"; since 0.13.0 a line answered "a
+    date" is calculated as one (see "Dates in the notepad"), and a date
+    used in nothing that dates allow is an error ("“1/2/2026” is a date:
+    add or subtract days, weeks, months or years"; never a number, and
+    nothing the AI is asked about). Dates with dots ("24.12.2026") are
+    dates without a question. With spaces ("1 /
     2 / 2026"), a part that does not exist ("13/13/2026", "2026-13-01"),
     one digit in the ISO form ("2026-2-1") or more glued on ("1/2/2026/2")
     the line divides and subtracts as always.
@@ -809,6 +887,11 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
 Answers: "this time" holds for that line (by its text, saved in the session);
 "always" holds for every line and is kept in
 `$XDG_CONFIG_HOME/calc/settings.json` (`freetext.always`, 0600).
+Since 0.11.4 an answer given for one line shows under that line's reading
+like an "always" one, as "this line: …  ✕", and the click takes it back for
+that line (`Notepad::unanswer`): the line asks again, or goes by the
+"always" answer where there is one. Before, such an answer could only be
+left behind by changing the line's text.
 
 ### Keys
 
@@ -849,7 +932,9 @@ it (`Notepad::completions`, the list in `StandardPage.qml`):
   "Euro", "Dollar"), percent and amounts in words ("Prozent", "Millionen"),
   functions ("sqrt", "Wurzel aus", "sin") and calc's own words ("Summe",
   "Mittel" and their other forms, "prev", "vorher") and, only behind a
-  conversion word and after the units, the ways to show a result ("Bruch",
+  conversion word and after the units (behind "as" and "als" before the
+  units, since 0.11.3: "1,5 h als Da" offers "Dauer" first, "1,5 h in Da"
+  "days"), the ways to show a result ("Bruch",
   "Dauer", "hexadezimal", "binär", "fraction", "duration", "hexadecimal",
   "binary"; see "Show as …"). No abbreviations such
   as "km": too short to be worth a list. A test checks every word against
@@ -872,13 +957,14 @@ it (`Notepad::completions`, the list in `StandardPage.qml`):
   "vorher" in any calculation.
 - Keys, only while the list is shown: Tab and Enter take the marked entry
   (the first until an arrow was pressed; the user's choice in 0.10.1, it was
-  Tab only before an arrow); ↓ and ↑ choose (round the list, ↑ first goes
-  to the last); Esc closes only the list and leaves text and cursor as they
+  Tab only before an arrow); ↓ and ↑ choose (round the list; the first ↓ goes
+  to the second entry, the first being marked already, since 0.11.3; ↑ first
+  goes to the last); Esc closes only the list and leaves text and cursor as they
   are, so Esc and then Enter makes a new line after a word as typed. With
   the list closed Enter makes a new line as always. A key with Ctrl, Alt, Meta or Shift and every
   other key types as always; typing on filters the list. A click on an entry
-  takes it. Taking one replaces the word by the entry (two Ctrl+Z steps, as
-  with the keys that rewrite part of a line).
+  takes it. Taking one replaces the word by the entry, and one Ctrl+Z
+  gives back the letters as typed (since 0.11.3; two steps before).
 - The list is not a popup: it never takes the keyboard and is none of the
   window's overlays; Esc through the window (`closeTopPopup`) closes it too.
   It closes when the cursor leaves the word (moving the cursor never opens
@@ -958,15 +1044,25 @@ mm/h, so a speed is offered no lengths). A line that already has such a
 conversion is also offered "Decimal", the plain number without it. Each
 entry shows the result it gives and is only there when calc calculates one
 that differs from what the line shows and from the entries before it; at
-most 12 entries. Choosing one writes the conversion into the line as text
+most 12 entries. Since 0.11.4 the menu is as wide as its longest entry
+needs (at least 19 times the font size, at most the page less 8 px) and
+shows every result whole: where even that is too narrow the result gets
+smaller, down to 0.7 of the menu's size, and past that goes onto a second
+line (64 binary digits at 320 px); never "…" (before, 16 digits were cut
+in the middle). Choosing one writes the conversion into the line as text
 ("5 km" becomes "5 km in mi"): after what the line calculates, in front of
 a comment, in place of a conversion that is already there and of a trailing
 "=". "5 in cm" answered as inches converts "5 in": a new unit goes behind
 the "in" ("5 in in mm"), and no plain number is offered. The line's "this
 time" answers go with its new text, so "1,000 m" answered as thousands
 becomes "1,000 m in mm" = 1,000,000 mm without asking again
-(`Notepad::useShowAs`). The line is then read and calculated like any typed line, and Ctrl+Z
-takes it back (two steps where something was replaced, as with the keys).
+(`Notepad::useShowAs`). The line is then read and calculated like any typed line, and one Ctrl+Z
+takes it back and leaves what was typed (since 0.11.3: what a menu, the
+suggestion list or a rewriting key writes is one undo step of its own,
+`Notepad::writeAsOneStep`; before, a conversion written right behind typed
+text went back together with the typing, and a replacement took two steps).
+A plain number offers no units, also when "a number before 'in' is in
+inches" is answered for always (since 0.11.3).
 No menu for a line without a finished result or one the AI read. A line
 "Summe" or "Mittel" offers the units of its kind too (since 0.10.1; before,
 "Copy result" alone): "Summe" under "30 min" and "90 min" offers "s",
@@ -990,7 +1086,9 @@ Above the notepad a bar holds the notepad's menu ("⋯", at the right):
   1.5.csv” is there already. Replace it?", "Keep it" or "Replace") before
   it writes: the dialog only asked about the name it saw, and whether the
   system's dialog asks about a name it gave its own ending is not known.
-  Replacing a file the dialog already asked about may be asked twice. Files are UTF-8 without a byte order
+  Replacing a file the dialog already asked about may be asked twice. Since
+  0.11.2 Enter is the question's "Replace" and Escape its "Keep it"; an Enter
+  still held down from the file dialog (a repeated key) answers nothing. Files are UTF-8 without a byte order
   mark and are written whole or not at all (`Notepad::saveExport`).
 - Only a finished result is in the result column (state `ok`). A line that
   is an error, a question, being asked about or half typed (`partial`) has
@@ -1034,7 +1132,8 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
 - Close: "⋯" → "Close sheet" or Ctrl+W. A sheet with text in it is closed
   only after a popup asked ("Close “…”? Ctrl+Shift+T brings it back while
   calc is open.", "Keep it" /
-  "Close sheet", Escape keeps it); an empty one (spaces and empty lines
+  "Close sheet", Escape keeps it, and since 0.11.2 Enter closes it, unless
+  the key is one held down); an empty one (spaces and empty lines
   only) closes at once. The last sheet cannot be closed (the menu item is
   disabled, Ctrl+W does nothing). Closing the sheet shown shows the next
   one, or the one before at the end.
@@ -1093,8 +1192,162 @@ keeps them all (`Notepad::sheets`, `currentSheet`, `switchSheet`,
   that knows only version 1, so going back to an older calc loses no sheet
   (it starts with an empty notepad, the sheets stay in the .broken file).
 
+### Sheets in the other modes (0.12.0, G210 to G213)
+
+Simple, Scientific, Programmer, Date calculation and Finance have sheets as
+the notepad has (the user's choice: "every mode its own tabs"). A sheet is
+a list of finished calculations, not a calculator of its own: the number,
+a calculation going on and the fields belong to the mode, and switching
+sheets changes none of them (a calculation finished after a switch goes
+into the sheet shown then). `SheetList` holds one mode's sheets,
+`ModeSheets` all of them (QML: `sheets.simple`, …, `sheets.converter`).
+
+- Above the page: the tabs, "+" and "⋯" (`SheetBar.qml`), as in Standard
+  (tabs scroll sideways, the tab shown is bold with an accent line, a long
+  title shortened on its tab). Under them the calculations of the sheet
+  shown (`SheetTape.qml`), oldest at the top, the newest at the bottom and
+  in view, "2 + 3 = 5" with the result at the right (Programmer adds the
+  number base, "42 DEC"); an empty list says how calculations come in. The
+  list is as many rows high as the page has room for besides its keys
+  (Simple, Scientific, Programmer: one row per 200 pixels of page height,
+  1 to 4; Finance and the converter: one per 220, 1 to 3; Date: the room
+  left under the result). A right-click on a calculation: "Copy" (the line
+  "2 + 3 = 5") and "Delete".
+- What comes in: Simple, Scientific and Programmer take every calculation
+  that is complete where Windows completes a history line
+  (`calculationDone` of the engines; "=" and a finished run of functions):
+  Simple's into Simple's sheet shown, Scientific's into Scientific's,
+  although they share the engine; notepad lines into neither. A binary
+  result of Programmer is padded to whole groups of four as in the display
+  ("101 + 1 = 0110"). Date, Finance
+  and the converter have no "=": "Add to list" in the bar, Ctrl+Enter, Enter
+  (Date and the converter: only while the window's key handler has the
+  keyboard, not a date field or list, whose Enter opens it; Finance: Enter
+  in a field) and copying the result (Ctrl+C, the display's "Copy", the
+  converter's Ctrl+Shift+C) put the calculation shown in
+  (`ModeSheets::keep`). Nothing without a result, and never the same as the
+  last one again. Date: "From Monday, November 30, 2026 to Thursday,
+  December 24, 2026 = 3 weeks, 3 days (24 days)" or "Monday, November 30,
+  2026 + 1 year, 2 days = Thursday, December 2, 2027" (− for Subtract).
+  Finance: "Loan payment: Loan amount 12000, Annual rate (%) 0, Term
+  (years) 2 = Monthly payment 500.00", the fields as typed in their order
+  (an empty optional one left out, compound interest with "Compounding
+  Monthly"), the further results as the note, and the inputs kept with it.
+  Converter: "5 km = 3.107 mi" (the field typed into first; the unit's
+  symbol, else its name); currencies note the date of the rates.
+- Keys: "+" or Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+PgUp/PgDn, rename by
+  double-click or "⋯", close with the question when the sheet has
+  calculations, at most 20 sheets, closed sheets with calculations kept for
+  this run: all as in Standard ("Sheets"). In Scientific Ctrl+T and
+  Ctrl+Shift+T are the sheet keys now instead of Windows's tanh and atanh
+  (the user's choice "exactly as in Standard" goes first); tanh and atanh
+  stay on the trigonometry key. The keys are off behind help, the
+  navigation pane, the history sheet and a popup; there Ctrl+T, Ctrl+W and
+  Ctrl+PgUp/PgDn do nothing at all (0.12.1, F-015: before, Ctrl+T behind the
+  history sheet reached the engine as tanh).
+- F10 (0.12.1, F-015) opens the "⋯" menu of the sheet or list in every mode
+  (Standard too); arrows and Enter choose. Not behind help, the navigation
+  pane, the history sheet or a dialog.
+- "⋯": "Copy with results", "Save as …" (Text, Markdown, CSV as in Standard,
+  with the column titles "Calculation | Result | Note"; enabled while the
+  sheet has calculations), "Save all sheets as …" (Markdown, "## title" and
+  the table of every sheet with calculations), Finance's "Include plans"
+  (a check; then each finance calculation's year-by-year plan follows the
+  table: in text as indented columns under "1. <calculation>", in Markdown
+  as a table under "**1. …**", in CSV as rows after an empty line, the plan
+  worked out again from the kept inputs), "Rename sheet …", "Close sheet",
+  "Reopen closed sheet". What became of a copy or save stands under the
+  list until the list or the sheet changes ("Saved as …", errors in the
+  error colour). "Save as …" suggests the sheet's title, "Save all" the
+  mode's name. "Save all sheets as …" is enabled only when a sheet has
+  calculations (in Standard: text), never for an empty file (0.12.1, F-013).
+  A kept currency conversion notes "Updated <date>, offline" or ", outdated"
+  like the notepad's export (F-012).
+- The converter has no sheets but one list, "Recent conversions", the last
+  50 (`SheetList` with kind "converter"); its "⋯" has "Copy with results",
+  "Save as …" and "Clear the list". Ctrl+T and the other sheet keys do
+  nothing there.
+- At most 500 calculations a sheet, the oldest go first. The session file
+  (version 3) keeps `sheets: {simple: {sheets: [{title, entries: [{expression,
+  result, note, calculation?, inputs?}]}], current, withPlans?}, …,
+  converter: …}`, read leniently like the notepad's.
+- The history sheet of a narrow window starts below the number (it used to
+  start at 30 % of the window height, at most 60 % now), so the number
+  stays in view although the sheets above moved it down.
+
 The Windows immediate-execution engine (CalcEngine with `scientific = false`)
 is shown again since 0.11.0, as Simple mode.
+
+### Dates in the notepad (0.13.0, E16, G233)
+
+`src/notepaddates.cpp`, with the Date mode's rules (`DateCalc::addDuration`,
+`subtractDuration`, its long date format and its day text). A date plus or
+minus days, weeks, months or years (also several: "today + 1 year 2
+months", "today + 1 week - 1 day", the duration first: "6 weeks + today")
+is a date ("today + 6 weeks" → "Friday, December 25, 2026"); a date minus a
+date is a number of days ("tomorrow - today" → "1 day", "yesterday -
+tomorrow" → "-2 days"). Dates are today/heute, tomorrow/morgen,
+yesterday/gestern (counted from `RateTable::today()`; past midnight the
+notepad recalculates by itself within a minute, 0.13.0), the names of date
+lines, dates with dots, day.month.year ("24.12.2026", "1.2.2026"; no
+question, since a grouped number has three digits after each dot, a month
+at most two; the user's choice, 02.12.2026), and typed dates the user
+answered "a date" for: "2026-12-24 - 10
+days", "24/12/2026 - 10 Tage" or "1/2/2026" are asked about first as
+before (date or calculation), since they could be a subtraction or a
+division. A typed day its month does not have ("2026-02-31", "31.02.2026") is
+refused: "“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 month" → February 28).
+"read as" shows the dates the words stand for ("2026-11-13 + 3 days"). A
+word alone stays a note ("Heute" as a heading). Parentheses around one
+date alone change nothing ("(2026-12-24) + 1 day", "(heute) + 3 Tage").
+Not supported: weekdays, "in 3 Tagen", converting a difference ("… in
+weeks"), and a date with a time. A difference line keeps its
+number of days for names below. After midnight every line is calculated
+again with the new day (also lines above the one changed). A date from the
+history goes into a line as day.month.year ("25.12.2026"). A typed date
+outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
+
+### Open a file, formula templates (0.13.0, E14, E15, G231, G232)
+
+- "Open …" in the notepad's "⋯" menu and `Ctrl+O` (Standard only; in
+  Scientific `Ctrl+O` stays cosh) open a text or Markdown file as a new
+  sheet named after the file (`src/notepadimport.cpp`). Over 1 MiB, over
+  5,000 lines (each calculated line costs about 2 ms, so up to about 9 s;
+  the user's choice), not valid UTF-8, or
+  not a regular file (a named pipe, a device): a note says why and nothing
+  opens. No-break spaces become spaces and line or
+  paragraph separators (U+2028, U+2029) line breaks, as the editor hands
+  the text back, so the first keystroke does not make the lines look
+  changed. calc's own exports (text,
+  Markdown, "Save all sheets") come back as the typed lines without their
+  results; CSV is not read back (it opens as text). A column beside a
+  line calc asks about is taken off only when one answer gives exactly
+  that result ("1,000  7" keeps its 7), and a date or a number of days
+  beside a date line that counts from today (a word for a day in it, or
+  the name of such a line above) is taken off even when "today" has moved
+  on since; fixed dates give the same on every day, so there only calc's
+  own result is taken off ("24.12.2026 - 23.12.2026  999 days" keeps its
+  999 days). The column must be of the kind the line gives (a date beside a line that gives a
+  date, days beside one that gives days; "24.12.2026  14 days" keeps its
+  14 days). A note with the word "rates" marks calc's column only beside
+  a line that calculates with exchange rates. Trying the answers goes through the sheet each time, so the
+  tries of one file have a budget (`NotepadImport::MaxAnswerTryLines`,
+  500,000 lines gone through; 1,000 to 5,000 rows with a question each
+  open in 5 to 6 s, before: 2,000 rows 66 s); a row beyond it keeps its
+  column. Lines that came from a
+  file are never sent to the AI until they are changed (compared by text,
+  kept in the session).
+- "Insert template …" in the same menu offers ten everyday calculations
+  (`src/notepadtemplates.cpp`: price per unit, markup in percent, discount,
+  split a bill with tip, hourly wage, percent change, rule of three,
+  interest for one year, …) in a list filtered by every word typed (title
+  and German and English keywords); ↑/↓ choose, Enter inserts, Esc closes
+  without a change. An empty line takes the template, otherwise it goes on
+  lines after the cursor's line, never into it; one `Ctrl+Z` takes it back.
+  A name of the template that the sheet has already (in any case, defined
+  or used) gets a number there ("price2"), so no line of the sheet reads
+  the template's value.
+  Every template calculates without an error in an empty sheet.
 
 ## Simple mode (CalcEngine, `scientific = false`; since 0.11.0)
 
@@ -1195,6 +1448,29 @@ than 0 is on the display (π), and C once CE, C or a fresh start has cleared
 the entry and the display shows 0. Pressing CE and then C always clears
 everything; 5 + 37 CE 4 = keeps the 5 + and gives 9.
 
+### Fraction and prime factors (0.13.0, E13, G229, G230)
+
+In the Function menu: `frac` ("a/b", key `F`) shows the number as a
+fraction when one with a denominator of at most 1,000,000 matches every
+digit shown (continued-fraction convergents on the 256-bit value): "7 ÷ 12
+=" → "7/12", negative "-7/12"; pressed again (or any other key) the
+decimal comes back. Whole numbers stay as they are ("2 ÷ 3 × 3 =" → "2").
+Otherwise the number stays and the expression line says "No simple
+fraction" (π). The view changes nothing in the engine: the next key
+calculates with the full value. `primes` (`Shift+F`) writes the
+factorisation of a whole number from 2 to 10^18 into the expression line
+("360 = 2³ × 3² × 5", "97 is prime"; trial division, Miller-Rabin and
+Pollard rho with 128-bit products, under a second near 10^18); 1, 0,
+negative, non-whole and larger numbers get a note saying what it works
+for. The note stays until the next key. Ctrl+C in the fraction view copies
+the fraction ("7/12"); Ctrl+V of such a fraction in Scientific takes its
+value as MR takes the memory, so a calculation begun stays ("5 +", paste
+"-7/12", "=" → 4.4166…); Simple and Standard refuse it (review F-014,
+the user's choice). What the view copies comes back: up to 32 digits above
+the bar, up to 7 below, no grouping (the copy has none, and a lone comma
+is a decimal comma in calc). Over an error message the paste ends the
+error first, as a pasted number does.
+
 ## Programmer mode (ProgrammerEngine)
 
 64-bit two's-complement integers with a word size (`wordSize` 64/32/16/8,
@@ -1287,7 +1563,15 @@ when switched on and given a key, adds OpenRouter). Each answer is cached in
 `$XDG_STATE_HOME/calc` (`rates.json`, the file 0.4.0 wrote, and
 `rates-market.json`) with its download time; a source is fetched at start
 and when Currency is opened if its cache is older than 24 h, and checked
-hourly while calc runs. A broken answer changes nothing and is not cached.
+hourly while calc runs. The hour is counted on the wall clock (0.13.0,
+`RateTable::checkClock`, looked at once a minute): a QTimer counts only the
+time the machine is awake, so after a suspend the check came up to an hour
+late. A clock set back counts as a check due, measured against the minute
+check before (not only against the last hourly one). The same minute check emits
+`dayChanged()` when the date moved on; the converter reads its note under
+the rates again ("Outdated — …"), and the notepad recalculates, so
+"today" lines and "outdated" notes follow midnight without a key pressed.
+A broken answer changes nothing and is not cached.
 Without any cache the rates that ship with libqalculate
 (`/usr/share/qalculate`) stand in with their own date, and the converter
 says "Offline — showing rates from …".
@@ -1585,8 +1869,31 @@ shown.
   wheel notch moves it three lines, as in the notepad and the lists.
 - Since 0.10.4 every row of the plan is at least as high as its text at
   full size, and an amount shown smaller stands on the same line as the rest
-  of its row; an amount that still wraps makes its row taller. Bringing a field reached with Tab into view never scrolls past the
+  of its row; an amount that still wraps makes its row taller. Since 0.11.2
+  a row whose amounts are shown smaller is no higher than the others (each
+  cell is as high as what it draws; before, such a row was twice as high).
+  Bringing a field reached with Tab into view never scrolls past the
   ends of the page.
+- Since 0.11.3 the keyboard is in the first field of the calculation shown
+  when the page is entered (Alt+5, the navigation pane, calc started in
+  Finance; `FinancePage.focusFirstField`, called by `focusForMode` in
+  Main.qml), so an amount can be typed at once; the cursor is behind what
+  the field holds. Before, it was on the window's key handler and the first
+  field was three Tabs away. F1 opens the help from a field; "?" is typed
+  there as any character. Where the keyboard goes after a click beside the
+  fields is unchanged (the key handler).
+- Since 0.11.3 a window with room for both (26 + 2 + 22 times the font size
+  and 32 px of margins: 632 px at 12 px) has the plan year by year to the
+  right of the fields and the result, from the top of the page and up to
+  1.25 times as wide as the fields; the line of assumptions stays under the
+  result. Beside a plan longer than the window the fields, the result and
+  the assumptions stay where they are and only the plan scrolls, as long as
+  they fit into the window themselves. A narrow window is as before: the
+  plan under the result, the assumptions last. Without a plan the right
+  side stays empty.
+- Since 0.11.4 the plan's titles (Year, Interest, …) stay at the top of the
+  page once they are scrolled past, each over its column, in the wide and
+  in the narrow window, as long as rows of the plan are below them.
 
 - Compound interest: Starting amount, Annual rate (%), Years, Compounding
   (Yearly, Half-yearly, Quarterly, Monthly; default Yearly). Final amount
@@ -1679,7 +1986,7 @@ gives it the keyboard.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
-history.
+history, Ctrl+O opens a file as a new sheet (0.13.0), F10 the "⋯" menu.
 
 Simple (CalcEngine with `scientific = false`; until 0.10 this map was built
 but not shown) has the first part of the Scientific map: digits, `.`/`,`, `+ - * /`, Enter/Return/`=`, Esc → `C`, Delete → `CE`,
@@ -1693,9 +2000,12 @@ not matter; symbols by the character typed):
 - `%` → `mod` (Scientific has no percent key), `R` → `inverse` (1/x),
   Shift+R → `rand`, `@` → `sqrt`, `Q` → `square`, `^` or `Y` → `pow`,
   Ctrl+Y → `root`, `#` → `cube`, `B` → `cuberoot`, `!` → `fact`, `|` →
-  `abs`, `[` → `floor`, `]` → `ceil`.
+  `abs`, `[` → `floor`, `]` → `ceil`, `F` → `frac` (the fraction view),
+  Shift+F → `primes` (0.13.0).
 - `S` `O` `T` → sin cos tan, `U` `I` `J` → sec csc cot; Shift for the
   inverse, Ctrl for the hyperbolic, Ctrl+Shift for the inverse hyperbolic.
+  Since 0.12.0 Ctrl+T and Ctrl+Shift+T are the window's sheet keys, so
+  tanh and atanh come from the trigonometry key only.
 - `L` → `log`, Shift+L → `logy`, `N` → `ln`, Ctrl+N → `exp` (eˣ), `G` →
   `pow2`, Ctrl+G → `pow10`, `P` → `pi`, Shift+E → `e` (`E` alone does
   nothing), `X` → `EE`, `V` → `F-E`, `M` → `dms`.
@@ -1736,8 +2046,21 @@ navigation pane with the "Calculator" and "Converter" sections; the mode
 title next to it; history/memory pane on the right when the window is wide
 (≥ 640 px), behind a history button when narrow. The display number shrinks
 its font to fit instead of eliding. Minimum window 320 × 500.
+Grey text (`theme.muted`, since 0.12.0, G216; the user's choice "help
+automatically") reaches the WCAG contrast of 4.5 : 1 on the window's
+background and on menus and lists (`lighter_background`, `theme.surface`):
+where the theme's grey falls short, `Theme::readable` mixes it towards the
+theme's foreground (towards white or black where even that falls short,
+and to the other of the two on a middle grey ground where only that reaches it)
+only as far as it takes; where it is enough, the theme's grey stays exactly.
+In a black theme #7a7a7a on #1a1a1a (4.05 : 1) becomes about
+#828282. The theme's red is not changed.
 Wheel (FastWheel.qml, since 0.6.2 also history, memory and notepad): a
 touchpad step counts four times, a mouse wheel notch moves three rows.
+Since 0.11.2 the view's scroll bar shows while the wheel turns and fades a
+few seconds after the last step (the handler sets the bar's `active`: to a
+scroll bar, a view whose position is set does not scroll, so until then the
+bar showed only under the mouse).
 
 Right-click (since 0.8.0): on the Scientific number and on a converter
 value a small menu offers Copy and Paste, which do what Ctrl+C and Ctrl+V
@@ -1768,7 +2091,9 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.11.1").
+(Qt's application version, "Calc 0.13.0"). "Everywhere" names F10 since 0.12.1;
+Standard names Ctrl+O, dates and `calc --eval`/`--quick`, Scientific F / Shift+F
+since 0.13.0.
 
 ## Corrections (13 Nov 2026)
 

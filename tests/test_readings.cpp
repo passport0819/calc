@@ -1,3 +1,4 @@
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -8,7 +9,7 @@
 // G155: two spellings that have two readings ask instead of guessing or
 // refusing. "5 in cm": a number, "in", one unit of length, where the "in"
 // may be inches (5 in = 12.7 cm). "1/2/2026" and "2026-02-01": two divisions
-// or subtractions, or a date, which the notepad does not calculate.
+// or subtractions, or a date (calculated as one since 0.13.0).
 class ReadingsTests : public QObject {
     Q_OBJECT
 
@@ -91,6 +92,54 @@ private slots:
                  QString("a number before “in” and a length has no unit"));
     }
 
+    // 0.11.4: a "this time" answer shows at its line like an "always" one
+    // and is taken back there; the question comes back for that line only.
+    void thisTimeAnswerIsTakenBack() {
+        Notepad pad(settings());
+        QSignalSpy changed(&pad, &Notepad::stateChanged);
+        pad.setText("5 in cm\n12 in mm");
+        pad.answer(0, "inch", "number", false);
+        pad.answer(1, "inch", "inches", false);
+        QCOMPARE(state(pad, 0), QString("error"));
+        QCOMPARE(result(pad, 1), QString("304.8 mm"));
+        const QVariantList shown = at(pad, 0).value("remembered").toList();
+        QCOMPARE(shown.size(), 1);
+        QCOMPARE(shown.at(0).toMap().value("key").toString(), QString("inch"));
+        QCOMPARE(shown.at(0).toMap().value("once").toBool(), true);
+        QCOMPARE(shown.at(0).toMap().value("label").toString(),
+                 QString("this line: a number before “in” and a length has no unit"));
+        QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("label").toString(),
+                 QString("this line: a number before “in” and a length is in inches"));
+
+        // A key the line has no answer for: nothing happens.
+        const int before = changed.count();
+        pad.unanswer(0, "date");
+        pad.unanswer(7, "inch");
+        QCOMPARE(changed.count(), before);
+        QCOMPARE(state(pad, 0), QString("error"));
+
+        pad.unanswer(0, "inch");
+        QCOMPARE(changed.count(), before + 1); // the session saves
+        QCOMPARE(state(pad, 0), QString("question"));
+        QCOMPARE(at(pad, 0).value("remembered").toList().size(), 0);
+        QCOMPARE(result(pad, 1), QString("304.8 mm"));
+        // Asked again, the other answer can be given.
+        pad.answer(0, "inch", "inches", false);
+        QCOMPARE(result(pad, 0), QString("12.7 cm"));
+
+        // An "always" answer is not "once"; a line with an answer of its
+        // own shows that one, and without it the "always" one decides.
+        pad.unanswer(0, "inch");
+        pad.answer(0, "inch", "number", true);
+        QCOMPARE(at(pad, 0).value("remembered").toList().at(0).toMap().value("once").toBool(), false);
+        QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("once").toBool(), true);
+        QCOMPARE(result(pad, 1), QString("304.8 mm"));
+        pad.unanswer(1, "inch");
+        QCOMPARE(state(pad, 1), QString("error"));
+        QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("label").toString(),
+                 QString("a number before “in” and a length has no unit"));
+    }
+
     // Only where the two readings are: one typed number, "in", one length.
     void inchNotAsked_data() {
         QTest::addColumn<QString>("text");
@@ -162,22 +211,22 @@ private slots:
         QCOMPARE(ReadingsTests::result(pad), result);
     }
 
-    // A date has no value in the notepad: never a number, and the message
-    // says where dates are calculated. Nothing for the AI to mend.
+    // A date is shown as the Date mode shows one (since 0.13.0, G233); it
+    // is never a number, and a plain number beside it is refused with a
+    // message. Nothing for the AI to mend.
     void dateAnsweredAsADate() {
         Notepad pad(settings());
         pad.setText("1/2/2026\n2026-02-01 + 5");
         pad.answer(0, "date", "date", false);
-        QCOMPARE(state(pad, 0), QString("error"));
-        QCOMPARE(result(pad, 0), QString());
-        QCOMPARE(message(pad, 0),
-                 QString("“1/2/2026” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        QCOMPARE(state(pad, 0), QString("ok"));
+        QCOMPARE(result(pad, 0), QString("Sunday, February 1, 2026"));
         QVERIFY(!at(pad, 0).contains("aiHint"));
         QVERIFY(!at(pad, 0).contains("aiNote"));
         QCOMPARE(state(pad, 1), QString("question"));
         pad.answer(1, "date", "date", true);
-        QCOMPARE(message(pad, 1),
-                 QString("“2026-02-01” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        QCOMPARE(state(pad, 1), QString("error"));
+        QCOMPARE(message(pad, 1), QString("“2026-02-01” is a date: add or subtract days, weeks, months or years"));
+        QVERIFY(!at(pad, 1).contains("aiHint"));
         QCOMPARE(at(pad, 1).value("remembered").toList().at(0).toMap().value("label").toString(),
                  QString("day/month/year and year-month-day are dates"));
         pad.forget("date");

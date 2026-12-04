@@ -8,11 +8,53 @@ import QtQuick.Layouts
 Item {
     id: page
 
+    // F10 opens the "⋯" menu (0.12.1).
+    function openSheetMenu() { sheetBar.openMenu() }
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         const wasOpen = calculationPicker.popup.visible || compoundingPicker.popup.visible
         calculationPicker.popup.close()
         compoundingPicker.popup.close()
         return wasOpen
+    }
+
+    // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
+    // Ctrl+PgUp/PgDn) and its check for an open question.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+    function addSheet() { sheetBar.addSheet() }
+    function closeCurrentSheet() { sheetBar.closeCurrentSheet() }
+    function reopenSheet() { sheetBar.reopenSheet() }
+    function stepSheet(step) { sheetBar.stepSheet(step) }
+
+    // 0.12.0: the sheets of finance calculations above the page; "Add to
+    // list", Ctrl+Enter or Enter in a field keeps the calculation shown,
+    // with its inputs (its plan goes with it on request: "Include plans").
+    Column {
+        id: sheetArea
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.margins: 4
+        spacing: 4
+        SheetBar {
+            id: sheetBar
+            width: parent.width
+            height: implicitHeight
+            list: sheets.finance
+            mode: "finance"
+            keepKey: true
+            plansItem: true
+        }
+        SheetTape {
+            id: sheetTape
+            width: parent.width
+            height: implicitHeight
+            rows: Math.max(1, Math.min(3, Math.floor(page.height / 220)))
+            list: sheets.finance
+            bar: sheetBar
+            hint: qsTr("“Add to list”, Ctrl+Enter or Enter in a field keeps the calculation shown here")
+        }
     }
 
     // Brings a field reached with Tab into view when the page scrolls;
@@ -34,16 +76,74 @@ Item {
         elide: Text.ElideRight
     }
 
+    // One row of the plan year by year: its cells in the table's columns.
+    // The titles pinned to the top of the page are such a row too.
+    component PlanRow: Row {
+        id: planRow
+        property Item table
+        property var cells: []
+        property bool head: false
+        property bool total: false
+        property string cellName: "financePlanCell"
+        spacing: table.gap
+        // The row is as high as its text at full size, and an amount made
+        // smaller stands on the same line; one that still wraps makes its
+        // row taller.
+        height: Math.max(table.lineHeight, Math.ceil(childrenRect.y + childrenRect.height))
+        Repeater {
+            model: planRow.table.columns
+            Label {
+                required property int index
+                objectName: planRow.cellName
+                y: Math.round(planRow.table.ascent - baselineOffset)
+                width: index === 0 ? planRow.table.firstWidth : planRow.table.cellWidth
+                // As high as what is drawn: the implicit height of an
+                // amount made smaller is that of its two lines at full size.
+                height: Math.ceil(contentHeight)
+                horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
+                text: String(planRow.cells[index] ?? "")
+                color: planRow.head ? theme.muted : theme.foreground
+                font.pixelSize: planRow.table.cellSize
+                font.weight: planRow.total ? Font.DemiBold : Font.Normal
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Math.max(6, Math.round(planRow.table.cellSize * 0.5))
+                wrapMode: Text.WrapAnywhere
+            }
+        }
+    }
+
     readonly property real columnWidth: theme.fontSize * 26
+    // What the page has beside its margins and the scroll bar's strip.
+    readonly property real available: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
+    // 0.11.3: a window with room for both has the plan year by year beside
+    // the fields and the result, not below them. (From the page's width
+    // alone: the scroll bar coming and going must not move the plan.)
+    readonly property real planGap: Math.round(theme.fontSize * 2)
+    readonly property bool sideBySide: page.width >= columnWidth + planGap + theme.fontSize * 22 + 32
+    readonly property bool planShown: finance.plan.length > 0
+    // The fields, the result and what the calculation assumes, as high as
+    // they are together.
+    readonly property real leftHeight: column.implicitHeight + 12 + assumption.height
+    // Beside a plan longer than the window they stay where they are and
+    // only the plan scrolls, as long as they fit into the window themselves.
+    readonly property bool leftStays: sideBySide && planShown && leftHeight + 16 <= flick.height
+
+    // 0.11.3: the keyboard starts in the first field of the calculation
+    // shown when the page is entered. False when there is none to take it.
+    function focusFirstField() {
+        const first = findField(grid)
+        if (!first)
+            return false
+        first.forceActiveFocus(Qt.TabFocusReason)
+        return true
+    }
 
     // 0.10.2: empties the fields of the calculation shown (button and
     // Ctrl+Shift+Backspace); the keyboard goes to its first field.
     function clearFields() {
         page.closePopups()
         finance.clearShown()
-        const first = grid.children.length > 0 ? findField(grid) : null
-        if (first)
-            first.forceActiveFocus(Qt.TabFocusReason)
+        focusFirstField()
     }
     function findField(item) {
         for (let i = 0; i < item.children.length; ++i) {
@@ -74,10 +174,15 @@ Item {
     Flickable {
         id: flick
         objectName: "financeFlick"
-        anchors.fill: parent
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.top: sheetArea.bottom
         clip: true
         contentWidth: width
-        contentHeight: column.implicitHeight + 16
+        contentHeight: (page.sideBySide || !page.planShown
+                        ? Math.max(8 + page.leftHeight, page.planShown ? planPart.y + planPart.implicitHeight : 0)
+                        : planPart.y + planPart.implicitHeight + 12 + assumption.height) + 8
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { id: financeBar; objectName: "financeScrollBar"; policy: ScrollBar.AsNeeded }
@@ -87,10 +192,10 @@ Item {
         ColumnLayout {
             id: column
             x: 8
-            y: 8
+            y: 8 + (page.leftStays ? flick.contentY : 0)
             // The scroll bar takes its own strip at the right, so it never
             // lies over the plan's right-aligned last column.
-            width: page.width - 16 - (financeBar.visible ? financeBar.width : 0)
+            width: page.sideBySide ? page.columnWidth : page.available
             spacing: 4
 
             UnitPicker {
@@ -230,13 +335,21 @@ Item {
                     }
                 }
             }
+        }
 
-            // 0.10.2: the plan year by year, with a key that copies it.
+        // 0.10.2: the plan year by year, with a key that copies it. Below
+        // the result, or beside the fields in a wide window (0.11.3).
+        ColumnLayout {
+            id: planPart
+            visible: page.planShown
+            x: page.sideBySide ? column.x + page.columnWidth + page.planGap : column.x
+            y: page.sideBySide ? 8 : 8 + column.implicitHeight + 14
+            width: page.sideBySide ? Math.min(page.columnWidth * 1.25, page.available - page.columnWidth - page.planGap)
+                                   : Math.min(page.columnWidth, page.available)
+            spacing: 4
+
             RowLayout {
-                visible: finance.plan.length > 0
                 Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
-                Layout.topMargin: 10
                 spacing: 8
                 Caption { text: qsTr("Year by year"); Layout.topMargin: 0 }
                 CalcKey {
@@ -254,7 +367,6 @@ Item {
                 objectName: "financePlanNote"
                 visible: page.planNote !== ""
                 Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
                 text: page.planNote
                 color: theme.muted
                 font.pixelSize: Math.round(theme.fontSize * 0.9)
@@ -269,9 +381,7 @@ Item {
             Column {
                 id: planTable
                 objectName: "financePlan"
-                visible: finance.plan.length > 0
                 Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
                 spacing: 2
 
                 readonly property var rows: finance.plan.length > 0 ? [finance.planHeader].concat(finance.plan) : []
@@ -286,52 +396,67 @@ Item {
                 }
                 readonly property real cellWidth: columns > 1 ? Math.max(1, (width - firstWidth - gap * (columns - 1)) / (columns - 1)) : width
 
+                // What a row needs of the font, for the rows here and the
+                // pinned titles (PlanRow sees no id of this page).
+                readonly property real lineHeight: Math.ceil(planFont.height)
+                readonly property real ascent: planFont.ascent
+
                 FontMetrics { id: planFont; font.family: theme.fontFamily; font.pixelSize: planTable.cellSize; font.weight: Font.DemiBold }
 
                 Repeater {
                     model: planTable.rows.length
-                    Row {
-                        id: planRow
+                    PlanRow {
                         required property int index
-                        readonly property var cells: planTable.rows[index] ?? []
-                        readonly property bool head: index === 0
-                        readonly property bool total: index === planTable.rows.length - 1
-                        spacing: planTable.gap
-                        // The row is as high as its text at full size, and
-                        // an amount made smaller stands on the same line;
-                        // one that still wraps makes its row taller.
-                        height: Math.max(Math.ceil(planFont.height), Math.ceil(childrenRect.y + childrenRect.height))
-                        Repeater {
-                            model: planTable.columns
-                            Label {
-                                required property int index
-                                objectName: "financePlanCell"
-                                y: Math.round(planFont.ascent - baselineOffset)
-                                width: index === 0 ? planTable.firstWidth : planTable.cellWidth
-                                horizontalAlignment: index === 0 ? Text.AlignLeft : Text.AlignRight
-                                text: String(planRow.cells[index] ?? "")
-                                color: planRow.head ? theme.muted : theme.foreground
-                                font.pixelSize: planTable.cellSize
-                                font.weight: planRow.total ? Font.DemiBold : Font.Normal
-                                fontSizeMode: Text.HorizontalFit
-                                minimumPixelSize: Math.max(6, Math.round(planTable.cellSize * 0.5))
-                                wrapMode: Text.WrapAnywhere
-                            }
-                        }
+                        table: planTable
+                        cells: planTable.rows[index] ?? []
+                        head: index === 0
+                        total: index === planTable.rows.length - 1
                     }
                 }
             }
 
-            Label {
-                objectName: "financeAssumption"
-                Layout.fillWidth: true
-                Layout.maximumWidth: page.columnWidth
-                Layout.topMargin: 8
-                text: finance.assumption
-                color: theme.muted
-                font.pixelSize: Math.round(theme.fontSize * 0.9)
-                wrapMode: Text.Wrap
+        }
+
+        // 0.11.4: scrolled past, the plan's titles stay at the top of the
+        // page, over the years passing under them, as long as rows of the
+        // plan are below them.
+        Rectangle {
+            id: planHead
+            objectName: "financePlanHead"
+            readonly property real tableTop: planPart.y + planTable.y
+            visible: page.planShown && flick.contentY > tableTop
+                     && flick.contentY + height < tableTop + planTable.height
+            x: planPart.x + planTable.x
+            y: flick.contentY
+            z: 1
+            width: planTable.width
+            height: pinnedTitles.height + 6
+            color: theme.background
+            PlanRow {
+                id: pinnedTitles
+                y: 3
+                table: planTable
+                cells: finance.planHeader
+                head: true
+                cellName: "financePlanHeadCell"
             }
+            // Read once, in the plan itself.
+            Accessible.ignored: true
+        }
+
+        // What the calculation assumes: last in the narrow window, under the
+        // result in the wide one.
+        Label {
+            id: assumption
+            objectName: "financeAssumption"
+            x: column.x
+            y: (page.sideBySide || !page.planShown ? column.y + column.implicitHeight
+                                                   : planPart.y + planPart.implicitHeight) + 12
+            width: Math.min(page.columnWidth, page.available)
+            text: finance.assumption
+            color: theme.muted
+            font.pixelSize: Math.round(theme.fontSize * 0.9)
+            wrapMode: Text.Wrap
         }
     }
 }

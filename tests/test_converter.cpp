@@ -11,6 +11,7 @@
 
 #include "converter.h"
 #include "ratetable.h"
+#include "real.h"
 #include "testregistry.h"
 
 // Pins the converter to the Windows 11 Calculator's behaviour with concrete
@@ -1252,6 +1253,20 @@ private slots:
             qunsetenv("XDG_STATE_HOME");
         else
             qputenv("XDG_STATE_HOME", oldState);
+    }
+
+    // 0.12.1 (F-010): from 1e30 on an amount is shown in e-notation; the
+    // currency's decimals are never padded onto the exponent ("1.25e+3500").
+    void hugeAmountsKeepTheirExponent() {
+        for (const QString &code : {QStringLiteral("EUR"), QStringLiteral("BTC"), QStringLiteral("XAU"),
+                                    QStringLiteral("JPY")}) {
+            QCOMPARE(Converter::formatAmount(Real::parse("1.25e35"), code), QString("1.25e+35"));
+            QCOMPARE(Converter::formatAmount(Real::parse("-1.25e35"), code), QString("-1.25e+35"));
+        }
+        QCOMPARE(Converter::formatAmount(Real::parse("1.5e40"), "XAU"), QString("1.5e+40"));
+        // Below that the decimals are as always.
+        QCOMPARE(Converter::formatAmount(Real::parse("1.5"), "BTC"), QString("1.50000000"));
+        QCOMPARE(Converter::formatAmount(Real::parse("1.5"), "EUR"), QString("1.50"));
     }
 };
 

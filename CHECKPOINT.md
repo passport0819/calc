@@ -238,3 +238,305 @@
 - Version 0.11.1 (PKGBUILD, main.cpp, README, SPEC).
 - Next step: `build/triple.sh v0111`, then the push checks. Resume with
   `git checkout v0.11.1 && build/triple.sh v0111`.
+
+## 0.11.2: the UI probe, and three things it found
+
+- `tests/test_ui_probe.cpp` (class `UiProbeTests`) and `bin/ui-probe`: a
+  script, one instruction per line, drives the real window offscreen and
+  prints what it shows; `shot` writes a PNG. The instructions are listed at
+  the top of the test file. `tests/uiwindow.h` got `buildWindow()` and
+  `reopenWindow()` (quit and start again from the same folder) for the
+  probe's `restart`. The scripts in `tools/ui-probe/` walk through 0.10.3,
+  0.10.4, 0.11.0 and 0.11.1 (60 `expect` lines) and run with the suite
+  (`UiProbeTests::shippedScriptsPlay`).
+- Found with it and fixed, each with a test that failed first:
+  the scroll bar stayed invisible while the mouse wheel turned
+  (`src/FastWheel.qml` now sets the bar's `active`;
+  `FinanceUiTests::pageScrollsWithTheWheel`); Enter did not answer the
+  questions "Replace it?" and "Close sheet?" (`src/StandardPage.qml`;
+  `UiTests::sheetsRenameAndClose`, a repeated key answers nothing); a plan
+  row whose amounts are shown smaller was twice as high
+  (`src/FinancePage.qml`; `FinanceUiTests::planTableLinesUp`).
+- `UiTests::renderForReview` (only with `CALC_RENDER_DIR`) had been failing
+  since 0.10.1: Enter took the suggestion for "Euro". It presses Escape
+  first now and also renders Simple and Finance (29 PNGs).
+- Tidied: ruff's five findings in `tools/ai-bench/*.py` (same output before
+  and after on a made-up input); qmllint's two "id shadows member" (the id
+  in `FastWheel.qml` is `handler`, the notepad page's alias is
+  `textEditor`).
+- Version 0.11.2 (PKGBUILD, main.cpp, README, SPEC).
+- Next step: `build/triple.sh v0112`, the privacy check, commit; push,
+  package and installation only when the user says so.
+
+## 0.11.3, part 1: the try-out sections 1 to 9 played with the probe, four finds fixed
+
+- Three scripts in `tools/ui-probe/` walk through what 0.10.0, 0.10.1 and
+  0.10.2 changed (`0.10.0-notepad.txt`, `0.10.0-sheets.txt`,
+  `0.10.0-finance.txt`, 170 checking lines); they run with the suite. The
+  probe got `check <target> <javascript>`, `absent <item>` and
+  `expectclipboard <text>`.
+- Found with them and fixed, each with a test that failed first:
+  (1) Ctrl+Z after a choice in the result menu took the typing before it
+  along ("5 km" → menu "mi" → Ctrl+Z left an empty line): what a menu, the
+  suggestion list or a rewriting key writes is one undo step of its own now
+  (`Notepad::writeAsOneStep`, an edit block on the editor's document;
+  `UiTests::writtenByCalcIsOneUndoStep`). A replacement is one step, no
+  longer two.
+  (2) The first arrow down in the suggestion list did not move the mark
+  (`UiTests::notepadSuggestsWhileTyping`).
+  (3) Behind "as"/"als" the ways to show a result come before the units
+  (`CompletionTests::formsAfterAConversionWord`).
+  (4) With "a number before 'in' is in inches" answered for always, the
+  result menu of a plain number offered lengths
+  (`ShowAsTests::alwaysInchesMakesNoNumberALength`).
+- Left as it is by the user's choice: Enter takes the marked suggestion also
+  when the word typed is complete ("30 min" + Enter gives "30 Minuten").
+- Version 0.11.3 (PKGBUILD, main.cpp, README, SPEC).
+- Next step: part 2, the Finance page (keyboard in the first field on
+  entering; the plan beside the fields in a wide window). Tests are written
+  in `tests/test_ui_finance.cpp`, the script is `tools/ui-probe/0.11.3.txt`.
+  Resume with `CALC_ONLY=FinanceUiTests bin/test`, then `build/triple.sh v0113b`.
+
+## 0.11.3, part 2: the Finance page takes the keyboard and uses a wide window
+
+- Entering Finance (Alt+5, the navigation pane, calc started there) puts
+  the keyboard into the first field of the calculation shown
+  (`FinancePage.focusFirstField`, called by `focusForMode` in `Main.qml`).
+  `FinanceUiTests::opensInSavedFinanceMode` and
+  `::switchesByNavigationAndAltFive` failed first.
+- A window with room for both has the plan year by year beside the fields
+  and the result (`sideBySide` in `FinancePage.qml`: three parts placed by
+  hand in the Flickable, no layout around them); beside a plan longer than
+  the window the left part stays and only the plan scrolls (`leftStays`).
+  `FinanceUiTests::planBesideTheFieldsWhenWide` failed first;
+  `::fitsTheWindow` has a 760x640 row. Script: `tools/ui-probe/0.11.3.txt`.
+- Next step: the package (`bin/package`, outside the sandbox), the way back
+  in the notes; push only when the user says so.
+
+## 0.11.4: three things noted in 0.11.3, fixed
+
+- The result menu shows every number whole (`StandardPage.qml`, `resultMenu`):
+  as wide as its longest entry needs (`entryWidth`, at most the page less
+  8 px), then smaller down to 0.7 of the size, then a second line; never
+  "…". `UiTests::resultMenuShowsWholeNumbers` failed first.
+- A "this time" answer shows at its line as "this line: …  ✕" and is taken
+  back there (`Notepad::unanswer`, the `once` flag in a line's `remembered`,
+  key `unanswer_<key>` in the info bar). `ReadingsTests::thisTimeAnswerIsTakenBack`
+  (new), `UiTests::thisTimeAnswerIsTakenBackByClick` failed first.
+- The plan's titles stay at the top of the Finance page while it scrolls
+  (`planHead` in `FinancePage.qml`; a row of the plan is the inline
+  component `PlanRow` now, used by the table and by the pinned titles).
+  `FinanceUiTests::planTitlesStayWhenScrolling` failed first.
+- Red before: `build/before-fix-0114.log`. Script: `tools/ui-probe/0.11.4.txt`.
+  `docs/SPEC.md` has the three paragraphs ("since 0.11.4").
+- Left as it is: the plan's font of 6 px with a loan of ten trillion at
+  320 px (an edge of an edge).
+- Version 0.11.4 in `src/main.cpp`, `pkgbuild/PKGBUILD`, `README.md` and
+  `docs/SPEC.md`; no test names the version.
+- Green: `bin/test` 3811 passed, 0 failed, 6 skipped; `build/triple.sh v0114`
+  three times the same (3811 / 0 / 6, 26 classes at once in run c).
+- qmllint (`/usr/lib/qt6/bin/qmllint`, both versions in the same place): no
+  new kind of message, only "unqualified" and the "pragma ComponentBehavior"
+  hint as before. It reports fewer than for 0.11.3 (StandardPage 189 warnings
+  instead of 243, FinancePage 9 instead of 19); StandardPage now reports
+  nothing above line 211, so part of the file seems to go unchecked. Not
+  looked into further.
+- Next step: `bin/package` outside the sandbox. No push.
+
+## After 0.11.4: qmllint checks StandardPage.qml whole again
+
+- qmllint 6.12 cannot compile a loop inside a binding ("Instruction
+  generate_SetUnwindHandler not implemented" with `--compiler warning`) and
+  then left 56 warnings of other bindings of the file unreported. The menu's
+  `entryWidth` uses `reduce` now, same result; all 243 warnings of 0.11.3
+  are back, plus the new lines, all "unqualified". FinancePage's fewer
+  warnings are real (the plan row is the component `PlanRow`).
+- `UiTests::resultMenuShowsWholeNumbers`, `::resultMenuShowsAs` green;
+  `build/triple.sh v0114q` three times 3811 / 0 / 6.
+- Ships with the next version; the package 0.11.4 is not rebuilt.
+- Next: 0.12.0 (sheets in every mode but the converter, a list of recent
+  conversions, more windows), gates G210 to G215.
+
+## The UI probe takes a real theme's colours
+
+- `theme <folder>` in a probe script copies `colors.toml` and `shell.toml`
+  of another theme (or of Omarchy's state folder, with the theme in
+  "theme/") into the probe's theme folder and reloads it; the next script
+  starts in the test theme again. `Theme::reload` is public for it.
+  `UiProbeTests::themeComesFromAFolder` failed first.
+- No shipped script uses it: a script that names a real theme only plays
+  where that theme is.
+- `build/triple.sh v0114p` three times 3812 / 0 / 6.
+
+## 0.12.0, package 1: tabs as lists, session version 3, further windows
+
+- `SheetList` (src/sheetlist.*): the tabs of one mode, each a list of
+  finished calculations (expression, result, note; Finance also its inputs
+  for the plan). Text/Markdown/CSV through `NotepadExport` with the titles
+  "Calculation | Result | Note"; "Include plans" writes Finance's plans
+  after the table. 20 tabs, 500 entries a tab, 50 for the converter.
+- `ModeSheets` (src/modesheets.*): one list per mode; `CalcEngine` and
+  `ProgrammerEngine` emit `calculationDone` where a history line is
+  complete; `keep(mode)` builds Date, Finance and converter entries.
+- Session version 3 with `sheets`; version 1 and 2 open with one empty tab
+  per mode. `Session::Kind::Scratch` and `calc --new-window`: no read, no
+  lock, no write, no raise; app_id `calc-scratch`.
+- Tests first: `SheetListTests` 13 of 13 failed on stubs
+  (build/before-sheetlist.log), session/new-window tests failed
+  (build/before-session-v3.log); now SheetListTests 15, SessionTests 36,
+  SingleWindowTests 7 green (build/after-session-v3.log).
+- Next: the QML (SheetBar component, list under it, pages, Main.qml keys),
+  then the converter list, the Hyprland key, the grey contrast.
+- Resume: `CALC_ONLY=SheetListTests bin/test`.
+
+## 0.12.0, package 2: the window (sheets, lists, keys), grey text, scratch key
+
+- `SheetBar.qml` (tabs, "+", "Add to list", "⋯" with copy/save/save all,
+  plans, rename/close/reopen, the three popups) and `SheetTape.qml` (the
+  list; date and finance entries on two lines) on the Simple, Scientific,
+  Programmer, Date, Finance and Converter pages. Main.qml: the sheet keys in
+  every mode but the converter, Ctrl+Enter/Enter/copy keep, the history
+  sheet starts below the number, the scratch window's title and note.
+- Found and fixed with tests: the "⋯" menu took the keyboard back from the
+  rename/close popup (`SheetUiTests::menuPopupsKeepTheKeyboard` failed
+  first); Enter on a unit list or date field must not keep (Main checks the
+  key handler has the focus); the converter tab test's pointer rested under
+  the opened list.
+- G216: `Theme::readable`/`contrast`; the theme's grey is kept in
+  `m_themeMuted`. Own theme: #7a7a7a → #828282, 4.53 on the menus.
+- Hyprland: `SUPER + XF86Calculator` → `calc --new-window`, window rule for
+  `calc-scratch`; backup and way back in RUECKWEG.md.
+- Suite once: 3843 passed, 1 failed (a help test expecting Finance last;
+  fixed), 6 skipped (build/full-v0120a.log).
+- Next: `build/triple.sh v0120`, qmllint, privacy check, commit, package.
+- Resume: `build/triple.sh v0120`.
+
+## 0.12.0 done
+
+- `build/triple.sh v0120`: three times 3844 passed, 0 failed, 6 skipped
+  (28 classes at once in run c). qmllint: the same kinds of warnings as at
+  bee9ba0, no new "not implemented". Commit 1f324aa; package
+  `calc-omarchy-0.12.0-1` built from it (912,155 bytes, "calc 0.12.0").
+- Not pushed, not installed. Next: the user installs and tries section 19
+  of the try-out list; push of 0.11.2 to 0.12.0 only after the user's click.
+
+## 0.12.1 done (release audit of 2026-12-01)
+
+- Findings F-010, F-012 to F-015, F-019 to F-022 fixed test-first (G217 to
+  G227); F-011 refuted (the entry menu already closes when the sheet changes).
+- `build/triple.sh v0121`: three times 3857 passed, 0 failed, 6 skipped.
+- Next: commit, package 0.12.1, `agy-review reaudit`; then the accepted
+  features for 0.13.0 (open a saved sheet, dates in the notepad, formula
+  templates, desktop search, fraction key and prime factors).
+- Resume: `build/triple.sh v0121` to re-check, then commit.
+
+## 0.13.0 FEAT-007 (fraction view and prime factors) done
+
+- Branch `feat/fraction-primes` from c78e55e: "a/b" (`frac`, key F) and
+  "primes" (`primes`, Shift+F) in Scientific's Function flyout, engine
+  overlay for display/expression plus a `note` property; help row added.
+- Tests first (red before, green after): 11 engine tests in
+  `tests/test_calcengine.cpp`, one UI test plus the help check in
+  `tests/test_ui.cpp`.
+- `build/triple.sh feat007`: three times 3881 passed, 0 failed, 6 skipped
+  (28 classes at once in run c). qmllint: no warnings in the two changed files.
+- Next: merge into the 0.13.0 line; GATES.md G229/G230 are ticked there.
+- Resume: `build/triple.sh feat007` to re-check.
+
+## 0.13.0, package: open a saved sheet (FEAT-009) and formula templates (FEAT-010)
+
+- "Open …" in the notepad's "⋯" menu and Ctrl+O (Standard only):
+  `Notepad::openFile`, `src/notepadimport.*` (1 MiB, UTF-8, calc's
+  Markdown table and "Save all" sections, text export stripped only where
+  calc gets the same result again). Lines from a file are not sent to the
+  AI until changed; kept per sheet and in the session ("fromFile").
+- "Insert template …": `src/notepadtemplates.*`, ten templates, a filter
+  popup in StandardPage.qml, inserted as one undo step.
+- New tests (red first): OpenFileTests, OpenFileAiTests, TemplateTests,
+  NotepadFilesUiTests (tests/test_openfile.cpp, tests/test_ui_notepadfiles.cpp).
+- `build/triple.sh v0130ab`: three times 3897 passed, 0 failed, 6 skipped
+  (32 classes at once in run c). qmllint: no new kinds of warnings.
+- Next: review, merge into the 0.13.0 line. Resume: `build/triple.sh <tag>`.
+
+## 0.13.0 FEAT-005 (dates in the notepad, G233) done on feat/notepad-dates
+
+- New `src/notepaddates.{h,cpp}` reads date lines and calculates them with
+  DateCalc; Notepad passes names of date lines as dates. Tests:
+  `tests/test_notepaddates.cpp` (red before: 41 failed, 6 passed guards).
+- Corpus: 12 lines appended, no existing row changed.
+- `build/triple.sh feat005b`: three times 3904 passed, 0 failed, 6 skipped.
+- Next: merge into 0.13.0 by the coordinator.
+- Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.0 merged (all five features), whole-suite check pending
+
+- main = 5f1ba18: FEAT-011 (eeb3690), FEAT-007 (merge 01684d1), FEAT-009/010
+  (merge 1dcb0be), FEAT-005 (merge 5f1ba18); F-021 rest 9fd87f8.
+- README/SPEC text for --eval/--quick is in the working tree, not committed.
+- Next: read build/t3-v0130pre-summary.txt; if green, version 0.13.0, docs for
+  the other features, triple run, package.
+- Resume: `build/triple.sh v0130pre` (re-run if the summary is missing).
+
+## 0.13.0 finished in the working tree (version, docs, internal review fixes)
+
+- Whole suite on 5f1ba18 (`build/triple.sh v0130`): runs a and b 3974/0/6;
+  run c one timeout in `closePopups()` under load (now 30 s).
+- Version 0.13.0 in main.cpp, PKGBUILD, README, SPEC; help names dates in
+  the notepad and `calc --eval`/`--quick` (G236).
+- Internal review (13 agents) fixes I-01 to I-06, each test red first
+  (checked on a copy with the fixes taken out).
+- Next: `build/triple.sh v0130b` green, commit, `bin/package` outside the
+  sandbox, then the external review.
+- Resume: `build/triple.sh v0130b`.
+
+## 0.13.0: CodeRabbit on 255083b..14c823a, three minor findings
+
+- Whole suite on the clean commit 14c823a (`build/triple.sh v0130h`): three
+  times 4004 passed, 0 failed, 6 skipped.
+- Fixed, each test red first: a clock set back within the hour is a check
+  due; a fraction pasted over an error ends the error; a fraction with up
+  to 32 digits above the bar pastes back. Grouping in a pasted fraction
+  stays refused (the copy has none; a lone comma is a decimal comma).
+- `build/triple.sh v0130i`: three times 4007 passed, 0 failed, 6 skipped.
+- Next: `bin/package` outside the sandbox, the user installs; push as a
+  pull request after the user's go.
+- Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.0: second look of the external review (calc-2026-12-03-reaudit)
+
+- Two reviewers on 6afd3ce: no critical or high finding; F-001 to F-014
+  fixed or partly fixed (F-008, F-009, F-011 rest: left, medium), three new
+  medium findings fixed in f4ab0f1, each test red first: F-019 (a duration
+  beside a date stays when a file is opened), F-020 (budget for trying
+  answers when a file is opened: 5,000 question rows 5.6 s, before over
+  5 min), F-021 (the converter's "Outdated" note follows midnight).
+- CodeRabbit on 6afd3ce..f4ab0f1: one finding, declined (the tests run with
+  a fixed day, tests/main.cpp).
+- `build/triple.sh v0130j` on f4ab0f1: three times 4010 passed, 0 failed,
+  6 skipped.
+- Next: package, push as a pull request.
+- Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.0: review comments on pull request 5 (cubic 27, CodeRabbit app 4)
+
+- Every comment checked against the code at 5fc2bd0. Confirmed and fixed,
+  each test red first: 24. Declined with a reason: 7.
+- f0a39db notepad: settings saved under a lock file; a broken AI switch is
+  written as off; opening a file takes a date column off only beside a line
+  counting from today, a "rates" note counts only beside a rate line; a
+  date in parentheses calculates; the new-day test checks the line above.
+  Declined: more than 20 rounds when opening (a chain needs one round, test
+  added), trailing spaces before the result column.
+- 7e1a4e9 engines: grey text tries the other of black and white; older
+  rates of another window are not taken; "margin" no longer finds the
+  markup template; README on the rates of --eval; no save timer in a
+  further window; binary sheet results padded; pasted fraction up to a
+  denominator of 1,000,000; MR after a function keeps the history value.
+- 3dc1fcc UI: accessible name of a sheet row says the base; tab titles are
+  plain text; bridge scripts with Windows line ends; test setup resets the
+  notepad; four help lines; the 0.11.1 script checks the keyboard.
+  Declined (measured): row menu after Ctrl+PgDn, F10 over the result menu,
+  pointer over the template menu, Programmer keys at 500 px (SPEC rule).
+- Next: `build/triple.sh v0130l`, push to release/0.13.0, answer and
+  resolve the threads, merge, package.
+- Resume: `build/triple.sh <tag>` to re-check.

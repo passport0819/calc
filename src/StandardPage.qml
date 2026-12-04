@@ -21,7 +21,20 @@ Item {
     signal copyRequested(string text)
 
     // The keyboard goes here in Standard mode (Main.qml's restoreKeyFocus).
-    readonly property alias editor: editor
+    readonly property alias textEditor: editor
+
+    // F10 (0.12.1, F-015): the "⋯" menu without a mouse.
+    function openSheetMenu() {
+        suggestions.close()
+        sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
+    }
+
+    function anySheetWritten() {
+        for (let i = 0; i < notepad.sheets.length; ++i)
+            if (!notepad.sheetIsEmpty(i))
+                return true
+        return false
+    }
 
     function closePopups() {
         if (suggestions.visible) {
@@ -107,8 +120,7 @@ Item {
     }
 
     // Applies a calculator key to the text. A key that rewrites part of a
-    // line (x², √, 1/x, ±, typing over a selection) takes two Ctrl+Z steps:
-    // QML's text edit has no way to group a removal and an insertion.
+    // line (x², √, 1/x, ±, typing over a selection) is one Ctrl+Z step.
     function applyKey(command) {
         const hasSelection = editor.selectionEnd > editor.selectionStart
         const r = notepad.applyKey(command, editor.cursorPosition,
@@ -116,23 +128,38 @@ Item {
                                    hasSelection ? editor.selectionEnd : -1)
         if (r.start === undefined)
             return
-        replaceText(r.start, r.end, r.text, r.cursor)
+        // A key that only adds (a digit, an operator) is as if typed.
+        if (r.end > r.start)
+            replaceText(r.start, r.end, r.text, r.cursor)
+        else
+            typeText(r.start, r.text, r.cursor)
     }
 
+    // Writes into the text what a menu, the suggestion list or a rewriting
+    // key decided: one Ctrl+Z step of its own (Notepad::writeAsOneStep).
     function replaceText(start, end, text, cursor) {
-        if (end > start)
-            editor.remove(start, end)
-        if (text.length > 0)
-            editor.insert(start, text)
+        notepad.writeAsOneStep(editor.textDocument, start, end, text, editor.cursorPosition)
         editor.cursorPosition = cursor
         editor.forceActiveFocus()
     }
 
+    // A clicked key or a pasted value at the cursor: as if typed, so it goes
+    // back together with the typing around it. Over a selection it is one
+    // step with the removal.
     function insertAtCursor(text) {
         const hasSelection = editor.selectionEnd > editor.selectionStart
         const start = hasSelection ? editor.selectionStart : editor.cursorPosition
-        const end = hasSelection ? editor.selectionEnd : start
-        replaceText(start, end, text, start + text.length)
+        if (hasSelection) {
+            replaceText(start, editor.selectionEnd, text, start + text.length)
+            return
+        }
+        typeText(start, text, start + text.length)
+    }
+    function typeText(start, text, cursor) {
+        if (text.length > 0)
+            editor.insert(start, text)
+        editor.cursorPosition = cursor
+        editor.forceActiveFocus()
     }
 
     Connections {
@@ -168,8 +195,20 @@ Item {
         MenuItem {
             objectName: "sheetMenuSaveAll"
             text: qsTr("Save all sheets as …")
-            enabled: notepad.sheets.length > 1
+            // Only when a sheet has text: else an empty file (F-013).
+            enabled: notepad.sheets.length > 1 && (notepad.text.trim() !== "" || page.anySheetWritten())
             onTriggered: page.openSaveDialog(true)
+        }
+        MenuItem {
+            objectName: "sheetMenuOpen"
+            text: qsTr("Open …")
+            enabled: notepad.sheets.length < 20
+            onTriggered: page.openFileDialog()
+        }
+        MenuItem {
+            objectName: "sheetMenuTemplate"
+            text: qsTr("Insert template …")
+            onTriggered: page.openTemplates()
         }
         MenuItem {
             objectName: "sheetMenuRename"
@@ -196,14 +235,31 @@ Item {
         padding: 4
         Material.roundedScale: theme.radius
         onClosed: editor.forceActiveFocus()
+        // 0.11.4: as wide as its longest entry needs, and at most as wide
+        // as the page, so a result with 16 digits shows whole.
+        // No loop here: qmllint 6.12 cannot compile a loop in a binding and
+        // then leaves dozens of other bindings of this file unchecked.
+        readonly property real entryWidth: {
+            const widest = page.resultMenuEntries.reduce((w, e) =>
+                Math.max(w, resultMenuFont.advanceWidth(e.label) + 12 + resultMenuFont.advanceWidth(e.result)), 0)
+            return Math.ceil(widest) + resultMenuCopy.leftPadding + resultMenuCopy.rightPadding
+                   + leftPadding + rightPadding + 2
+        }
+        FontMetrics {
+            id: resultMenuFont
+            font.family: theme.fontFamily
+            font.pixelSize: Math.round(theme.fontSize * 1.1)
+        }
         background: Rectangle {
-            implicitWidth: Math.round(theme.fontSize * 19)
+            implicitWidth: Math.max(Math.round(theme.fontSize * 19),
+                                    Math.min(resultMenu.entryWidth, page.width - 8))
             color: theme.surface
             radius: Math.min(8, theme.radius)
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
         MenuItem {
+            id: resultMenuCopy
             objectName: "resultMenuCopy"
             text: qsTr("Copy result")
             onTriggered: page.copyRequested(page.resultMenuText)
@@ -230,7 +286,17 @@ Item {
                         text: resultEntry.modelData.result
                         color: theme.muted
                         font.pixelSize: Math.round(theme.fontSize * 1.1)
-                        elide: Text.ElideMiddle
+                        // Whole, never "…" (a number cut short hides
+                        // digits): where even the widest menu is too
+                        // narrow it gets smaller, and past 0.7 of the size
+                        // it goes onto a second line (64 binary digits).
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: Math.max(6, Math.round(font.pixelSize * 0.7))
+                        wrapMode: Text.WrapAnywhere
+                        elide: Text.ElideNone
+                        // As high as what is drawn: the implicit height of
+                        // a text made smaller is that of its lines at full size.
+                        Layout.preferredHeight: Math.ceil(contentHeight)
                     }
                 }
                 Accessible.name: qsTr("Show as %1: %2").arg(modelData.label).arg(modelData.result)
@@ -262,12 +328,59 @@ Item {
         onVisibleChanged: if (!visible && !page.sheetDialogOpen) editor.forceActiveFocus()
     }
 
+    // 0.13.0 (E15): a text or Markdown file as a new sheet (Ctrl+O).
+    FileDialog {
+        id: openDialog
+        objectName: "openDialog"
+        title: qsTr("Open a text or Markdown file as a new sheet")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [qsTr("Text and Markdown (*.txt *.md *.markdown)"), qsTr("All files (*)")]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
+        onAccepted: page.openChosenFile(selectedFile)
+        onVisibleChanged: if (!visible && !page.sheetDialogOpen) editor.forceActiveFocus()
+    }
+
+    function openFileDialog() {
+        sheetMenu.close()
+        resultMenu.close()
+        suggestions.close()
+        openDialog.open()
+    }
+    // What the dialog hands over: opened as a new sheet, or why not.
+    function openChosenFile(file) {
+        const error = notepad.openFile(file, editor.cursorPosition)
+        exportFailed = error !== ""
+        const text = file.toString()
+        exportNote = exportFailed ? error : qsTr("Opened %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
+        editor.forceActiveFocus()
+    }
+
+    // 0.13.0 (E14): the formula templates, filtered by what is typed.
+    readonly property var allTemplates: notepad.templates()
+    function openTemplates() {
+        suggestions.close()
+        resultMenu.close()
+        templatePicker.open()
+    }
+    function insertTemplate(index) {
+        const r = notepad.templateInsertion(index, editor.cursorPosition)
+        if (r.start === undefined)
+            return
+        templatePicker.close()
+        page.replaceText(r.start, r.end, r.text, r.cursor)
+    }
+
     // Sheets (G154): several notepads as tabs above the notepad. Switching
     // sets the editor's text without it counting as typing (as when the
     // page comes back from another mode), so no line is finished by it.
     readonly property bool sheetDialogOpen: sheetRename.visible || sheetCloseConfirm.visible || replaceConfirm.visible
+                                            || templatePicker.visible
 
     function closeSheetPopups() {
+        if (templatePicker.visible) {
+            templatePicker.close()
+            return true
+        }
         if (sheetRename.visible) {
             sheetRename.close()
             return true
@@ -310,6 +423,8 @@ Item {
         sheetRename.index = index
         sheetRename.open()
     }
+    // Ctrl+W (0.12.0: the window asks every page the same way).
+    function closeCurrentSheet() { closeSheet(notepad.currentSheet) }
     // A sheet with text in it is closed only after asking; the last one stays.
     function closeSheet(index) {
         if (notepad.sheets.length <= 1 || index < 0 || index >= notepad.sheets.length)
@@ -435,6 +550,131 @@ Item {
         }
     }
 
+    // "Insert template …" (E14): a filter field over the list. Typing
+    // filters, ↑ ↓ choose, Enter inserts, Esc closes without a change.
+    Popup {
+        id: templatePicker
+        objectName: "templatePicker"
+        parent: Overlay.overlay
+        modal: true
+        dim: true
+        focus: true
+        padding: 12
+        width: Math.min(parent ? parent.width - 32 : 300, Math.round(theme.fontSize * 26))
+        x: parent ? Math.round((parent.width - width) / 2) : 0
+        y: parent ? Math.round((parent.height - height) / 4) : 0
+        closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        Material.roundedScale: theme.radius
+        // The templates whose title or keywords hold every word typed.
+        property var shown: []
+        function filter() {
+            const words = templateFilter.text.toLowerCase().split(/\s+/).filter(w => w !== "")
+            const found = []
+            for (let i = 0; i < page.allTemplates.length; ++i) {
+                const t = page.allTemplates[i]
+                const hay = (t.title + " " + t.keywords).toLowerCase()
+                if (words.every(w => hay.indexOf(w) >= 0))
+                    found.push({index: i, title: t.title, text: t.text})
+            }
+            shown = found
+            templateList.currentIndex = found.length > 0 ? 0 : -1
+        }
+        function accept() {
+            if (templateList.currentIndex >= 0 && templateList.currentIndex < shown.length)
+                page.insertTemplate(shown[templateList.currentIndex].index)
+        }
+        onAboutToShow: {
+            templateFilter.text = ""
+            filter()
+            templateFilter.forceActiveFocus()
+        }
+        onClosed: editor.forceActiveFocus()
+
+        background: Rectangle {
+            objectName: "templateBox"
+            color: theme.surface
+            radius: Math.min(8, theme.radius)
+            border.width: theme.borderWidth
+            border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+        }
+
+        contentItem: ColumnLayout {
+            spacing: 8
+            Label {
+                text: qsTr("Insert template")
+                color: theme.foreground
+                font.weight: Font.DemiBold
+            }
+            TextField {
+                id: templateFilter
+                objectName: "templateFilter"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Search, e.g. VAT or fuel")
+                selectByMouse: true
+                Accessible.name: qsTr("Search the templates")
+                onTextChanged: templatePicker.filter()
+                onAccepted: templatePicker.accept()
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Down) {
+                        if (templateList.currentIndex < templateList.count - 1)
+                            ++templateList.currentIndex
+                        event.accepted = true
+                    } else if (event.key === Qt.Key_Up) {
+                        if (templateList.currentIndex > 0)
+                            --templateList.currentIndex
+                        event.accepted = true
+                    }
+                }
+            }
+            ListView {
+                id: templateList
+                objectName: "templateList"
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, Math.round(theme.fontSize * 22))
+                clip: true
+                model: templatePicker.shown
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                delegate: ItemDelegate {
+                    id: templateRow
+                    required property var modelData
+                    required property int index
+                    objectName: "templateRow_" + index
+                    width: ListView.view.width
+                    highlighted: ListView.isCurrentItem
+                    Accessible.name: modelData.title
+                    contentItem: ColumnLayout {
+                        spacing: 2
+                        Label {
+                            Layout.fillWidth: true
+                            text: templateRow.modelData.title
+                            color: theme.foreground
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: templateRow.modelData.text.replace(/\n/g, "  ·  ")
+                            color: theme.muted
+                            font.pixelSize: Math.round(theme.fontSize * 0.95)
+                            elide: Text.ElideRight
+                        }
+                    }
+                    onClicked: {
+                        templateList.currentIndex = index
+                        templatePicker.accept()
+                    }
+                }
+            }
+            Label {
+                objectName: "templateNone"
+                visible: templateList.count === 0
+                text: qsTr("No template matches")
+                color: theme.muted
+            }
+        }
+    }
+
     // Asks before "Save as …" replaces a file under the name with the
     // ending calc added ("Budget 1.5" saved as "Budget 1.5.csv").
     Popup {
@@ -465,8 +705,23 @@ Item {
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
 
+        function replace() {
+            const target = replaceConfirm.target
+            replaceConfirm.close()
+            page.saveExportTo(target)
+        }
+
         contentItem: ColumnLayout {
             spacing: 8
+            // Enter is the question's "Replace"; not an Enter still held
+            // down from the file dialog.
+            focus: true
+            Keys.onPressed: event => {
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+                    replaceConfirm.replace()
+                    event.accepted = true
+                }
+            }
             Label {
                 objectName: "replaceQuestion"
                 Layout.fillWidth: true
@@ -494,11 +749,7 @@ Item {
                     textScale: 1.0
                     implicitWidth: implicitContentWidth + 24
                     implicitHeight: Math.round(theme.fontSize * 2.2)
-                    onClicked: {
-                        const target = replaceConfirm.target
-                        replaceConfirm.close()
-                        page.saveExportTo(target)
-                    }
+                    onClicked: replaceConfirm.replace()
                 }
             }
         }
@@ -529,8 +780,22 @@ Item {
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
 
+        function closeIt() {
+            const index = sheetCloseConfirm.index
+            sheetCloseConfirm.close()
+            notepad.closeSheet(index, editor.cursorPosition)
+        }
+
         contentItem: ColumnLayout {
             spacing: 8
+            // Enter is the question's "Close sheet"; not a key held down.
+            focus: true
+            Keys.onPressed: event => {
+                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+                    sheetCloseConfirm.closeIt()
+                    event.accepted = true
+                }
+            }
             Label {
                 objectName: "sheetCloseQuestion"
                 Layout.fillWidth: true
@@ -559,11 +824,7 @@ Item {
                     textScale: 1.0
                     implicitWidth: implicitContentWidth + 24
                     implicitHeight: Math.round(theme.fontSize * 2.2)
-                    onClicked: {
-                        const index = sheetCloseConfirm.index
-                        sheetCloseConfirm.close()
-                        notepad.closeSheet(index, editor.cursorPosition)
-                    }
+                    onClicked: sheetCloseConfirm.closeIt()
                 }
             }
         }
@@ -648,6 +909,8 @@ Item {
                             contentItem: Label {
                                 id: tabLabel
                                 text: sheetTab.modelData
+                                // A title is shown as typed, "<b>" and all.
+                                textFormat: Text.PlainText
                                 color: sheetTab.current ? theme.foreground : theme.muted
                                 font.family: theme.fontFamily
                                 font.pixelSize: Math.round(theme.fontSize * 1.0)
@@ -1099,19 +1362,26 @@ Item {
                     onClicked: notepad.askAgain(notepad.cursorLine)
                 }
 
-                // A remembered answer that decided this line, and a way to take it back.
+                // An answer that decided this line, and a way to take it
+                // back: an "always" one for every line, one given for this
+                // line (0.11.4) for this line. The question comes back.
                 Repeater {
                     model: infoBar.remembered
                     CalcKey {
                         required property var modelData
-                        command: "forget_" + modelData.key
+                        command: (modelData.once ? "unanswer_" : "forget_") + modelData.key
                         kind: "flat"
                         text: modelData.label + "  ✕"
                         textScale: 0.85
                         width: Math.min(implicitContentWidth + 16, actions.width)
                         height: Math.round(theme.fontSize * 1.8)
-                        Accessible.name: qsTr("Forget: %1").arg(modelData.label)
-                        onClicked: notepad.forget(modelData.key)
+                        Accessible.name: (modelData.once ? qsTr("Ask again: %1") : qsTr("Forget: %1")).arg(modelData.label)
+                        onClicked: {
+                            if (modelData.once)
+                                notepad.unanswer(notepad.cursorLine, modelData.key)
+                            else
+                                notepad.forget(modelData.key)
+                        }
                     }
                 }
             }
@@ -1298,7 +1568,9 @@ Item {
                 take(marked >= 0 ? marked : 0)
                 return true
             case Qt.Key_Down:
-                marked = (marked + 1) % items.length
+                // The first entry is shown as marked before any arrow, so
+                // the first arrow down goes on to the second.
+                marked = marked < 0 ? Math.min(1, items.length - 1) : (marked + 1) % items.length
                 return true
             case Qt.Key_Up:
                 marked = marked <= 0 ? items.length - 1 : marked - 1

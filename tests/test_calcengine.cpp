@@ -1,3 +1,4 @@
+#include <QElapsedTimer>
 #include <QSignalSpy>
 #include <QtTest>
 
@@ -928,6 +929,107 @@ private slots:
         QCOMPARE(calc.display(), QString("12,345,678,901,234,567"));
     }
 
+    // Review calc-2026-12-02-wip F-014 (the user's choice: allow it): a
+    // fraction copied from the fraction view pastes back in Scientific as
+    // its value, also into a calculation already begun.
+    void pasteAFractionInScientific() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "7 / 12 =");
+        const QString decimal = calc.display();
+        calc.press("frac");
+        QCOMPARE(calc.copyText(), QString("7/12"));
+        keys(calc, "C");
+        QVERIFY(calc.paste("7/12"));
+        QCOMPARE(calc.display(), decimal);
+        keys(calc, "C 5 +");
+        QVERIFY(calc.paste(" -7/12 "));
+        keys(calc, "=");
+        QVERIFY2(calc.display().startsWith("4.41666666666666666666666666666"), qPrintable(calc.display()));
+        QVERIFY(!calc.paste("7/0"));
+        QVERIFY(!calc.paste("7/12/3"));
+        // Simple and Standard keep refusing it.
+        calc.setScientific(false);
+        QVERIFY(!calc.paste("7/12"));
+    }
+
+    // A fraction pasted over an error message ends the error, as a pasted
+    // number does (it used to say "pasted" and leave the message standing).
+    void pasteAFractionOverAnError() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "7 / 12 =");
+        const QString decimal = calc.display();
+        keys(calc, "1 / 0 =");
+        QVERIFY(calc.error());
+        QVERIFY(calc.paste("7/12"));
+        QVERIFY(!calc.error());
+        QCOMPARE(calc.display(), decimal);
+    }
+
+    // Whatever the fraction view copies comes back: Scientific shows 32
+    // digits, so the number above the bar may have more than 16, and the
+    // copy drops the grouping the view shows ("1,001/3" is copied "1001/3").
+    void pasteWhatTheFractionViewCopies() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "12345678901234567.5 =");
+        const QString decimal = calc.display();
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("24,691,357,802,469,135/2"));
+        const QString copied = calc.copyText();
+        QCOMPARE(copied, QString("24691357802469135/2"));
+        keys(calc, "C");
+        QVERIFY(calc.paste(copied));
+        QCOMPARE(calc.display(), decimal);
+        keys(calc, "C 1001 / 3 =");
+        const QString third = calc.display();
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1,001/3"));
+        QCOMPARE(calc.copyText(), QString("1001/3"));
+        keys(calc, "C");
+        QVERIFY(calc.paste("1001/3"));
+        QCOMPARE(calc.display(), third);
+        // More digits than the view can show are not a fraction of calc's.
+        QVERIFY(!calc.paste("123456789012345678901234567890123/2"));
+        QVERIFY(!calc.paste("1/12345678"));
+        // PR #5 review: the view's own limit below the bar, 1,000,000.
+        QVERIFY(calc.paste("1/1000000"));
+        QCOMPARE(calc.display(), QString("0.000001"));
+        QVERIFY(!calc.paste("1/1000001"));
+        QVERIFY(!calc.paste("1/9999999"));
+    }
+
+    // PR #5 review: a run of functions such as √(9) becomes its own history
+    // entry when a fraction is pasted (or MR pressed) after it; the entry
+    // keeps its own value, not the one recalled.
+    void recallAfterAFunctionKeepsItsHistoryValue() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "9 sqrt");
+        QVERIFY(calc.paste("1/2"));
+        QCOMPARE(calc.display(), QString("0.5"));
+        QCOMPARE(calc.history().size(), 1);
+        QCOMPARE(historyExpression(calc, 0), QString("√(9)"));
+        QCOMPARE(historyResult(calc, 0), QString("3"));
+        calc.recallHistory(0);
+        QCOMPARE(calc.display(), QString("3"));
+        // The same through the memory key.
+        keys(calc, "C 2");
+        calc.memoryAction("MS");
+        keys(calc, "16 sqrt");
+        calc.memoryAction("MR");
+        QCOMPARE(calc.display(), QString("2"));
+        QCOMPARE(historyExpression(calc, 0), QString("√(16)"));
+        calc.recallHistory(0);
+        QCOMPARE(calc.display(), QString("4"));
+        // A calculation already begun stays: 5 + ½ = 5.5.
+        keys(calc, "C 5 +");
+        QVERIFY(calc.paste("1/2"));
+        keys(calc, "=");
+        QCOMPARE(calc.display(), QString("5.5"));
+    }
+
     // Windows counts every digit of a pasted number except a leading "0."
     // (CopyPasteManager.StandardScientificOperandLength), so zeros after the
     // point count, and a paste that could not be typed is refused instead of
@@ -1472,6 +1574,202 @@ private slots:
         QVERIFY(calc.handleKey(Qt::Key_3, "3", Qt::KeypadModifier));
         QVERIFY(!calc.error());
         QCOMPARE(calc.display(), QString("3"));
+    }
+
+    // FEAT-007 (E13, G229): "a/b" shows the number as a fraction and back.
+    // The note is read as a property, so these tests build before it exists.
+    static QString note(const CalcEngine &calc) { return calc.property("note").toString(); }
+
+    void fractionViewTogglesBack() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "7 / 12 =");
+        const QString decimal = calc.display();
+        QVERIFY(decimal.startsWith("0.58333"));
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("7/12"));
+        QCOMPARE(note(calc), QString());
+        calc.press("frac");
+        QCOMPARE(calc.display(), decimal);
+    }
+
+    void fractionOfAWholeNumberIsTheNumber() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "2 / 3 * 3 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("2"));
+        QCOMPARE(note(calc), QString());
+    }
+
+    void noSimpleFractionLeavesTheNumber() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        calc.press("pi");
+        const QString shown = calc.display();
+        const QString expression = calc.expression();
+        calc.press("frac");
+        QCOMPARE(calc.display(), shown);
+        QCOMPARE(calc.expression(), expression);
+        QCOMPARE(note(calc), QString("No simple fraction"));
+        // The note goes with the next key.
+        calc.press("+");
+        QCOMPARE(note(calc), QString());
+    }
+
+    void fractionOfANegativeNumber() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "0 - 7 / 12 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("-7/12"));
+    }
+
+    void fractionNeedsAllShownDigitsAndASmallDenominator() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        // A typed decimal with a large denominator: 1/1,000,000 still fits.
+        keys(calc, "0.000001");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1/1,000,000"));
+        keys(calc, "C 0.0000001");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("0.0000001"));
+        QCOMPARE(note(calc), QString("No simple fraction"));
+        keys(calc, "C 2 sqrt");
+        calc.press("frac");
+        QCOMPARE(note(calc), QString("No simple fraction"));
+        keys(calc, "C 1234.5");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("2,469/2"));
+    }
+
+    void calculatingAfterAFractionUsesTheFullValue() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "2 / 7 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("2/7"));
+        keys(calc, "+ 1 =");
+        CalcEngine direct;
+        direct.setScientific(true);
+        keys(direct, "9 / 7 =");
+        QCOMPARE(calc.display(), direct.display());
+        // A digit after the fraction view starts a new number as usual.
+        keys(calc, "C 1 / 3 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1/3"));
+        keys(calc, "* 3 =");
+        QCOMPARE(calc.display(), QString("1"));
+        keys(calc, "1 / 4 =");
+        calc.press("frac");
+        calc.press("5");
+        QCOMPARE(calc.display(), QString("5"));
+    }
+
+    void fractionViewEndsWithAModeSwitch() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "1 / 4 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("1/4"));
+        calc.dropPending();
+        QCOMPARE(calc.display(), QString("0.25"));
+    }
+
+    // FEAT-007 (E13, G230): the prime factors go into the expression line.
+    void primeFactors_data() {
+        QTest::addColumn<QString>("typed");
+        QTest::addColumn<QString>("expression");
+        QTest::newRow("360") << "360" << QString("360 = 2³ × 3² × 5");
+        QTest::newRow("prime") << "97" << QString("97 is prime");
+        QTest::newRow("two") << "2" << QString("2 is prime");
+        QTest::newRow("10^18") << "1000000000000000000"
+                               << QString("1,000,000,000,000,000,000 = 2¹⁸ × 5¹⁸");
+        QTest::newRow("many") << "999999999999999999"
+                              << QString("999,999,999,999,999,999 = 3⁴ × 7 × 11 × 13 × 19 × 37 × 52,579 × 333,667");
+        QTest::newRow("semiprime") << "999999866000004473"
+                                   << QString("999,999,866,000,004,473 = 999,999,929 × 999,999,937");
+        QTest::newRow("big prime") << "999999999999999989" << QString("999,999,999,999,999,989 is prime");
+    }
+
+    void primeFactors() {
+        QFETCH(QString, typed);
+        QFETCH(QString, expression);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, typed);
+        const QString shown = calc.display();
+        QElapsedTimer timer;
+        timer.start();
+        calc.press("primes");
+        QVERIFY2(timer.elapsed() < 1000, qPrintable(QString::number(timer.elapsed())));
+        QCOMPARE(calc.expression(), expression);
+        QCOMPARE(calc.display(), shown);
+        QCOMPARE(note(calc), QString());
+    }
+
+    void primeFactorsOfAResult() {
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, "12 * 30 =");
+        calc.press("primes");
+        QCOMPARE(calc.expression(), QString("360 = 2³ × 3² × 5"));
+        QCOMPARE(calc.display(), QString("360"));
+        // The next key takes the expression line back; the number is the same.
+        calc.press("+");
+        QCOMPARE(calc.expression(), QString("360 +"));
+        keys(calc, "1 =");
+        QCOMPARE(calc.display(), QString("361"));
+        // A value with binary noise that shows as a whole number counts as one.
+        keys(calc, "C 0.1 * 30 =");
+        calc.press("primes");
+        QCOMPARE(calc.expression(), QString("3 is prime"));
+    }
+
+    void primeFactorsNeedAWholeNumberInRange_data() {
+        QTest::addColumn<QString>("sequence");
+        QTest::newRow("1") << "1";
+        QTest::newRow("0") << "0";
+        QTest::newRow("-5") << "5 negate";
+        QTest::newRow("2.5") << "2.5";
+        QTest::newRow("10^19") << "10000000000000000000";
+        QTest::newRow("10^18 + 1") << "1000000000000000001";
+        QTest::newRow("pi") << "pi";
+    }
+
+    void primeFactorsNeedAWholeNumberInRange() {
+        QFETCH(QString, sequence);
+        CalcEngine calc;
+        calc.setScientific(true);
+        keys(calc, sequence);
+        const QString shown = calc.display();
+        const QString expression = calc.expression();
+        calc.press("primes");
+        QCOMPARE(note(calc), QString("Prime factors need a whole number from 2 to 10¹⁸"));
+        QCOMPARE(calc.display(), shown);
+        QCOMPARE(calc.expression(), expression);
+        calc.press("C");
+        QCOMPARE(note(calc), QString());
+    }
+
+    void fractionAndPrimesAreScientificOnlyCommands() {
+        QVERIFY(CalcEngine::allCommands().contains("frac"));
+        QVERIFY(CalcEngine::allCommands().contains("primes"));
+        CalcEngine calc;
+        keys(calc, "1 / 4 =");
+        calc.press("frac");
+        QCOMPARE(calc.display(), QString("0.25"));
+        const QString standardExpression = calc.expression();
+        calc.press("primes");
+        QCOMPARE(calc.expression(), standardExpression);
+        // In Scientific, F is the fraction view and Shift+F the prime factors.
+        calc.setScientific(true);
+        QVERIFY(calc.handleKey(Qt::Key_F, "f", Qt::NoModifier));
+        QCOMPARE(calc.display(), QString("1/4"));
+        keys(calc, "C 360");
+        QVERIFY(calc.handleKey(Qt::Key_F, "F", Qt::ShiftModifier));
+        QCOMPARE(calc.expression(), QString("360 = 2³ × 3² × 5"));
     }
 };
 

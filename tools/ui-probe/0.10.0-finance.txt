@@ -1,0 +1,153 @@
+# calc 0.10.0 and 0.10.2 in the window, the Finance page: the four
+# calculations, an empty field, the keyboard, "Clear fields", the plan year
+# by year. bin/ui-probe tools/ui-probe/0.10.0-finance.txt
+
+# Alt+5 opens it, and the menu has it. (That it stands right under "Date
+# calculation" is FinanceUiTests::switchesByNavigationAndAltFive.)
+mode standard
+key 5+alt
+expect @root mode finance
+expect modeTitle text Finance
+click key_nav
+expect nav_finance text Finance
+closepopups
+
+# Loan payment: 200000 at 3,5 % over 20 years.
+set @finance calculation 1
+click field_loan_amount
+type 200000
+key Tab
+type 3,5
+key Tab
+type 20
+expect financeResult text 1,159.92
+check @finance rows.map(r => r.label + " " + r.value).join("; ") === "Total paid 278,380.66; Total interest 78,380.66"
+shot loan
+# Ctrl+C copies the main result without the thousands separator.
+key c+ctrl
+expectclipboard 1159.92
+# Tab walks the fields, then the menu button and the list of calculations.
+click field_loan_amount
+key Tab
+check @root activeFocusItem.objectName === "field_loan_rate"
+key Tab
+check @root activeFocusItem.objectName === "field_loan_years"
+key Tab
+check @root activeFocusItem.objectName === "key_nav"
+key Tab
+check @root activeFocusItem.objectName === "key_fincalc"
+key Tab
+check @root activeFocusItem.objectName === "field_loan_amount"
+
+# An empty field: a dash and the reason.
+key a+ctrl
+key Delete
+expect financeResult text —
+expect financeReason text Enter the loan amount
+# "200.000" could be 200 thousand or 200: refused, with what to type.
+type 200.000
+expect financeReason text “200.000” is unclear: type 200000 or 200
+key a+ctrl
+type 200000
+# A rate like "3,125" is the decimal number; a term in whole months only.
+click field_loan_rate
+key a+ctrl
+type 3,125
+click field_loan_years
+key a+ctrl
+type 7,5
+expect financeResult text 2,495.68
+key a+ctrl
+type 7,3
+expect financeReason text The term must be a whole number of months (7.3 years are 87.6 months)
+
+# Compound interest: 10000 at 5 % for 10 years, yearly and monthly.
+set @finance calculation 0
+click field_compound_principal
+type 10000
+key Tab
+type 5
+key Tab
+type 10
+expect financeResult text 16,288.95
+click key_compounding
+clicktext Monthly
+expect financeResult text 16,470.09
+
+# Savings plan: 100 a month at 6 % for 10 years.
+set @finance calculation 2
+click field_savings_deposit
+type 100
+key Tab
+type 6
+key Tab
+type 10
+expect financeResult text 16,387.93
+
+# Straight-line depreciation: 12000 down to 2000 over 5 years; no plan.
+set @finance calculation 3
+click field_depreciation_cost
+type 12000
+key Tab
+type 2000
+key Tab
+type 5
+expect financeResult text 2,000.00
+key Tab
+type 3
+check @finance rows.map(r => r.label + " " + r.value).join("; ") === "Per month 166.67; Book value after 3 years 6,000.00"
+absent financePlan
+
+# 0.10.2: "Clear fields" and Ctrl+Shift+Backspace empty the calculation
+# that is shown, and only it; the cursor is in its first field.
+key Backspace+ctrl+shift
+check field_depreciation_cost text === ""
+check field_depreciation_after text === ""
+check @root activeFocusItem.objectName === "field_depreciation_cost"
+set @finance calculation 0
+expect field_compound_principal text 10000
+expect field_compound_years text 10
+click key_financeclear
+check field_compound_principal text === ""
+check field_compound_years text === ""
+check @root activeFocusItem.objectName === "field_compound_principal"
+set @finance calculation 2
+expect field_savings_deposit text 100
+
+# 0.10.2: the plan year by year, and "Copy plan" for a spreadsheet: a tab
+# between the cells, no thousands separators.
+set @finance calculation 1
+click field_loan_amount
+key Backspace+ctrl+shift
+type 10000
+key Tab
+type 12
+key Tab
+type 2
+expect financeResult text 470.73
+check @finance rows.map(r => r.label + " " + r.value).join("; ") === "Total paid 11,297.63; Total interest 1,297.63"
+shot plan
+click key_financeplancopy
+expectclipboard Year\tInterest\tRepayment\tBalance\n1\t946.97\t4701.84\t5298.16\n2\t350.66\t5298.16\t0.00\nTotal\t1297.63\t10000.00\t\n
+expect financePlanNote text Plan copied: paste it into a spreadsheet
+
+# A very small window: Tab and Shift+Tab bring every stop into view.
+size 320 300
+click field_loan_amount
+key Tab
+key Tab
+check @root activeFocusItem.objectName === "field_loan_years"
+check field_loan_years mapToItem(null, 0, 0).y >= 0 && mapToItem(null, 0, height).y <= 300
+key Backtab
+key Backtab
+key Backtab
+check @root activeFocusItem.objectName === "key_fincalc"
+check key_fincalc mapToItem(null, 0, 0).y >= 0 && mapToItem(null, 0, height).y <= 300
+shot tiny
+
+# Only "calc was on the Finance page" is kept over a restart, not the fields.
+size 400 640
+restart
+expect @root mode finance
+set @finance calculation 1
+check field_loan_amount text === ""

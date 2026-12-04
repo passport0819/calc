@@ -1,0 +1,108 @@
+# calc 0.10.3 and 0.10.4 in the window: a long plan on the Finance page, the
+# "⋯" menu of the notepad, saving over a file. bin/ui-probe tools/ui-probe/0.10.3.txt
+
+# A loan over 40 years: the page scrolls, a wheel notch moves three rows
+# (3 × 19 px at the test's font size) and the scroll bar shows meanwhile
+# (in the picture: a bar at the right edge; it fades a few seconds later).
+mode finance
+set @finance calculation 1
+click field_loan_amount
+type 10000
+key Tab
+type 5
+key Tab
+type 40
+expect financeResult text 48.22
+expect financeFlick interactive true
+expect financeFlick contentY 0
+wheel financeFlick -1
+expect financeFlick contentY 57
+shot loan-40-years
+wheel financeFlick 1
+expect financeFlick contentY 0
+
+# A billion in a narrow window: long amounts are written smaller instead of
+# breaking between their digits, and the columns stay in line.
+size 320 640
+key Backspace+ctrl+shift
+type 1000000000
+key Tab
+type 5
+key Tab
+type 30
+expect financeResult text 5,368,216.23
+shot plan-billion-320
+
+# 0.10.4: ten trillion; the small amounts sit on the year's baseline.
+key Backspace+ctrl+shift
+type 10000000000000
+key Tab
+type 5
+key Tab
+type 30
+shot plan-ten-trillion-320
+
+# A plan over 100 years, and a digit typed into the amount: the plan follows.
+size 400 640
+key Backspace+ctrl+shift
+type 10000
+key Tab
+type 5
+key Tab
+type 100
+expect financeResult text 41.95
+click field_loan_amount
+key End
+type 0
+expect financeResult text 419.52
+
+# The notepad: nothing closed yet, so "Reopen closed sheet" is greyed out.
+mode standard
+type 2 + 3
+click key_sheetmenu
+expect sheetMenuReopen enabled false
+closepopups
+
+# A second sheet with text, closed: the question, and Enter closes it.
+key t+ctrl
+type 7 * 6
+key w+ctrl
+expect sheetCloseQuestion text Close “Sheet 2”? Ctrl+Shift+T brings it back while calc is open.
+key Return
+expect @notepad sheets ["Sheet 1"]
+
+# "⋯" → "Reopen closed sheet" brings it back, with its text.
+click key_sheetmenu
+expect sheetMenuReopen enabled true
+click sheetMenuReopen
+expect @notepad sheets ["Sheet 1","Sheet 2"]
+expect notepad text 7 * 6
+show
+click key_sheetmenu
+expect sheetMenuReopen enabled false
+expect sheetMenuSaveAll enabled true
+closepopups
+
+# "Save all sheets as …" onto a file that is there: the question keeps the
+# keyboard, Esc keeps the file, Enter replaces it. (The system's file dialog
+# cannot be driven; the name it would hand over is given here.)
+set saveDialog allSheets true
+eval standardPage saveWithResults("file://$OUT/all sheets", 1)
+expect exportNote text Saved as all sheets.md
+type 0
+eval standardPage saveWithResults("file://$OUT/all sheets", 1)
+expect replaceQuestion text “all sheets.md” is there already. Replace it?
+shot replace-question
+key Esc
+show
+eval standardPage saveWithResults("file://$OUT/kept", 1)
+eval standardPage saveWithResults("file://$OUT/all sheets", 1)
+key Return
+show
+expect exportNote text Saved as all sheets.md
+
+# 0.10.4: the tooltip of "⋯" and the shortcut list name the new entry.
+hover key_sheetmenu
+wait 1500
+alltexts
+shot tooltip

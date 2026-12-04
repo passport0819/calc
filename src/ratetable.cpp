@@ -31,8 +31,10 @@ constexpr qint64 MaxAgeSeconds = 24 * 60 * 60;
 // Big enough for a slow connection, short enough that "Updating…" never
 // hangs around forever when the network silently drops packets.
 constexpr int TimeoutMs = 15000;
-// A long-running calc still gets the next day's rates.
-constexpr int CheckIntervalMs = 60 * 60 * 1000;
+// A long-running calc still gets the next day's rates: checked hourly on
+// the wall clock, looked at once a minute (cheap: two times compared).
+constexpr qint64 CheckIntervalSeconds = 60 * 60;
+constexpr int ClockTickMs = 60 * 1000;
 
 // Far more than either answer needs (the market list is about 50 kB).
 constexpr qint64 MaxAnswerBytes = 4 * 1024 * 1024;
@@ -123,6 +125,21 @@ QDate RateTable::today() {
 
 void RateTable::setToday(const QDate &day) {
     fixedToday() = day;
+}
+
+namespace {
+QDateTime &fixedNow() {
+    static QDateTime time;
+    return time;
+}
+} // namespace
+
+QDateTime RateTable::now() {
+    return fixedNow().isValid() ? fixedNow() : QDateTime::currentDateTimeUtc();
+}
+
+void RateTable::setNow(const QDateTime &time) {
+    fixedNow() = time.isValid() ? time.toUTC() : QDateTime();
 }
 
 bool RateTable::outdated(const QDate &rates, const QDate &today) {
@@ -288,7 +305,7 @@ bool RateTable::parse(Feed &feed, const QByteArray &data) const {
 
 bool RateTable::plausible(const Feed &feed, int previousCount) const {
     // Rates are published for a day that has begun somewhere on earth.
-    if (!feed.date.isValid() || feed.date > QDateTime::currentDateTimeUtc().date().addDays(1))
+    if (!feed.date.isValid() || feed.date > now().date().addDays(1))
         return false;
     const int minimum = std::min<int>(feed.ecb ? MinEcbRates : MinMarketRates, (previousCount + 1) / 2);
     return feed.rates.size() >= minimum;
@@ -330,7 +347,7 @@ void RateTable::loadBundled(Feed &feed, const QString &name) {
 bool RateTable::stale(const Feed &feed) const {
     // A download time in the future (the clock was wrong) counts as old, or
     // the rates would never be fetched again.
-    const qint64 age = feed.fetchedAt.isValid() ? feed.fetchedAt.secsTo(QDateTime::currentDateTimeUtc()) : -1;
+    const qint64 age = feed.fetchedAt.isValid() ? feed.fetchedAt.secsTo(now()) : -1;
     return feed.rates.isEmpty() || age < -300 || !feed.fetchedAt.isValid() || age > MaxAgeSeconds;
 }
 
@@ -339,20 +356,66 @@ void RateTable::start() {
         return;
     m_started = true;
     auto *timer = new QTimer(this);
-    timer->setInterval(CheckIntervalMs);
-    connect(timer, &QTimer::timeout, this, &RateTable::refreshIfStale);
+    timer->setInterval(ClockTickMs);
+    connect(timer, &QTimer::timeout, this, &RateTable::checkClock);
     timer->start();
+    m_lastCheck = now();
+    m_lastSeen = m_lastCheck;
+    m_day = today();
+    refreshIfStale();
+}
+
+void RateTable::checkClock() {
+    if (!m_started)
+        return;
+    if (today() != m_day) {
+        m_day = today();
+        emit dayChanged();
+    }
+    const QDateTime time = now();
+    // Set back: earlier than at the minute check before, which is not the
+    // same as earlier than the last hourly check (10:00 checked, 10:40
+    // seen, then 10:20).
+    const bool wentBack = m_lastSeen.isValid() && m_lastSeen.secsTo(time) < 0;
+    m_lastSeen = time;
+    const qint64 passed = m_lastCheck.secsTo(time);
+    if (!wentBack && passed >= 0 && passed < CheckIntervalSeconds)
+        return;
+    m_lastCheck = time;
     refreshIfStale();
 }
 
 void RateTable::refreshIfStale() {
     if (!m_started)
         return;
-    // A source that failed is asked again by the hourly check or when
-    // Currency is opened, never in a loop.
-    for (Feed *feed : {&m_ecb, &m_market})
-        if (!feed->reply && stale(*feed))
-            fetch(*feed);
+    // A source that failed is asked again by the hourly check (on the
+    // wall clock, see checkClock) or when Currency is opened, never in a loop.
+    bool taken = false;
+    for (Feed *feed : {&m_ecb, &m_market}) {
+        if (feed->reply || !stale(*feed))
+            continue;
+        // calc and its further windows share the cache: rates another
+        // window fetched meanwhile are taken, not fetched again (release
+        // audit F-022). Not rates of an earlier day than those in use (an
+        // answer late on its way), which onReply would not take either.
+        Feed cached = *feed;
+        loadCache(cached);
+        const bool notOlder = feed->bundled || !feed->date.isValid() || cached.date >= feed->date;
+        if (!stale(cached) && notOlder && (!feed->fetchedAt.isValid() || cached.fetchedAt > feed->fetchedAt)) {
+            feed->rates = cached.rates;
+            feed->date = cached.date;
+            feed->fetchedAt = cached.fetchedAt;
+            feed->bundled = false;
+            feed->failed = false;
+            taken = true;
+            continue;
+        }
+        fetch(*feed);
+    }
+    if (taken) {
+        rebuild();
+        emit statusChanged();
+    }
 }
 
 void RateTable::refresh() {
@@ -408,14 +471,14 @@ void RateTable::onReply(Feed &feed, QNetworkReply *reply) {
     const bool wasFailed = feed.failed;
     feed.failed = !ok;
     if (older) {
-        feed.fetchedAt = QDateTime::currentDateTimeUtc();
+        feed.fetchedAt = now();
         // The source answers again: the notepad stops saying "offline".
         if (wasFailed && !feed.rates.isEmpty())
             rebuild();
     } else if (ok) {
         feed.rates = loaded.rates;
         feed.date = loaded.date;
-        feed.fetchedAt = QDateTime::currentDateTimeUtc();
+        feed.fetchedAt = now();
         feed.bundled = false;
         // What was received plus the download time, atomically, so a crash
         // mid-write never leaves a broken cache behind.

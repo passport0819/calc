@@ -21,6 +21,7 @@
 #include "datecalc.h"
 #include "finance.h"
 #include "keepontop.h"
+#include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
 #include "ratetable.h"
@@ -50,6 +51,7 @@ protected:
     Finance *m_finance = nullptr;
     Session *m_session = nullptr;
     Notepad *m_notepad = nullptr;
+    ModeSheets *m_sheets = nullptr;
     KeepOnTop *m_keepOnTop = nullptr;
     // What the fake "hyprctl clients -j" answers; empty: no answer.
     QByteArray m_hyprClients;
@@ -103,8 +105,8 @@ protected:
     // Builds the window: a dark theme, a cache of exchange rates fetched just
     // now (`rates` per euro from the ECB, `market` per euro from the second
     // source), a session that says calc was closed in `savedMode`, and the
-    // objects main() hands to QML. A failure in here fails initTestCase, and
-    // the class's tests are skipped.
+    // objects main() hands to QML (buildWindow). A failure in here fails
+    // initTestCase, and the class's tests are skipped.
     void openWindow(const QString &savedMode, const QJsonObject &rates = {{"USD", 1.08}, {"CHF", 0.94}},
                     const QJsonObject &market = {{"btc", 0.0000162}}) {
         QVERIFY(m_dir.isValid());
@@ -120,7 +122,22 @@ protected:
         writeFile(m_dir.filePath("rates/rates-market.json"), QJsonDocument(marketCache).toJson());
         writeFile(m_dir.filePath("state/session.json"),
                   QJsonDocument(QJsonObject{{"version", 1}, {"mode", savedMode}}).toJson());
+        if (QTest::currentTestFailed())
+            return;
+        buildWindow();
+    }
 
+    // Closes the window the way quitting calc does (the session writes what
+    // is pending) and opens it again from the files the first one left:
+    // what a restart of calc is.
+    void reopenWindow() {
+        closeWindow();
+        buildWindow();
+    }
+
+    // The objects main() hands to QML and the window, from the files in the
+    // test's folder.
+    void buildWindow() {
         s_warnings.clear();
         s_previous = qInstallMessageHandler(messageHandler);
 
@@ -142,7 +159,9 @@ protected:
         // One rate table for both, as in main().
         connect(m_converter->rateTable(), &RateTable::ratesChanged, m_notepad, &Notepad::ratesChanged);
         m_session = new Session(m_calc, m_programmer, m_converter, m_dir.filePath("state"));
+        m_sheets = new ModeSheets(m_calc, m_programmer, m_datecalc, m_finance, m_converter);
         m_session->attachNotepad(m_notepad);
+        m_session->attachSheets(m_sheets);
 
         m_keepOnTop = new KeepOnTop;
         m_keepOnTop->setBackend(KeepOnTop::Hyprland);
@@ -167,6 +186,7 @@ protected:
         context->setContextProperty("finance", m_finance);
         context->setContextProperty("session", m_session);
         context->setContextProperty("notepad", m_notepad);
+        context->setContextProperty("sheets", m_sheets);
         context->setContextProperty("keepOnTop", m_keepOnTop);
 
         // Created in two steps, so that every page the window builds while
@@ -206,6 +226,7 @@ protected:
         m_engine = nullptr;
         QCoreApplication::processEvents();
         delete m_session;
+        delete m_sheets;
         delete m_keepOnTop;
         delete m_notepad;
         delete m_finance;
@@ -361,11 +382,14 @@ protected:
     }
 
     // Closes every popup through the window, the way Escape does, and waits
-    // until their exit transitions are over.
+    // until their exit transitions are over. The transitions run on the
+    // clock: with every test class at once on a busy machine they took 11 s
+    // once (triple run v0130, 02.12.2026), so the wait is longer than
+    // QTRY's 5 s.
     void closePopups() {
         for (int i = 0; i < 5; ++i)
             QMetaObject::invokeMethod(root(), "closeTopPopup");
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), 30000);
         settle();
     }
 

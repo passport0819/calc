@@ -1574,7 +1574,14 @@ void ProgrammerEngine::addUnaryOpToHistory(int op)
 void ProgrammerEngine::completeHistoryLine()
 {
     // Programmer mode keeps no history list; Windows only starts a new
-    // expression here and leaves the shown line alone.
+    // expression here and leaves the shown line alone. Since 0.12.0 the
+    // finished calculation goes into the tab shown (ModeSheets).
+    const QString expression = expressionText();
+    if (!m_bError && !expression.isEmpty()) {
+        // As the display shows it: binary padded to whole groups of four.
+        const QString result = groupDigits(valueString(m_currentVal, m_radix), m_radix);
+        emit calculationDone(expression, m_radix == 2 ? padBinary(result) : result);
+    }
     reinitHistory();
 }
 
@@ -1598,6 +1605,11 @@ void ProgrammerEngine::updateHistoryExpression()
 
 void ProgrammerEngine::setExpressionDisplay()
 {
+    m_shownExpression = expressionText();
+}
+
+QString ProgrammerEngine::expressionText() const
+{
     QString text;
     for (const Token &token : std::as_const(m_tokens)) {
         if (token.text == QLatin1String("=") && !token.operand)
@@ -1608,7 +1620,7 @@ void ProgrammerEngine::setExpressionDisplay()
     // shown trimmed ("5 +").
     while (text.endsWith(QLatin1Char(' ')))
         text.chop(1);
-    m_shownExpression = text;
+    return text;
 }
 
 void ProgrammerEngine::clearExpressionDisplay()

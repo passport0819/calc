@@ -665,6 +665,189 @@ private slots:
         QVERIFY(converter.ratesStatus().startsWith("Offline"));
     }
 
+    // 0.12.1 (release audit F-022): calc and a further window share the
+    // cache. Rates another window fetched meanwhile are taken from it; the
+    // sources are not asked a second time that day.
+    void ratesAnotherWindowFetchedAreTaken() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString(), RateTable::StartLater);
+        QCOMPARE(rates.find("USD")->text, QString("1.25"));
+        // The other window fetches and writes the cache.
+        QJsonObject newer = ecbRates();
+        newer.insert("USD", 1.5);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-13", QDateTime::currentDateTimeUtc(), newer));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-13", QDateTime::currentDateTimeUtc(), marketRates()));
+        rates.start();
+        QVERIFY(!rates.loading());
+        QCOMPARE(rates.find("USD")->text, QString("1.5"));
+        QVERIFY(!rates.offline());
+    }
+
+    // PR #5 review: a cache another window wrote later can still hold rates
+    // of an earlier day (an answer that was late on its way). Those would
+    // replace newer rates, which an answer to this window never does
+    // (onReply's "older"): they are not taken, the source is asked instead.
+    void olderRatesAnotherWindowWroteAreNotTaken() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString(), RateTable::StartLater);
+        QCOMPARE(rates.find("USD")->text, QString("1.25"));
+        QJsonObject earlier = ecbRates();
+        earlier.insert("USD", 1.5);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-09", QDateTime::currentDateTimeUtc(), earlier));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-10", QDateTime::currentDateTimeUtc(), marketRates()));
+        rates.start();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QCOMPARE(rates.find("USD")->text, QString("1.25"));
+    }
+
+    // 0.13.0: the hourly check follows the wall clock. A QTimer counts only
+    // the time the machine is awake, so a calc left open over a weekend of
+    // suspend kept Friday's rates for up to an hour after waking. The
+    // minute check catches up as soon as a whole hour has passed on the
+    // clock, asleep or not.
+    void checkAfterSleepFollowsTheClock() {
+        QTemporaryDir dir, server;
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", QDateTime::currentDateTimeUtc(), ecbRates()));
+        writeFile(dir.filePath("rates-market.json"),
+                  marketJson("2026-11-12", QDateTime::currentDateTimeUtc(), marketRates()));
+        writeFile(server.filePath("ecb.json"),
+                  ecbJson("2026-11-13", QDateTime(), QJsonObject{{"USD", 2.0}, {"GBP", 0.5}, {"JPY", 160}}));
+        writeFile(server.filePath("market.json"),
+                  marketJson("2026-11-14", QDateTime(), QJsonObject{{"afn", 100}, {"btc", 0.00001}, {"kwd", 0.4}}));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(server.filePath("ecb.json")),
+                        QUrl::fromLocalFile(server.filePath("market.json")), QString());
+        QVERIFY(!rates.loading()); // fresh caches: nothing to fetch
+        const QDateTime start = QDateTime::currentDateTimeUtc();
+        const auto realTime = qScopeGuard([] { RateTable::setNow({}); });
+
+        // Awake, a minute later: nothing is asked.
+        RateTable::setNow(start.addSecs(60));
+        rates.checkClock();
+        QVERIFY(!rates.loading());
+
+        // The lid was closed for two days: the next minute check fetches.
+        RateTable::setNow(start.addDays(2));
+        rates.checkClock();
+        const bool fetched = rates.loading();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QCOMPARE(rates.find("USD")->text, QString("2"));
+
+        // The clock set back by a day counts as a check due too, never as
+        // a wait of a day.
+        RateTable::setNow(start.addDays(1));
+        rates.checkClock();
+        const bool fetchedAgain = rates.loading();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(fetched);
+        QVERIFY(fetchedAgain);
+    }
+
+    // 0.13.0: past midnight, calc left open (or asleep), the notepad's
+    // "today" moves on without a key pressed: the minute check says the day
+    // changed, and main() has the notepad recalculate.
+    void newDayRecalculatesTheNotepad() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        Notepad pad(dir.filePath("settings.json"));
+        connect(t.data(), &RateTable::dayChanged, &pad, &Notepad::ratesChanged);
+        QSignalSpy days(t.data(), &RateTable::dayChanged);
+        const QDate day = RateTable::today();
+        const auto sameDay = qScopeGuard([day] { RateTable::setToday(day); });
+        pad.setText("today + 1 day");
+        const QString before = pad.lines().at(0).toMap().value("result").toString();
+        t->checkClock();
+        QCOMPARE(days.count(), 0); // the same day: nothing
+        RateTable::setToday(day.addDays(1));
+        t->checkClock();
+        const QString after = pad.lines().at(0).toMap().value("result").toString();
+        t->checkClock();
+        QCOMPARE(days.count(), 1); // once per new day, not at every check
+        QVERIFY2(before.contains(QString::number(day.addDays(1).day())), qPrintable(before));
+        QVERIFY2(after != before, qPrintable(after));
+        QVERIFY2(after.contains(QString::number(day.addDays(2).day())), qPrintable(after));
+    }
+
+    // Review calc-2026-12-03-reaudit F-021: the converter's note under the
+    // rates ("Outdated — …") follows midnight like the notepad's, also when
+    // nothing is fetched and no rate changes.
+    void newDayRenewsTheConvertersNote() {
+        QTemporaryDir dir;
+        QScopedPointer<RateTable> t(table(dir.path()));
+        Converter converter(t.data());
+        QCOMPARE(converter.ratesStatus(), QString());
+        QSignalSpy renewed(&converter, &Converter::ratesChanged);
+        const QDate day = RateTable::today();
+        const auto sameDay = qScopeGuard([day] { RateTable::setToday(day); });
+        RateTable::setToday(day.addDays(10));
+        t->checkClock();
+        QCOMPARE(renewed.count(), 1);
+        QVERIFY2(converter.ratesStatus().startsWith("Outdated"), qPrintable(converter.ratesStatus()));
+    }
+
+    // A source that fails is asked again once an hour on the clock, not at
+    // every minute check.
+    void failedSourceWaitsForTheHour() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(rates.offline());
+        const QDateTime start = QDateTime::currentDateTimeUtc();
+        const auto realTime = qScopeGuard([] { RateTable::setNow({}); });
+        RateTable::setNow(start.addSecs(59 * 60));
+        rates.checkClock();
+        const bool tooEarly = rates.loading();
+        RateTable::setNow(start.addSecs(61 * 60));
+        rates.checkClock();
+        const bool onTheHour = rates.loading();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(!tooEarly);
+        QVERIFY(onTheHour);
+    }
+
+    // The clock set back is seen at the next minute check, also when it
+    // still stands after the last hourly check (10:00 checked, 10:40 seen,
+    // then 10:20): a check is due, not a wait until 11:00.
+    void clockSetBackWithinTheHourIsACheckDue() {
+        QTemporaryDir dir;
+        const QDateTime old = QDateTime::currentDateTimeUtc().addDays(-2);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-11", old, ecbRates()));
+        writeFile(dir.filePath("rates-market.json"), marketJson("2026-11-12", old, marketRates()));
+        RateTable rates(dir.path(), QUrl::fromLocalFile(dir.filePath("unreachable.json")),
+                        QUrl::fromLocalFile(dir.filePath("unreachable-market.json")), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        QVERIFY(rates.offline());
+        const QDateTime start = QDateTime::currentDateTimeUtc();
+        const auto realTime = qScopeGuard([] { RateTable::setNow({}); });
+        RateTable::setNow(start.addSecs(40 * 60));
+        rates.checkClock();
+        const bool withinTheHour = rates.loading();
+        RateTable::setNow(start.addSecs(20 * 60));
+        rates.checkClock();
+        const bool afterGoingBack = rates.loading();
+        QTRY_VERIFY_WITH_TIMEOUT(!rates.loading(), 5000);
+        // Once, not at every minute check from then on.
+        RateTable::setNow(start.addSecs(21 * 60));
+        rates.checkClock();
+        const bool aMinuteLater = rates.loading();
+        QVERIFY(!withinTheHour);
+        QVERIFY(afterGoingBack);
+        QVERIFY(!aMinuteLater);
+    }
+
     // calc's main() checks for another calc before the table goes online.
     void startLaterStaysOffline() {
         QTemporaryDir dir;

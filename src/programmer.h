@@ -125,6 +125,9 @@ signals:
     void memoryChanged();
     // The memory changed, so saveState() may differ.
     void stateChanged();
+    // A calculation was finished ("5 + 3 =", "8" in the radix shown);
+    // it goes into the tab shown (0.12.0).
+    void calculationDone(const QString &expression, const QString &result);
 
 private:
     // The digits typed so far (Windows's CalcInput in integer mode).
@@ -183,6 +186,8 @@ private:
     void completeHistoryLine();
     void completeEquation();
     void updateHistoryExpression();
+    // The expression line the tokens make ("5 + 3 =").
+    QString expressionText() const;
     void setExpressionDisplay();
     void clearExpressionDisplay();
 

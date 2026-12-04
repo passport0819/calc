@@ -1,0 +1,76 @@
+# calc 0.11.4 in the window: the result menu shows every number whole, a
+# "this time" answer can be taken back at its line, and the titles of the
+# plan year by year stay at the top while it scrolls.
+# bin/ui-probe tools/ui-probe/0.11.4.txt
+
+# The menu of "5 km": 16 digits, none of them replaced by "…".
+mode standard
+key t+ctrl
+type 5 km
+rclick result_0
+expect resultMenuCopy text Copy result
+check standardPage resultMenuEntries[3].result === "196,850.3937007874 in"
+check resultMenu width > theme.fontSize * 19
+shot menu-400
+closepopups
+# In the narrowest window too, and inside it.
+size 320 640
+rclick result_0
+expect resultMenuCopy text Copy result
+check resultMenuCopy mapToItem(null, 0, 0).x >= 0 && mapToItem(null, width, 0).x <= 320
+shot menu-320
+closepopups
+# 64 binary digits: smaller and on two lines, still whole.
+key t+ctrl
+type 18446744073709551615
+rclick result_0
+check standardPage resultMenuEntries.map(e => e.label).join(" ") === "Hexadecimal Binary"
+shot menu-320-64-bits
+closepopups
+size 400 640
+
+# "5 in cm" answered by mistake as a plain number: the answer stands under
+# the message with a ✕, one click asks again.
+key t+ctrl
+type 5 in cm
+click key_answer_number
+check @notepad current.state === "error"
+check key_unanswer_inch text.startsWith("this line: a number before “in” and a length has no unit")
+shot answer-to-take-back
+click key_unanswer_inch
+absent key_unanswer_inch
+expect result_0 text ?
+click key_answer_inches
+expect result_0 text 12.7 cm
+check key_unanswer_inch text.startsWith("this line: a number before “in” and a length is in inches")
+# Another line has no such button; back on the line it is there again.
+key Enter
+type 2 + 3
+absent key_unanswer_inch
+key Up
+check key_unanswer_inch visible
+shot answer-given
+
+# Finance, a loan over 40 years in a wide window: at the top the plan has
+# its own titles; scrolled, they stay at the top of the page.
+size 760 640
+set @finance calculation 1
+key 5+alt
+type 10000
+key Tab
+type 5
+key Tab
+type 40
+absent financePlanHead
+wheel financeFlick -3
+check financeFlick planHead.visible && planHead.y === flick.contentY && flick.contentY > 100
+check financeFlick planHead.mapToItem(null, 0, 0).y === flick.mapToItem(null, 0, 0).y
+shot titles-wide
+# Below the result in a narrow window: the same.
+size 400 640
+wheel financeFlick -10
+check financeFlick planHead.visible && planHead.y === flick.contentY
+shot titles-narrow
+wheel financeFlick 20
+expect financeFlick contentY 0
+absent financePlanHead

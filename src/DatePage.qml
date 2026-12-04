@@ -7,7 +7,11 @@ import QtQuick.Layouts
 Item {
     id: page
 
+    // F10 opens the "⋯" menu (0.12.1).
+    function openSheetMenu() { sheetBar.openMenu() }
     function closePopups() {
+        if (sheetBar.closePopups() || sheetTape.closePopups())
+            return true
         let wasOpen = modePicker.popup.visible
         modePicker.popup.close()
         for (const item of [fromField, toField, startField])
@@ -27,10 +31,29 @@ Item {
 
     readonly property real fieldHeight: Math.round(theme.fontSize * 2.8)
 
+    // 0.12.0: the window's sheet keys (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
+    // Ctrl+PgUp/PgDn) and its check for an open question.
+    readonly property bool sheetDialogOpen: sheetBar.sheetDialogOpen
+    function addSheet() { sheetBar.addSheet() }
+    function closeCurrentSheet() { sheetBar.closeCurrentSheet() }
+    function reopenSheet() { sheetBar.reopenSheet() }
+    function stepSheet(step) { sheetBar.stepSheet(step) }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 8
         spacing: 4
+
+        // 0.12.0: the sheets of date calculations; "Add to list" (or
+        // Ctrl+Enter) keeps the calculation shown in the sheet shown.
+        SheetBar {
+            id: sheetBar
+            Layout.fillWidth: true
+            Layout.preferredHeight: implicitHeight
+            list: sheets.date
+            mode: "date"
+            keepKey: true
+        }
 
         UnitPicker {
             id: modePicker
@@ -220,6 +243,17 @@ Item {
             }
         }
 
-        Item { Layout.fillHeight: true }
+        // The calculations kept, in the room left under the result.
+        SheetTape {
+            id: sheetTape
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.topMargin: 8
+            Layout.minimumHeight: rowHeight + 6
+            rows: Math.max(1, Math.floor((height - 6) / rowHeight))
+            list: sheets.date
+            bar: sheetBar
+            hint: qsTr("“Add to list” or Ctrl+Enter keeps the calculation shown here")
+        }
     }
 }

@@ -943,6 +943,59 @@ private slots:
         QVERIFY(!overlayBusy());
     }
 
+    // FEAT-007 (E13, G229, G230): "a/b" and the prime factors are entries of
+    // the Function flyout, not keys of the keypad, and F / Shift+F reach
+    // them from the keyboard. The note shows in the expression line.
+    void fractionAndPrimeFactorsInTheFunctionFlyout() {
+        resize(400, 640);
+        setMode("scientific");
+        press(Qt::Key_Escape);
+        // Not on the keypad itself.
+        QVERIFY(!find("key_frac"));
+        QVERIFY(!find("key_primes"));
+        type("7/12=");
+        const QString decimal = display();
+        clickKey("func");
+        QVERIFY(find("key_primes"));
+        clickKey("frac");
+        QCOMPARE(display(), QString("7/12"));
+        QTRY_VERIFY(!find("key_frac"));
+        clickKey("func");
+        clickKey("frac");
+        QCOMPARE(display(), decimal);
+        // Prime factors into the expression line, the number stays.
+        press(Qt::Key_Escape);
+        type("360");
+        clickKey("func");
+        clickKey("primes");
+        QCOMPARE(textOf("expression"), QString("360 = 2³ × 3² × 5"));
+        QCOMPARE(display(), QString("360"));
+        // Keyboard: F and Shift+F.
+        press(Qt::Key_Escape);
+        type("97");
+        press(Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(textOf("expression"), QString("97 is prime"));
+        press(Qt::Key_Escape);
+        type("0.75");
+        press(Qt::Key_F);
+        QCOMPARE(display(), QString("3/4"));
+        // The notes, in the expression line until the next key.
+        press(Qt::Key_Escape);
+        type("2.5");
+        press(Qt::Key_F, Qt::ShiftModifier);
+        QCOMPARE(textOf("expression"), QString("Prime factors need a whole number from 2 to 10¹⁸"));
+        QCOMPARE(display(), QString("2.5"));
+        press(Qt::Key_Escape);
+        press(Qt::Key_P);
+        const QString pi = display();
+        press(Qt::Key_F);
+        QCOMPARE(textOf("expression"), QString("No simple fraction"));
+        QCOMPARE(display(), pi);
+        type("+");
+        QVERIFY(textOf("expression") != QString("No simple fraction"));
+        press(Qt::Key_Escape);
+    }
+
     // A flyout that is closing takes no more clicks: a double click on an
     // entry applies it once, and a click right after choosing an entry
     // reaches the key under the flyout.
@@ -1791,6 +1844,63 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
     }
 
+    // What the result menu, the suggestion list or a key writes into a line
+    // is one Ctrl+Z step of its own: it does not take the typing before it
+    // along, and it needs no second step where it replaced something.
+    void writtenByCalcIsOneUndoStep() {
+        freshNotepad();
+        // Right behind what was typed: only the menu's choice goes.
+        type("5 km");
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(resultMenuEntry("mi"));
+        click(resultMenuEntry("mi"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km in mi"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km"));
+        QCOMPARE(resultOf(0), QString("5 km"));
+        // The cursor is back where it was before the choice.
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 4);
+
+        // A choice that replaces another: back in one step.
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        click(resultMenuEntry("mi"));
+        QTRY_VERIFY(!overlayBusy());
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QVERIFY(resultMenuEntry("m"));
+        click(resultMenuEntry("m"));
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(notepadText(), QString("5 km in m"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km in mi"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km"));
+
+        // A suggestion taken: back to the letters that were typed.
+        press(Qt::Key_Return);
+        type("5 Kilom");
+        QTRY_VERIFY(find("suggestion_0"));
+        press(Qt::Key_Tab);
+        QCOMPARE(notepadText(), QString("5 km\n5 Kilometer"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), QString("5 km\n5 Kilom"));
+        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 12);
+        press(Qt::Key_Escape);
+
+        // A key that rewrites part of the line.
+        press(Qt::Key_Return);
+        type("16");
+        const QString before = notepadText();
+        clickKey("sqrt");
+        QVERIFY(notepadText() != before);
+        QCOMPARE(resultOf(2), QString("4"));
+        press(Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(notepadText(), before);
+    }
+
     // G52: the keyboard stays in the notepad after clicks, drawer, help.
     void notepadKeyboardAfterPopups() {
         freshNotepad();
@@ -1942,7 +2052,8 @@ private slots:
         QTRY_VERIFY(find("suggestions"));
         QCOMPARE(entry(0, "text").toString(), QString("Meilen"));
         QCOMPARE(entry(1, "text").toString(), QString("Meile"));
-        press(Qt::Key_Down);
+        // The first is marked before any arrow, so the first arrow down
+        // goes on to the second.
         QVERIFY(entry(0, "marked").toBool());
         press(Qt::Key_Down);
         QVERIFY(!entry(0, "marked").toBool());
@@ -1977,7 +2088,7 @@ private slots:
         type("n");
         QTRY_VERIFY(find("suggestions"));
         press(Qt::Key_Down);
-        press(Qt::Key_Down);
+        QVERIFY(entry(1, "marked").toBool());
         press(Qt::Key_Down);
         QVERIFY(entry(0, "marked").toBool()); // round again
         press(Qt::Key_Up);
@@ -2150,6 +2261,112 @@ private slots:
         QCOMPARE(focusName(), QString("notepad"));
     }
 
+    // 0.11.4: a "this time" answer has a button at its line that takes it
+    // back; the question is there again and the other answer can be given.
+    void thisTimeAnswerIsTakenBackByClick() {
+        const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
+        QFile::remove(m_notepad->settingsPath());
+        for (const QString &key : m_notepad->rememberedKeys())
+            m_notepad->forget(key);
+        resize(320, 500);
+        freshNotepad();
+        type("5 in cm");
+        clickKey("answer_number");
+        QCOMPARE(resultOf(0), QString(""));
+        QCOMPARE(m_notepad->current().value("state").toString(), QString("error"));
+        QQuickItem *back = find("key_unanswer_inch");
+        QVERIFY(back);
+        QCOMPARE(back->property("text").toString(),
+                 QString("this line: a number before “in” and a length has no unit  ✕"));
+        // Under the message, inside the bar and the window, its text whole.
+        const QRectF bar = scene(find("infoBar")).adjusted(-0.5, -0.5, 0.5, 0.5);
+        QVERIFY(bar.contains(scene(back)));
+        QVERIFY(!scene(back).intersects(scene(find("readAs"))));
+        checkGeometry("320x500 answer to take back");
+        clickKey("unanswer_inch");
+        QCOMPARE(resultOf(0), QString("?"));
+        QVERIFY(!find("key_unanswer_inch"));
+        QVERIFY(find("key_answer_inches"));
+        QCOMPARE(focusName(), QString("notepad"));
+        clickKey("answer_inches");
+        QCOMPARE(resultOf(0), QString("12.7 cm"));
+        QVERIFY(find("key_unanswer_inch"));
+        // Only at the line it was given for.
+        press(Qt::Key_Return);
+        type("2 + 3");
+        QVERIFY(!find("key_unanswer_inch"));
+        press(Qt::Key_Up);
+        QVERIFY(find("key_unanswer_inch"));
+        // Taken back at the end: the answer is kept by the line's text, and
+        // a later test that types "5 in cm" is to be asked.
+        clickKey("unanswer_inch");
+        QCOMPARE(resultOf(0), QString("?"));
+        resize(400, 640);
+    }
+
+    // 0.11.4: the result menu shows every number whole. It is as wide as
+    // its longest entry needs; in a window too narrow for that the number
+    // gets smaller, never "…".
+    void resultMenuShowsWholeNumbers_data() {
+        QTest::addColumn<int>("width");
+        QTest::addColumn<QString>("line");
+        QTest::newRow("400 px") << 400 << "5 km";
+        QTest::newRow("320 px") << 320 << "5 km";
+        // The longest a menu shows: 64 binary digits, on two lines here.
+        QTest::newRow("320 px, 64 bits") << 320 << "18446744073709551615";
+    }
+    void resultMenuShowsWholeNumbers() {
+        QFETCH(int, width);
+        QFETCH(QString, line);
+        resize(width, 640);
+        freshNotepad();
+        type(qPrintable(line));
+        rightClick(find("result_0"));
+        QTRY_VERIFY(find("resultMenuCopy"));
+        QObject *popup = root()->findChild<QObject *>("resultMenu");
+        QVERIFY(popup);
+        QTRY_VERIFY(popup->property("opened").toBool());
+        settle();
+        QQuickItem *menu = layerOf(find("resultMenuCopy"));
+        QVERIFY(menu);
+        const QRectF frame = menu->mapRectToScene(QRectF(0, 0, menu->width(), menu->height()));
+        QVERIFY2(frame.left() >= 0 && frame.right() <= width,
+                 qPrintable(QString("%1,%2 %3x%4").arg(frame.x()).arg(frame.y()).arg(frame.width()).arg(frame.height())));
+        int values = 0;
+        bool full = true;
+        for (QQuickItem *item : allItems()) {
+            if (item->objectName() != "resultMenuValue" || !item->isVisible())
+                continue;
+            ++values;
+            const QString text = item->property("text").toString();
+            QVERIFY2(!item->property("truncated").toBool(), qPrintable(text + " cut off"));
+            QVERIFY2(item->property("paintedWidth").toReal() <= item->width() + 0.5, qPrintable(text + " wider than its box"));
+            const int lines = item->property("lineCount").toInt();
+            QVERIFY2(lines == 1 || (lines == 2 && line != "5 km"), qPrintable(text));
+            const QRectF r = item->mapRectToScene(QRectF(0, 0, item->width(), item->height()));
+            QVERIFY2(r.left() >= frame.left() && r.right() <= frame.right() && r.top() >= frame.top()
+                         && r.bottom() <= frame.bottom(),
+                     qPrintable(text + " outside the menu"));
+            // Its entry is as high as what is drawn needs, not higher.
+            QQuickItem *entry = item->parentItem()->parentItem();
+            QVERIFY(entry && entry->objectName().startsWith("resultMenuEntry_"));
+            QVERIFY2(entry->height() >= item->property("contentHeight").toReal(), qPrintable(text));
+            if (lines == 1)
+                QCOMPARE(entry->height(), find("resultMenuCopy")->height());
+            // Never smaller than 0.7 of the menu's size.
+            const int asked = item->property("font").value<QFont>().pixelSize();
+            const int shown = item->property("fontInfo").value<QJSValue>().property("pixelSize").toInt();
+            QVERIFY2(shown >= qRound(asked * 0.7) - 1, qPrintable(QString("%1: %2 of %3").arg(text).arg(shown).arg(asked)));
+            full &= shown == asked;
+        }
+        QVERIFY(values >= (line == "5 km" ? 6 : 2));
+        // 16 digits fit at full size even in the narrowest window.
+        if (line == "5 km")
+            QVERIFY(full);
+        closePopups();
+        resize(400, 640);
+    }
+
     // F-003: a "this time" answer stays with the line when the result
     // menu writes a conversion into it.
     void resultMenuKeepsTheAnswer() {
@@ -2215,10 +2432,10 @@ private slots:
         QCOMPARE(find("key_answer_date")->property("text").toString(), QString("a date"));
         checkGeometry("320x500 date question");
         clickKey("answer_date");
-        // A date is no number: the line says where dates are calculated.
-        QCOMPARE(resultOf(1), QString());
-        QCOMPARE(find("readAs")->property("text").toString(),
-                 QString("“1/2/2026” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad"));
+        // A date is shown as the Date mode shows one (since 0.13.0).
+        QCOMPARE(resultOf(1), QString("Sunday, February 1, 2026"));
+        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: 2026-02-01"));
+        checkGeometry("320x500 date result");
         press(Qt::Key_Return);
         type("2026-02-01");
         QCOMPARE(resultOf(2), QString("?"));
@@ -2610,7 +2827,16 @@ private slots:
         QTRY_VERIFY(!overlayBusy());
         press(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(find("sheetCloseBox"));
-        clickKey("sheetCloseYes");
+        // 0.11.2: Enter is the question's "Close sheet"; a key held down
+        // since before the question came answers nothing.
+        {
+            QKeyEvent held(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier, QString("\r"), true);
+            QCoreApplication::sendEvent(m_window, &held);
+            settle();
+            QVERIFY(find("sheetCloseBox"));
+            QCOMPARE(m_notepad->sheets().size(), 2);
+        }
+        press(Qt::Key_Return);
         QTRY_VERIFY(!overlayBusy());
         QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1"}));
         clickKey("sheetmenu");
@@ -2655,7 +2881,18 @@ private slots:
         QVERIFY(QMetaObject::invokeMethod(dialog, "visibleChanged"));
         settle();
         QCOMPARE(focusName(), asking);
-        clickKey("replaceYes");
+        // 0.11.2: Enter (here the keypad's) is the question's "Replace";
+        // the Enter still held down from the file dialog replaces nothing.
+        {
+            QKeyEvent held(QEvent::KeyPress, Qt::Key_Enter, Qt::KeypadModifier, QString("\r"), true);
+            QCoreApplication::sendEvent(m_window, &held);
+            settle();
+            QVERIFY(find("replaceBox"));
+            QFile old(allPath);
+            QVERIFY(old.open(QIODevice::ReadOnly));
+            QCOMPARE(old.readAll(), QByteArray("keep me"));
+        }
+        press(Qt::Key_Enter, Qt::KeypadModifier);
         QTRY_VERIFY(!find("replaceBox"));
         {
             QFile written(allPath);
@@ -2774,8 +3011,6 @@ private slots:
         oneSheetAgain();
     }
 
-    // Writes PNGs of the window for a human to look at, only when asked to:
-    // CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the test theme.
     // A sentence calc does not understand: once the line is left, the AI's
     // line is calculated, shown as "AI read as", and "AI ✓" puts it in place.
     void aiLineIsShownAndTaken() {
@@ -3747,9 +3982,9 @@ private slots:
             }
         }
         QCOMPARE(titles, QStringList({"Everywhere", "Standard (notepad)", "Simple", "Scientific", "Programmer",
-                                      "Converter", "Date calculation", "Finance"}));
+                                      "Converter", "Date calculation", "Finance", "Sheets and the converter's list"}));
         // Everywhere: only what works in every mode.
-        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+6", "F1", "Esc"}));
+        QCOMPARE(keys["Everywhere"], QStringList({"Alt+1 … Alt+6", "F1", "F10", "Esc"}));
         QVERIFY(!all["Everywhere"].contains("clear"));
         // History where there is one, the memory keys where they work.
         for (const char *mode : {"Standard (notepad)", "Simple", "Scientific"})
@@ -3766,21 +4001,43 @@ private slots:
         QVERIFY(keys["Standard (notepad)"].indexOf("Tab / ↑ ↓ / Esc") == keys["Standard (notepad)"].indexOf("Enter") + 1);
         QVERIFY(keys["Scientific"].contains("Ctrl+M P Q R L"));
         QVERIFY(keys["Programmer"].contains("Ctrl+M P Q R L"));
-        // G154: the sheets' keys in Standard, and only there.
+        // G154: the sheets' keys in Standard, and (0.12.0) in the section of
+        // the other modes' sheets, and only there.
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+T / Ctrl+W"));
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+PgUp / Ctrl+PgDn"));
         // F-006: and bringing a closed sheet back (0.10.2).
         QVERIFY(keys["Standard (notepad)"].contains("Ctrl+Shift+T"));
         // 0.10.4 (I-002): the menu's row names it as well.
         QVERIFY(all["Standard (notepad)"].contains("⋯ — ") && all["Standard (notepad)"].contains("reopen a closed sheet"));
+        QVERIFY(keys["Sheets and the converter's list"].contains("Ctrl+T / Ctrl+W"));
+        QVERIFY(keys["Sheets and the converter's list"].contains("Ctrl+Shift+T"));
+        for (const char *mode : {"Converter", "Date calculation", "Finance"})
+            QVERIFY2(keys[mode].contains("Enter, Ctrl+Enter"), mode);
         for (const QString &title : std::as_const(titles))
-            if (title != "Standard (notepad)")
+            if (title != "Standard (notepad)" && title != "Sheets and the converter's list")
                 QVERIFY2(!all[title].contains("Ctrl+T") && !all[title].contains("Ctrl+W")
                              && !all[title].contains("Ctrl+PgUp"),
                          qPrintable(title));
         // Every Scientific key the engine takes.
-        for (const char *k : {"S O T", "U I J", "L / Shift+L", "R / Shift+R", "[ ]", "%", "Ctrl+H / Ctrl+Shift+D"})
+        for (const char *k : {"S O T", "U I J", "L / Shift+L", "R / Shift+R", "[ ]", "%", "Ctrl+H / Ctrl+Shift+D",
+                              "F / Shift+F"})
             QVERIFY2(keys["Scientific"].contains(k), k);
+        // FEAT-007: the Function flyout's fraction view and prime factors.
+        QVERIFY(all["Scientific"].contains("a/b") && all["Scientific"].contains("prime factors"));
+        // FEAT-005 and FEAT-011 (0.13.0, G236): dates in the notepad and the
+        // calculation without a window are named in the help.
+        QVERIFY(keys["Standard (notepad)"].contains("today + 6 weeks"));
+        QVERIFY(all["Standard (notepad)"].contains("calc --eval"));
+        QVERIFY(all["Standard (notepad)"].contains("calc --quick"));
+        // PR #5 review: --quick copies only the row the user picks.
+        QVERIFY2(all["Standard (notepad)"].contains("copies it when you choose it"), qPrintable(all["Standard (notepad)"]));
+        // PR #5 review: Enter keeps a calculation only where the window says
+        // so (a picker with the keyboard opens its list instead), and the
+        // converter has no sheets to add, close or bring back.
+        QVERIFY2(all["Finance"].contains("Enter: in a field"), qPrintable(all["Finance"]));
+        QVERIFY2(all["Converter"].contains("Enter: when no unit list has the keyboard"), qPrintable(all["Converter"]));
+        QVERIFY2(all["Sheets and the converter's list"].count("not in the converter") >= 2,
+                 qPrintable(all["Sheets and the converter's list"]));
         QVERIFY(!all["Scientific"].contains("Percent"));
         QVERIFY(all["Converter"].contains("F9") && all["Converter"].contains("Temperature"));
         QVERIFY(keys["Converter"].contains("Ctrl+Shift+C"));
@@ -3933,6 +4190,12 @@ private slots:
         press(Qt::Key_Up);
         QCOMPARE(m_converter->fromUnit(), inch);
         // Space and Enter open the list, arrows move in it, Enter chooses.
+        // The pointer rests on the window's title strip: a list opened
+        // under a resting pointer starts at the entry under it (0.12.0: the
+        // list of conversions moved the keypad, and with it the click on
+        // "7" above, under the opened list).
+        QTest::mouseMove(m_window, QPoint(m_window->width() / 2, 2));
+        settle();
         for (const Qt::Key open : {Qt::Key_Space, Qt::Key_Return, Qt::Key_Enter}) {
             m_converter->setFromUnit(inch);
             press(open);
@@ -4533,6 +4796,9 @@ private slots:
         QCOMPARE(lines().size(), 2);
     }
 
+    // Writes PNGs of the window in every mode for a human to look at, only
+    // when asked to: CALC_RENDER_DIR=<dir> bin/test. Made-up numbers, the
+    // test theme.
     void renderForReview() {
         const QString directory = qEnvironmentVariable("CALC_RENDER_DIR");
         if (directory.isEmpty())
@@ -4621,6 +4887,29 @@ private slots:
         m_datecalc->setToDate(QDate(2027, 5, 18));
         save("date");
 
+        // Simple: the 6 × 4 pad, and with history and memory beside it.
+        setMode("simple");
+        m_calc->press("C");
+        type("86+7*3");
+        save("simple");
+        resize(760, 640);
+        save("simple-wide");
+        m_calc->press("C");
+
+        // Finance: a loan with its plan year by year.
+        resize(400, 640);
+        setMode("finance");
+        m_finance->clear();
+        m_finance->setCalculation(Finance::Loan);
+        m_finance->setInput("loan.amount", "250000");
+        m_finance->setInput("loan.rate", "3.5");
+        m_finance->setInput("loan.years", "10");
+        save("finance");
+        resize(760, 900);
+        save("finance-wide");
+        m_finance->clear();
+        resize(400, 640);
+
         resize(320, 500);
         setMode("programmer");
         m_programmer->press("C");
@@ -4660,6 +4949,7 @@ private slots:
             type("Miete = 850");
             press(Qt::Key_Return);
             type("19 Prozent Mehrwertsteuer auf 240 Euro");
+            press(Qt::Key_Escape); // a suggestion for "Euro" would take the Enter
             press(Qt::Key_Return);
             QTRY_VERIFY(m_notepad->lines().value(1).toMap().value("ai").toBool());
             type("Kaffee mit Hanna");
@@ -4673,6 +4963,7 @@ private slots:
             type("morgen Zahnarzt um 14 Uhr");
             press(Qt::Key_Return);
             type("Rechnung A4711 über 50 Euro");
+            press(Qt::Key_Escape);
             press(Qt::Key_Return);
             QTRY_VERIFY(m_notepad->lines().value(3).toMap().value("aiNote").toString() == QString("AI: no calculation"));
             QVERIFY(find("aiNote_1")->isVisible());

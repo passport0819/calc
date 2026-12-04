@@ -78,7 +78,8 @@ public:
         // The word is a constant ("pi"), not a unit.
         bool refusedConstant = false;
         // "1/2/2026" or "2026-02-01" that the user said is a date, as typed:
-        // the notepad calculates no dates, so nothing may be calculated.
+        // libqalculate must not calculate the line; the notepad calculates
+        // it as a date (NotepadDates) or refuses it.
         QString date;
     };
 

@@ -125,6 +125,7 @@ public:
     // The time limit of one line, TimeoutMs unless a test sets another
     // (0: no time at all, every line runs out of it).
     static void setTimeLimit(int ms);
+    static int currentTimeLimit();
     // The last evaluate() ran out of its time ("Too complex" by the clock,
     // not by the size of its numbers): it may succeed when tried again.
     bool lastOutOfTime() const;

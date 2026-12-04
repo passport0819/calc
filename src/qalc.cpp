@@ -1266,6 +1266,7 @@ int &timeLimit() {
 } // namespace
 
 void Qalc::setTimeLimit(int ms) { timeLimit() = qMax(0, ms); }
+int Qalc::currentTimeLimit() { return timeLimit(); }
 
 struct Qalc::Private {
     EvaluationOptions eo;

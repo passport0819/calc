@@ -2062,8 +2062,11 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
         a.status = NoKey;
         a.detail = describe(NoKey);
         // Queued, so the caller sees the same order as with a real request.
-        QMetaObject::invokeMethod(this, [this, maskedLine, a] { emit answered(maskedLine, a); },
-                                  Qt::QueuedConnection);
+        // An ask() taken back (cancel(), a newer ask()) never answers.
+        QMetaObject::invokeMethod(this, [this, maskedLine, a, generation = m_generation] {
+            if (generation == m_generation)
+                emit answered(maskedLine, a);
+        }, Qt::QueuedConnection);
         return;
     }
     if (m_options.providers.isEmpty()) {
@@ -2071,8 +2074,11 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
         Answer a;
         a.status = Failed;
         a.detail = QStringLiteral("no allowed providers");
-        QMetaObject::invokeMethod(this, [this, maskedLine, a] { emit answered(maskedLine, a); },
-                                  Qt::QueuedConnection);
+        // An ask() taken back (cancel(), a newer ask()) never answers.
+        QMetaObject::invokeMethod(this, [this, maskedLine, a, generation = m_generation] {
+            if (generation == m_generation)
+                emit answered(maskedLine, a);
+        }, Qt::QueuedConnection);
         return;
     }
     if (!m_network) {
@@ -2100,6 +2106,15 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
 void AiClient::send() {
     m_reply = m_network->post(m_request, m_body);
     QNetworkReply *reply = m_reply;
+    m_tooLarge = false;
+    // An answer is a line of JSON; one far larger is cut off and counts as
+    // an error (release audit F-014).
+    connect(reply, &QNetworkReply::downloadProgress, this, [this, reply](qint64 received, qint64 total) {
+        if ((received > MaxAnswerBytes || total > MaxAnswerBytes) && reply == m_reply) {
+            m_tooLarge = true;
+            reply->abort();
+        }
+    });
     connect(reply, &QNetworkReply::finished, this, [this, reply] { finish(reply); });
 }
 
@@ -2124,9 +2139,12 @@ void AiClient::finish(QNetworkReply *reply) {
     Answer a;
     a.milliseconds = m_clock.elapsed();
     const int http = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-    const QByteArray body = reply->readAll();
+    const QByteArray body = m_tooLarge ? QByteArray() : reply->readAll();
     if (m_timedOut) {
         a.status = Timeout;
+    } else if (m_tooLarge) {
+        a.status = Failed;
+        a.detail = QStringLiteral("AI answer too large");
     } else if (http == 401 || http == 403) {
         a.status = BadKey;
     } else if (http == 402) {

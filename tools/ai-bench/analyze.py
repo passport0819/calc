@@ -56,7 +56,8 @@ def cause(r):
 def load(paths):
     rows = []
     for p in paths:
-        rows += [json.loads(l) for l in open(p) if l.strip()]
+        with open(p) as lines:
+            rows += [json.loads(l) for l in lines if l.strip()]
     return rows
 
 

@@ -384,6 +384,9 @@ void Converter::init() {
 
     connect(m_rates, &RateTable::ratesChanged, this, &Converter::applyRates);
     connect(m_rates, &RateTable::statusChanged, this, &Converter::ratesChanged);
+    // Past midnight rates can be "outdated" with nothing fetched and no
+    // rate changed: the note under them is read again (reaudit F-021).
+    connect(m_rates, &RateTable::dayChanged, this, &Converter::ratesChanged);
     m_rates->refreshIfStale();
 }
 
@@ -517,15 +520,27 @@ QString Converter::ratesStatus() const {
         return tr("Updating…");
     if (m_currencies.size() < 2)
         return tr("No exchange rates yet — check the connection");
+    const QString state = ratesState();
+    if (state == QLatin1String("offline"))
+        return tr("Offline — showing rates from %1").arg(englishDate(pairDate(*m_rates, m_currencyFrom, m_currencyTo)));
+    if (state == QLatin1String("outdated"))
+        return tr("Outdated — no newer rates since %1")
+            .arg(englishDate(pairDate(*m_rates, m_currencyFrom, m_currencyTo)));
+    return {};
+}
+
+QString Converter::ratesState() const {
+    if (m_currencies.size() < 2)
+        return {};
     // Only the two currencies shown count: fresh ECB rates are not
     // "offline" because the market source failed.
     if (m_rates->offline(m_currencyFrom) || m_rates->offline(m_currencyTo)
         || (m_currencyFrom == QLatin1String("EUR") && m_currencyTo == QLatin1String("EUR") && m_rates->offline()))
-        return tr("Offline — showing rates from %1").arg(englishDate(pairDate(*m_rates, m_currencyFrom, m_currencyTo)));
+        return QStringLiteral("offline");
     // The source answers, but with rates that should have been renewed.
     if (const QDate date = pairDate(*m_rates, m_currencyFrom, m_currencyTo);
         m_currencyFrom != m_currencyTo && RateTable::outdated(date))
-        return tr("Outdated — no newer rates since %1").arg(englishDate(date));
+        return QStringLiteral("outdated");
     return {};
 }
 
@@ -734,13 +749,17 @@ QString Converter::currencyAmount(const Real &value, const QString &code, bool c
     if (digits == 0)
         return formatFixed(rounded, 0);
     QString text = formatFixed(rounded, digits);
+    // From 1e30 on formatFixed() writes e-notation: no decimals to pad, and
+    // a zero after "e+35" would change the number (F-010).
+    if (text.contains(QLatin1Char('e'), Qt::CaseInsensitive))
+        return text;
     int dot = text.indexOf('.');
     if (dot < 0) {
         text += '.';
         dot = text.size() - 1;
     }
     const int have = text.size() - dot - 1;
-    return text + QString(digits - have, '0');
+    return digits > have ? text + QString(digits - have, '0') : text;
 }
 
 QString Converter::computeCurrencyRatio() const {
@@ -759,7 +778,9 @@ QString Converter::computeCurrencyRatio() const {
         decimals = std::max(4, int(-std::log10(ratio.toDouble())) + 4);
     QString text = formatFixed(ratio, decimals);
     const int dot = text.indexOf('.');
-    if (dot < 0)
+    if (text.contains(QLatin1Char('e'), Qt::CaseInsensitive))
+        ; // e-notation (a ratio from 1e30 on) gets no padding (F-010)
+    else if (dot < 0)
         text += QStringLiteral(".00");
     else if (text.size() - dot - 1 < 2)
         text += '0';

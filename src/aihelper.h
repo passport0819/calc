@@ -237,6 +237,8 @@ private:
     QTimer m_timer;
     bool m_timedOut = false;
     bool m_retried = false;
+    bool m_tooLarge = false;
+    static constexpr qint64 MaxAnswerBytes = 1024 * 1024;
     QNetworkRequest m_request;
     QByteArray m_body;
     // Counts ask() and cancel(): a retry scheduled for one request never

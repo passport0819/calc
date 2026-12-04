@@ -1,6 +1,8 @@
 #include <QtTest>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 
 #include <cerrno>
@@ -69,6 +71,85 @@ class ThemeTests : public QObject {
     }
 
 private slots:
+    // G216 (0.12.0): grey text (theme.muted) reaches 4.5 : 1 (WCAG AA for
+    // small text) on the window's background and on menus and lists
+    // (lighter_background). Where the theme's grey falls short, calc moves
+    // it towards the foreground only as far as needed; where it is enough,
+    // the theme's colour stays exactly.
+    void greyTextIsReadable() {
+        struct Case {
+            const char *name;
+            bool dark;
+            const char *background, *surface, *foreground, *muted;
+            bool changes;
+        };
+        const QList<Case> cases {
+            // A black theme: 4.89 on black, 4.05 on the menus.
+            {"black", true, "#000000", "#1a1a1a", "#ffffff", "#7a7a7a", true},
+            {"enough already", true, "#101014", "#1c1c22", "#e8e8ec", "#9a9aa4", false},
+            {"light", false, "#f4f4f4", "#ffffff", "#1a1a1a", "#9a9a9a", true},
+            {"tinted", true, "#1e1e2e", "#313244", "#cdd6f4", "#6c7086", true},
+        };
+        for (const Case &c : cases) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            QVERIFY(QDir().mkpath(dir.filePath("current/theme")));
+            QFile colors(dir.filePath("current/theme/colors.toml"));
+            QVERIFY(colors.open(QIODevice::WriteOnly));
+            colors.write(QStringLiteral("mode = \"%1\"\nbackground = \"%2\"\nlighter_background = \"%3\"\n"
+                                        "foreground = \"%4\"\nmuted = \"%5\"\n")
+                             .arg(c.dark ? "dark" : "light", c.background, c.surface, c.foreground, c.muted).toUtf8());
+            colors.close();
+            Theme theme(dir.filePath("current"), nullptr, "/nonexistent/hyprctl", "/nonexistent/socket");
+            const QColor muted = theme.muted();
+            const double onBackground = Theme::contrast(muted, theme.background());
+            const double onSurface = Theme::contrast(muted, theme.surface());
+            QVERIFY2(onBackground >= 4.5 && onSurface >= 4.5,
+                     qPrintable(QStringLiteral("%1: %2 gives %3 and %4").arg(c.name, muted.name()).arg(onBackground).arg(onSurface)));
+            if (!c.changes) {
+                QCOMPARE(muted, QColor(c.muted));
+                continue;
+            }
+            QVERIFY2(muted != QColor(c.muted), c.name);
+            // Only as far as needed: one step less would fall short. A step
+            // is one colour value back towards the theme's grey in every
+            // channel that moved.
+            const QColor original(c.muted);
+            auto back = [](int now, int was) { return now == was ? now : now + (was > now ? 1 : -1); };
+            const QColor oneLess(back(muted.red(), original.red()), back(muted.green(), original.green()),
+                                 back(muted.blue(), original.blue()));
+            const double lessOnBackground = Theme::contrast(oneLess, theme.background());
+            const double lessOnSurface = Theme::contrast(oneLess, theme.surface());
+            QVERIFY2(qMin(lessOnBackground, lessOnSurface) < 4.5,
+                     qPrintable(QStringLiteral("%1: %2 is more than needed (%3 still reaches %4)")
+                                    .arg(c.name, muted.name(), oneLess.name())
+                                    .arg(qMin(lessOnBackground, lessOnSurface))));
+            // Lighter on a dark theme, darker on a light one.
+            QVERIFY2(c.dark ? muted.lightnessF() > QColor(c.muted).lightnessF()
+                            : muted.lightnessF() < QColor(c.muted).lightnessF(), c.name);
+        }
+        // The formula itself: black on white is 21 : 1, a colour on itself 1 : 1.
+        QCOMPARE(qRound(Theme::contrast(QColor("#000000"), QColor("#ffffff")) * 100), 2100);
+        QCOMPARE(Theme::contrast(QColor("#777777"), QColor("#777777")), 1.0);
+    }
+
+    // PR #5 review: where neither the foreground nor the colour of the
+    // theme's side (white for a dark theme) reaches 4.5 : 1, as on a middle
+    // grey, the grey goes the other way, which does reach it.
+    void greyTextTakesTheOtherSideWhenNeeded() {
+        const QColor ground("#777777");
+        QVERIFY(Theme::contrast(QColor(Qt::white), ground) < 4.5);
+        QVERIFY(Theme::contrast(QColor(Qt::black), ground) >= 4.5);
+        const QColor dark = Theme::readable(QColor("#707070"), {ground}, QColor("#ffffff"), true);
+        QVERIFY2(Theme::contrast(dark, ground) >= 4.5,
+                 qPrintable(QStringLiteral("%1 gives %2").arg(dark.name()).arg(Theme::contrast(dark, ground))));
+        // The same for a light theme on a ground where black falls short.
+        const QColor light = Theme::readable(QColor("#606060"), {QColor("#595959")}, QColor("#000000"), false);
+        QVERIFY2(Theme::contrast(light, QColor("#595959")) >= 4.5,
+                 qPrintable(QStringLiteral("%1 gives %2").arg(light.name())
+                                .arg(Theme::contrast(light, QColor("#595959")))));
+    }
+
     void roundingFollowsHyprlandReloadsOnly() {
         QVERIFY(m_dir.isValid() && m_themeDir.isValid());
         const QString socketPath = m_dir.filePath("events.sock");

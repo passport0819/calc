@@ -1,4 +1,5 @@
 #include "notepad.h"
+#include "notepaddates.h"
 
 #include <QLocale>
 
@@ -8,17 +9,24 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLockFile>
 #include <QRegularExpression>
+#include <QQuickTextDocument>
 #include <QSaveFile>
+#include <QTextCursor>
+#include <QTextDocument>
 #include <QTextStream>
 #include <QTimer>
 
 #include <algorithm>
+#include <functional>
 #include <unistd.h>
 
 #include "calcengine.h"
 #include "freetext.h"
 #include "notepadexport.h"
+#include "notepadimport.h"
+#include "notepadtemplates.h"
 #include "qalc.h"
 #include "ratetable.h"
 
@@ -241,6 +249,12 @@ bool wrapsWhole(const QString &expr, int open) {
 // parentheses, so that after "10 " its sign is no minus of 10.
 QString insertable(QString shown) {
     shown = shown.trimmed();
+    // A date ("Friday, December 25, 2026") as day.month.year, which the
+    // notepad reads as that date without a question (review F-003).
+    const QDate date = QLocale(QLocale::English, QLocale::UnitedStates)
+                           .toDate(shown, QStringLiteral("dddd, MMMM d, yyyy"));
+    if (date.isValid())
+        return date.toString(QStringLiteral("d.M.yyyy"));
     shown.remove(QLatin1Char(','));
     static const QRegularExpression pointBeforeExponent(QStringLiteral("(\\d)\\.(?=[eE])"));
     shown.replace(pointBeforeExponent, QStringLiteral("\\1"));
@@ -675,6 +689,8 @@ Notepad::Resolved Notepad::resolve(const QString &typed, const Names &names) con
             r.context.moneyReferences.insert(Qalc::referenceName(slot));
         if (e.dollars)
             r.context.dollarReferences.insert(Qalc::referenceName(slot));
+        if (e.date.isValid())
+            r.dates.insert(Qalc::referenceName(slot), e.date);
         r.used << slot;
         r.names << at;
     }
@@ -722,8 +738,10 @@ int Notepad::Resolved::typedAt(int at) const {
 }
 
 Notepad::Env Notepad::envOf(const QVariantMap &map, int line) {
-    return Env{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString(),
-               map.value("money").toBool(), map.value("dollars").toBool()};
+    Env e{map.value("name").toString(), line, usable(map), map.value("namedPercent").toString(),
+          map.value("money").toBool(), map.value("dollars").toBool()};
+    e.date = QDate::fromString(map.value("date").toString(), Qt::ISODate);
+    return e;
 }
 
 QString Notepad::reuseKey(int index, const QString &line, const Names &names, bool stored) const {
@@ -738,7 +756,7 @@ QString Notepad::reuseKey(int index, const QString &line, const Names &names, bo
     // The unit separator between the parts, a character nobody types.
     const QChar sep(0x1f);
     // The day too: a currency result says whether its rates are outdated.
-    out << line << sep << (index == m_cursorLine) << sep << (m_ai && m_aiEnabled) << sep << Qalc::generation() << sep
+    out << line << sep << (index == m_cursorLine) << sep << (m_ai && m_aiEnabled) << sep << m_fromFile.contains(line) << sep << Qalc::generation() << sep
         << FreeText::generation() << sep << RateTable::today().toJulianDay() << sep;
     // A line with a name stores its value in the slot of its own place, as
     // does a line that one below uses ("+ 20 %", "Summe").
@@ -765,6 +783,14 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     // its words are calc's own.
     if (!m_ai || !m_aiEnabled || !aiCanHelp(map) || !env.aboveFor.isEmpty())
         return map;
+    // A line as it came from an opened file is never sent by itself (E15):
+    // only once it is changed is it a typed line.
+    if (m_fromFile.contains(line)) {
+        map["message"] = map.value("message").toString()
+                         + QStringLiteral(" (from a file: not sent to the AI; change the line to ask)");
+        map["aiNote"] = QStringLiteral("not sent to the AI");
+        return map;
+    }
     if (viaAi)
         *viaAi = true;
 
@@ -972,9 +998,16 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 
     QVariantList remembered;
     const QMap<QString, QString> once = m_lineChoices.value(choiceKey);
-    for (const QString &key : t.answered)
-        if (m_always.contains(key) && !once.contains(key))
-            remembered << QVariantMap{{"key", key}, {"label", rememberedLabel(key, m_always.value(key))}};
+    // The line's own answer decides before an "always" one, and shows as
+    // what it is, so it can be taken back for this line alone.
+    for (const QString &key : t.answered) {
+        if (once.contains(key))
+            remembered << QVariantMap{{"key", key}, {"once", true},
+                                      {"label", QStringLiteral("this line: ") + rememberedLabel(key, once.value(key))}};
+        else if (m_always.contains(key))
+            remembered << QVariantMap{{"key", key}, {"once", false},
+                                      {"label", rememberedLabel(key, m_always.value(key))}};
+    }
     map["remembered"] = remembered;
 
     if (t.centsWithDollars && t.hasValue) {
@@ -988,11 +1021,41 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         map["questions"] = questionList(t.questions);
         return map;
     }
-    // "1/2/2026" answered as a date: the notepad calculates none.
+    // Dates (since 0.13.0): "today + 6 weeks", "2026-12-24 - today" (a
+    // typed date only once it was answered "a date"), with the Date mode's
+    // rules. A name of a date line is a date here, wherever it is used.
+    const NotepadDates::Result dated = NotepadDates::evaluate(withReferences, resolved.dates, placeholders,
+                                                              !t.date.isEmpty(), RateTable::today());
+    if (dated.matched && !(dated.bareWord && parts.name.isEmpty())) {
+        map["dateLine"] = true;
+        if (dated.partial) {
+            map["state"] = QStringLiteral("partial");
+            return map;
+        }
+        if (!dated.error.isEmpty()) {
+            map["state"] = QStringLiteral("error");
+            map["message"] = dated.error;
+            return map;
+        }
+        map["state"] = QStringLiteral("ok");
+        map["result"] = dated.text;
+        map["readAs"] = dated.readAs;
+        if (dated.isDate) {
+            // No number: the memory keys and the result menu leave it be.
+            map["date"] = dated.date.toString(Qt::ISODate);
+            map["hasUnit"] = true;
+        } else {
+            // A number of days, stored as that number for a name of the
+            // line ("Dauer * 8 h"): the last calculation is what is stored.
+            const Qalc::Result days = Qalc::instance().evaluate(QString::number(dated.days));
+            map["number"] = days.ok ? days.number : QString::number(dated.days);
+        }
+        return map;
+    }
+    // A typed date answered as a date, not used as one.
     if (!t.date.isEmpty()) {
         map["state"] = QStringLiteral("error");
-        map["message"] = QStringLiteral("“%1” is a date: dates are calculated in Date calculation (Alt+4), not in the notepad")
-                             .arg(t.date);
+        map["message"] = QStringLiteral("“%1” is a date: add or subtract days, weeks, months or years").arg(t.date);
         return map;
     }
     // Before "not understood", which the AI may be asked about: it would
@@ -1118,6 +1181,12 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
 }
 
 void Notepad::recalculate(int from) {
+    const QDate day = RateTable::today();
+    if (day != m_calculatedDay) {
+        m_calculatedDay = day;
+        m_calculated.clear();
+        from = 0;
+    }
     from = qBound(0, from, int(m_lines.size()));
     // The results below from, by what they were calculated from: a line
     // whose key comes up again keeps its result instead of being
@@ -1219,7 +1288,8 @@ void Notepad::recalculate(int from) {
         const bool valid = usable(map);
         const bool keeps = !name.isEmpty() || stored;
         if (keeps && !reused) {
-            if (valid)
+            // A date has no value to store: its name is read as a date.
+            if (valid && !map.contains("date"))
                 Qalc::instance().storeLastAs(slot);
             else
                 Qalc::instance().clearReference(slot);
@@ -1303,7 +1373,13 @@ void Notepad::answer(int line, const QString &key, const QString &option, bool a
         m_always.insert(key, option);
         // The answer for this line becomes the remembered one.
         m_lineChoices[m_lineTexts.at(line)].remove(key);
-        saveSettings();
+        saveSettings([&key, &option](QJsonObject &root) {
+            QJsonObject freetext = root.value("freetext").toObject();
+            QJsonObject always = freetext.value("always").toObject();
+            always.insert(key, option);
+            freetext.insert("always", always);
+            root.insert("freetext", freetext);
+        });
         recalculate(0);
     } else {
         m_lineChoices[m_lineTexts.at(line)].insert(key, option);
@@ -1315,8 +1391,26 @@ void Notepad::answer(int line, const QString &key, const QString &option, bool a
 void Notepad::forget(const QString &key) {
     if (!m_always.remove(key))
         return;
-    saveSettings();
+    saveSettings([&key](QJsonObject &root) {
+        QJsonObject freetext = root.value("freetext").toObject();
+        QJsonObject always = freetext.value("always").toObject();
+        always.remove(key);
+        freetext.insert("always", always);
+        root.insert("freetext", freetext);
+    });
     recalculate(0);
+}
+
+void Notepad::unanswer(int line, const QString &key) {
+    if (line < 0 || line >= m_lineTexts.size())
+        return;
+    const auto own = m_lineChoices.find(m_lineTexts.at(line));
+    if (own == m_lineChoices.end() || !own->remove(key))
+        return;
+    if (own->isEmpty())
+        m_lineChoices.erase(own);
+    recalculate(line);
+    emit stateChanged();
 }
 
 // Reads the settings file. A file that is there but cannot be read as a
@@ -1398,8 +1492,8 @@ bool Notepad::moveSettingsAside() {
 // Saves the settings and keeps whether that worked: a switch that could
 // not be saved is as it was after the next start, and the settings dialog
 // says so.
-bool Notepad::saveSettings() {
-    const bool saved = writeSettings();
+bool Notepad::saveSettings(const std::function<void(QJsonObject &root)> &change) {
+    const bool saved = writeSettings(change);
     if (saved != m_settingsSaved) {
         m_settingsSaved = saved;
         emit aiChanged();
@@ -1407,7 +1501,24 @@ bool Notepad::saveSettings() {
     return saved;
 }
 
-bool Notepad::writeSettings() {
+// 0.12.1 (F-019): calc and its further windows share the file. Each save
+// reads it again and changes only the one setting the user changed here, so
+// a window never writes its old state of the switch (or of an "always"
+// answer) over what another window saved; then it takes that state over.
+bool Notepad::writeSettings(const std::function<void(QJsonObject &root)> &change) {
+    // Reading, changing and writing is one step: two windows saving at the
+    // same moment would both read the old file, and the later one would
+    // write its old state over what the other just saved (pull request 5).
+    // The lock is held for a few milliseconds; a window that does not get
+    // it saves nothing and says so, like any save that failed. Where no
+    // lock file can be made (a folder that cannot be written, a full disk)
+    // the save goes on without one and fails or works as it would.
+    QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
+    QLockFile lock(m_settingsPath + QStringLiteral(".lock"));
+    if (!lock.tryLock(s_settingsLockWait) && lock.error() == QLockFile::LockFailedError) {
+        qWarning("calc: cannot lock %s, settings are not saved", qPrintable(m_settingsPath));
+        return false;
+    }
     // Read again, so keys this calc does not know (written by hand or by a
     // newer calc) are kept; a file that cannot be read is never written
     // over, only moved aside first.
@@ -1415,18 +1526,37 @@ bool Notepad::writeSettings() {
     QJsonObject root = readSettings(&ok);
     if (!ok && !moveSettingsAside())
         return false;
-    QJsonObject always;
-    for (auto it = m_always.cbegin(); it != m_always.cend(); ++it)
-        always.insert(it.key(), it.value());
+    // A switch that is there but is no true or false, or a file that cannot
+    // be read, might mean "off" (loadSettings()): it is written as off, also
+    // when this window was on before the file became so (pull request 5).
+    // Only switching on in the settings (the change below) turns it on.
+    const bool switchBroken = !ok || (root.contains("ai") && !root.value("ai").isObject())
+                              || (root.value("ai").toObject().contains("enabled")
+                                  && !root.value("ai").toObject().value("enabled").isBool());
+    QJsonObject ai = root.value("ai").toObject();
+    // A switch the file does not have is written as this window has it.
+    // This window's switch that a failed save did not write yet is written
+    // now; an "on" never over an "off" another window saved meanwhile.
+    if (switchBroken)
+        ai.insert("enabled", false);
+    else if (!ai.contains("enabled") || (m_aiSwitchUnsaved && (!m_aiEnabled || ai.value("enabled").toBool())))
+        ai.insert("enabled", m_aiEnabled);
+    root.insert("ai", ai);
     QJsonObject freetext = root.value("freetext").toObject();
-    freetext.insert("always", always);
+    if (!ok) {
+        // Nothing of the unreadable file is known: this window's answers.
+        QJsonObject always;
+        for (auto it = m_always.cbegin(); it != m_always.cend(); ++it)
+            always.insert(it.key(), it.value());
+        freetext.insert("always", always);
+    } else if (!freetext.value("always").isObject()) {
+        freetext.insert("always", QJsonObject());
+    }
     root.insert("version", 1);
     root.insert("freetext", freetext);
-    QJsonObject ai = root.value("ai").toObject();
-    ai.insert("enabled", m_aiEnabled);
-    root.insert("ai", ai);
+    if (change)
+        change(root);
 
-    QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
     QSaveFile file(m_settingsPath);
     if (!file.open(QIODevice::WriteOnly)) {
         qWarning("calc: cannot save %s", qPrintable(m_settingsPath));
@@ -1438,7 +1568,47 @@ bool Notepad::writeSettings() {
         qWarning("calc: cannot save %s", qPrintable(m_settingsPath));
         return false;
     }
+    m_aiSwitchUnsaved = false;
+    takeOverSettings(root);
     return true;
+}
+
+// What the file says now becomes this window's: the switch and the
+// "always" answers (another window may have changed them).
+void Notepad::takeOverSettings(const QJsonObject &root) {
+    const QJsonObject always = root.value("freetext").toObject().value("always").toObject();
+    QMap<QString, QString> remembered;
+    for (auto it = always.begin(); it != always.end(); ++it)
+        if (!it.value().toString().isEmpty())
+            remembered.insert(it.key(), it.value().toString());
+    if (remembered != m_always) {
+        m_always = remembered;
+        recalculate(0);
+    }
+    const QJsonValue enabled = root.value("ai").toObject().value("enabled");
+    if (enabled.isBool())
+        applyAiEnabled(switchFromFile(enabled.toBool()));
+}
+
+// An "off" of this window that could not be saved yet is never turned on
+// by what the file still says; an "off" in the file always holds.
+bool Notepad::switchFromFile(bool enabled) const {
+    return enabled && !(m_aiSwitchUnsaved && !m_aiEnabled);
+}
+
+// Before a line goes out, and when the AI settings open: the switch as the
+// file says now. Another window may have switched it off (F-019). A file
+// that cannot be read, or a switch that is no true or false, means off, as
+// at the start (loadSettings()); a missing file or switch changes nothing.
+void Notepad::syncAiSwitch() {
+    bool ok = false;
+    const QJsonObject root = readSettings(&ok);
+    const QJsonValue ai = root.value("ai");
+    const QJsonValue enabled = ai.toObject().value("enabled");
+    if (!ok || (root.contains("ai") && !ai.isObject()) || (ai.toObject().contains("enabled") && !enabled.isBool()))
+        applyAiEnabled(false);
+    else if (enabled.isBool())
+        applyAiEnabled(switchFromFile(enabled.toBool()));
 }
 
 void Notepad::setAi(AiClient *client) {
@@ -1457,6 +1627,20 @@ void Notepad::setAi(AiClient *client) {
 void Notepad::setAiEnabled(bool enabled) {
     if (enabled == m_aiEnabled)
         return;
+    applyAiEnabled(enabled);
+    // A switch that could not be saved holds for this run and is written by
+    // the next save that works (m_aiSwitchUnsaved).
+    m_aiSwitchUnsaved = true;
+    saveSettings([enabled](QJsonObject &root) {
+        QJsonObject ai = root.value("ai").toObject();
+        ai.insert("enabled", enabled);
+        root.insert("ai", ai);
+    });
+}
+
+void Notepad::applyAiEnabled(bool enabled) {
+    if (enabled == m_aiEnabled)
+        return;
     m_aiEnabled = enabled;
     if (!enabled) {
         m_aiQueue.clear();
@@ -1465,7 +1649,6 @@ void Notepad::setAiEnabled(bool enabled) {
         m_aiAsking.clear();
         m_aiAgain.clear();
     }
-    saveSettings();
     emit aiChanged();
     recalculate(0);
 }
@@ -1605,7 +1788,11 @@ bool Notepad::aiJobStillWanted(const QString &key) const {
 }
 
 void Notepad::aiSendNext() {
-    if (!m_ai || !m_aiAsking.isEmpty())
+    if (!m_ai || !m_aiAsking.isEmpty() || m_aiQueue.isEmpty())
+        return;
+    // Another window may have switched the AI off since (F-019).
+    syncAiSwitch();
+    if (!m_aiEnabled || !m_aiAsking.isEmpty())
         return;
     // Checked again now: since it was queued the line may have changed,
     // gone, or the cursor may have come back to it.
@@ -1761,6 +1948,9 @@ void Notepad::saveAiCache() {
         entries.insert(byAge.at(i).second,
                        QJsonObject{{"understood", true}, {"expression", c.expression}, {"order", double(c.order)}});
     }
+    // A further window keeps its answers in memory only (F-020).
+    if (!m_aiCacheKept)
+        return;
     QDir().mkpath(QFileInfo(m_aiCachePath).absolutePath());
     QSaveFile file(m_aiCachePath);
     if (!file.open(QIODevice::WriteOnly))
@@ -1861,7 +2051,7 @@ QString offerKind(Offer offer) {
 }
 
 // What the place before the word asks for.
-enum class Expect { Start, Operand, Unit, Target, Other };
+enum class Expect { Start, Operand, Unit, Target, Shown, Other };
 
 // From the calculated part in front of the word (before, with the spaces
 // at its end).
@@ -1892,6 +2082,10 @@ Expect expectAfter(const QString &before) {
                                         "aus", "mod", "modulo"};
     // Behind a conversion word, unless that "in" is the inch of a number
     // ("5 in" + a unit).
+    // "as" and "als" ask for a way to show the result first, "in" and "to"
+    // for a unit.
+    if (word == QLatin1String("as") || word == QLatin1String("als"))
+        return Expect::Shown;
     if (targets.contains(word))
         return Expect::Target;
     if (units.contains(word))
@@ -2002,6 +2196,13 @@ QVariantMap Notepad::completions(int position) const {
         names();
     } else {
         switch (expectAfter(text.mid(parts.exprStart, start - parts.exprStart))) {
+        case Expect::Shown:
+            words(Offer::Form);
+            words(Offer::Unit);
+            names();
+            words(Offer::Function);
+            words(Offer::Sum);
+            break;
         case Expect::Target:
             words(Offer::Unit);
             words(Offer::Form);
@@ -2070,12 +2271,24 @@ QJsonObject Notepad::saveState() const {
         const Sheet &sheet = m_sheets.at(i);
         const bool shown = i == m_currentSheet;
         const QString text = shown ? m_text : sheet.text;
-        sheets.append(QJsonObject{
+        const QStringList lines = text.split(QLatin1Char('\n'));
+        QJsonObject o{
             {"title", sheet.title},
             {"text", text},
-            {"choices", choicesToJson(shown ? m_lineChoices : sheet.choices, text.split(QLatin1Char('\n')))},
+            {"choices", choicesToJson(shown ? m_lineChoices : sheet.choices, lines)},
             {"cursor", shown ? m_cursorPosition : sheet.cursor},
-        });
+        };
+        // The lines still as they came from an opened file (E15).
+        QStringList fromFile;
+        const QSet<QString> present(lines.cbegin(), lines.cend()); // not a scan per line (I-05)
+        for (const QString &line : (shown ? m_fromFile : sheet.fromFile))
+            if (present.contains(line))
+                fromFile << line;
+        if (!fromFile.isEmpty()) {
+            fromFile.sort();
+            o.insert("fromFile", QJsonArray::fromStringList(fromFile));
+        }
+        sheets.append(o);
     }
     return QJsonObject{{"sheets", sheets}, {"current", m_currentSheet}};
 }
@@ -2095,6 +2308,9 @@ void Notepad::restoreState(const QJsonObject &state) {
         sheet.text = o.value("text").toString();
         sheet.choices = choicesFromJson(o.value("choices").toObject());
         sheet.cursor = qBound(0, o.value("cursor").toInt(), int(sheet.text.size()));
+        for (const QJsonValue &line : o.value("fromFile").toArray())
+            if (line.isString())
+                sheet.fromFile.insert(line.toString());
         sheets << sheet;
     }
     int current = qBound(0, state.value("current").toInt(), qMax(0, int(sheets.size()) - 1));
@@ -2151,6 +2367,7 @@ void Notepad::storeSheet(int cursorPosition) {
     sheet.cursor = qBound(0, cursorPosition >= 0 ? cursorPosition : m_cursorPosition, int(m_text.size()));
     sheet.edited = m_edited;
     sheet.editedText = m_editedText;
+    sheet.fromFile = m_fromFile;
 }
 
 // Shows a sheet: its text, answers and cursor line, every line calculated
@@ -2162,6 +2379,7 @@ void Notepad::showSheet(int index) {
     m_text = sheet.text;
     m_lineTexts = m_text.split(QLatin1Char('\n'));
     m_lineChoices = sheet.choices;
+    m_fromFile = sheet.fromFile;
     m_cursorPosition = qBound(0, sheet.cursor, int(m_text.size()));
     m_cursorLine = lineAt(m_cursorPosition);
     m_edited = sheet.edited && m_lineTexts.value(m_cursorLine) == sheet.editedText;
@@ -2249,21 +2467,6 @@ int Notepad::reopenSheet(int cursorPosition) {
     return at;
 }
 
-namespace {
-
-// A sheet's title as a Markdown heading: nothing in it is formatting.
-QString markdownHeading(const QString &title) {
-    QString out;
-    for (const QChar c : title) {
-        if (QStringLiteral("\\`*_[]<>#|~").contains(c))
-            out += QLatin1Char('\\');
-        out += c;
-    }
-    return QStringLiteral("## ") + out + QStringLiteral("\n\n");
-}
-
-} // namespace
-
 QString Notepad::exportAllText() const {
     // The sheets not shown are calculated in a notepad of their own: its
     // own slots in calc, its own retry, no AI. The notepad shown is not
@@ -2294,7 +2497,7 @@ QString Notepad::exportAllText() const {
         }
         if (!out.isEmpty())
             out += QLatin1Char('\n');
-        out += markdownHeading(sheet.title) + table;
+        out += NotepadExport::markdownHeading(sheet.title) + table;
     }
     return out;
 }
@@ -2353,7 +2556,8 @@ QVariantList Notepad::showAs(int line) const {
         return {};
     const QVariantMap now = m_lines.at(line).toMap();
     // A line the AI read is not one calc reads with a conversion behind it.
-    if (now.value("state").toString() != QLatin1String("ok") || now.value("ai").toBool())
+    if (now.value("state").toString() != QLatin1String("ok") || now.value("ai").toBool()
+        || now.value("dateLine").toBool())
         return {};
     const QString shown = now.value("result").toString();
     const QString lineText = m_lineTexts.at(line);
@@ -2415,9 +2619,11 @@ QVariantList Notepad::showAs(int line) const {
     };
 
     // Back to the plain number from "in %", "as fraction", "in hex".
+    bool hasUnit = now.value("hasUnit").toBool();
     if (converted) {
         const QVariantMap plain = probe(QString());
-        if (!plain.value("hasUnit").toBool())
+        hasUnit = plain.value("hasUnit").toBool();
+        if (!hasUnit)
             offer(QStringLiteral("Decimal"), QString(), plain);
     }
     static const struct {
@@ -2446,6 +2652,10 @@ QVariantList Notepad::showAs(int line) const {
         {"kB", "MB", "GB", "TB", "MiB", "GiB"},
         {"€", "$", "£", "CHF", "¥"},
     };
+    // A plain number has no kind. (With "a number before 'in' is in inches"
+    // answered for always, "0,75 in mm" would calculate and offer lengths.)
+    if (!hasUnit)
+        return entries;
     for (const QStringList &kind : kinds) {
         bool first = true;
         for (const QString &unit : kind) {
@@ -2463,6 +2673,29 @@ QVariantList Notepad::showAs(int line) const {
             break;
     }
     return entries;
+}
+
+void Notepad::writeAsOneStep(QObject *document, int start, int end, const QString &text, int cursorBefore) const {
+    auto *quickDocument = qobject_cast<QQuickTextDocument *>(document);
+    QTextDocument *target = quickDocument ? quickDocument->textDocument() : nullptr;
+    if (!target)
+        return;
+    const int last = target->characterCount() - 1;
+    start = qBound(0, start, last);
+    end = qBound(start, end, last);
+    if (start == end && text.isEmpty())
+        return;
+    // Inside an edit block the document keeps the change apart from the
+    // single insertions of typing, which it joins to one step.
+    // The block remembers where its cursor stood when it began, and
+    // undoing it puts the editor's cursor there.
+    QTextCursor cursor(target);
+    cursor.setPosition(qBound(0, cursorBefore, last));
+    cursor.beginEditBlock();
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    cursor.insertText(text);
+    cursor.endEditBlock();
 }
 
 QVariantMap Notepad::useShowAs(int line, const QVariantMap &entry) {
@@ -2613,4 +2846,268 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
                                    : isSimpleOperand(expr) ? QStringLiteral("√") + expr
                                                            : QStringLiteral("√(") + expr + QLatin1Char(')'));
     return {};
+}
+
+QStringList Notepad::importedLines(const QString &text) const {
+    if (const std::optional<QStringList> table = NotepadImport::markdownLines(text))
+        return *table;
+    QStringList rows = text.split(QLatin1Char('\n'));
+    // The line break that ends the last line starts no line of its own.
+    if (rows.size() > 1 && rows.constLast().isEmpty())
+        rows.removeLast();
+    // Calc's text export: "line   result  (note)". Which part is the result
+    // is decided by calculating: a row loses its result only where calc
+    // gets that result for the rest again, so a number the user wrote
+    // into a text file ("Rent  850") stays.
+    QList<std::optional<NotepadImport::Split>> splits;
+    bool any = false;
+    for (const QString &row : std::as_const(rows)) {
+        splits << NotepadImport::split(row);
+        any = any || splits.constLast().has_value();
+    }
+    if (!any)
+        return rows;
+    QStringList lines = rows;
+    for (int i = 0; i < rows.size(); ++i)
+        if (splits.at(i))
+            lines[i] = splits.at(i)->line;
+    // Calculated in the exporter's notepad: no AI, its own slots, nothing
+    // of the notepad shown changes.
+    if (!m_exporter)
+        m_exporter = std::make_unique<Notepad>(m_settingsPath);
+    Notepad &other = *m_exporter;
+    other.m_always = m_always;
+    Sheet sheet;
+    sheet.text = lines.join(QLatin1Char('\n'));
+    other.m_sheets = {sheet};
+    other.m_lines.clear();
+    other.m_calculated.clear();
+    other.showSheet(0);
+    other.m_retry->stop();
+    // A date line saved on another day: "today" has moved on, so the date
+    // or the number of days beside it is calc's all the same (F-002), when
+    // it is of the kind the line gives: a date for a date, days for days.
+    // A duration the user wrote beside a date stays (reaudit F-019). Only
+    // a line that counts from today can have moved on: a word for a day in
+    // it, or the name of such a line above. Fixed dates give the same on
+    // every day, so there the result itself decides (pull request 5).
+    QList<bool> fromToday;
+    {
+        static const QRegularExpression dayWord(
+            QStringLiteral("(?<![\\p{L}\\p{N}_])(?:today|heute|tomorrow|morgen|yesterday|gestern)(?![\\p{L}\\p{N}_])"),
+            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+        // Only what is calculated (no comment), a line going on from the
+        // lines above it in its block, and a name as a whole word, as
+        // long as it still names a line counting from today (CodeRabbit).
+        QStringList names;
+        bool blockCounts = false;
+        for (int i = 0; i < lines.size(); ++i) {
+            if (lines.at(i).trimmed().isEmpty())
+                blockCounts = false;
+            const QString part = calculatedPart(lines.at(i));
+            bool counts = dayWord.match(part).hasMatch() || (blockCounts && aboveUse(part) != AboveUse::None);
+            for (int n = 0; n < names.size() && !counts; ++n)
+                counts = QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
+                                                .arg(QRegularExpression::escape(names.at(n))),
+                                            QRegularExpression::CaseInsensitiveOption
+                                                | QRegularExpression::UseUnicodePropertiesOption)
+                             .match(part)
+                             .hasMatch();
+            fromToday << counts;
+            blockCounts = blockCounts || counts;
+            const QString name = other.m_lines.value(i).toMap().value("name").toString().toLower();
+            if (name.isEmpty())
+                continue;
+            names.removeAll(name);
+            if (counts)
+                names << name;
+        }
+    }
+    const auto dateResult = [&fromToday](int line, const QVariantMap &map, const QString &result) {
+        static const QRegularExpression days(QStringLiteral("^-?\\d+ days?$"));
+        if (!map.value("dateLine").toBool() || !fromToday.value(line))
+            return false;
+        if (map.contains("date"))
+            return QLocale(QLocale::English, QLocale::UnitedStates)
+                .toDate(result, QStringLiteral("dddd, MMMM d, yyyy"))
+                .isValid();
+        return days.match(result).hasMatch();
+    };
+    // What the tries of the answers may still go through (reaudit F-020).
+    qint64 tryBudget = NotepadImport::MaxAnswerTryLines;
+    // A line calc asks about: the column beside it is calc's result only
+    // when one answer gives exactly that (review F-006: "1,000  7" keeps
+    // its 7). The answer that does is kept in the exporter's notepad, so a
+    // name of the line has its value below (F-002); the sheet asks again.
+    const auto answerGives = [&other, &dateResult, &tryBudget](int line, const QString &result) {
+        // A row begun is tried to its end; the next one is not begun.
+        if (tryBudget <= 0)
+            return false;
+        const QString text = other.m_lineTexts.value(line);
+        const auto recalculate = [&] {
+            tryBudget -= other.m_lineTexts.size();
+            other.recalculate(line);
+        };
+        const std::function<bool(int)> tryAnswers = [&](int depth) {
+            const QVariantList questions = other.m_lines.value(line).toMap().value("questions").toList();
+            if (questions.isEmpty() || depth > 2)
+                return false;
+            const QVariantMap question = questions.constFirst().toMap();
+            const QString key = question.value("key").toString();
+            for (const QVariant &option : question.value("options").toList()) {
+                other.m_lineChoices[text].insert(key, option.toString());
+                recalculate();
+                const QVariantMap map = other.m_lines.value(line).toMap();
+                const QString state = map.value("state").toString();
+                // A date line answered "a date" may have been saved on
+                // another day (CodeRabbit: "2026-12-24 - today").
+                if (state == QLatin1String("ok") && (map.value("result").toString() == result || dateResult(line, map, result)))
+                    return true;
+                if (state == QLatin1String("question") && tryAnswers(depth + 1))
+                    return true;
+                other.m_lineChoices[text].remove(key);
+            }
+            recalculate();
+            return false;
+        };
+        return tryAnswers(0);
+    };
+    // A row given back its result can change the rows below it (a name
+    // that has no value then); decided again until nothing changes.
+    for (int round = 0; round < 20; ++round) {
+        bool changed = false;
+        for (int i = 0; i < rows.size(); ++i) {
+            if (!splits.at(i) || lines.at(i) == rows.at(i))
+                continue;
+            const NotepadImport::Split &split = *splits.at(i);
+            const QVariantMap map = other.m_lines.value(i).toMap();
+            const QString state = map.value("state").toString();
+            const bool same = state == QLatin1String("ok") && map.value("result").toString() == split.result;
+            // Rates change from day to day, and a line the AI read is not
+            // understood without it; calc's own note says the row was its.
+            // A rate note only counts beside a line that calculates with
+            // rates ("2 + 2  10  (rates are stale)" keeps its 10).
+            const bool rates = state == QLatin1String("ok") && split.note.contains(QLatin1String("rates"))
+                               && !map.value("rates").toString().isEmpty();
+            const bool ai = split.note.startsWith(QLatin1String("AI read as: "));
+            const bool dated = state == QLatin1String("ok") && dateResult(i, map, split.result);
+            // A question: calc calculates the line once it is answered.
+            const bool asks = !same && state == QLatin1String("question") && answerGives(i, split.result);
+            if (!same && !rates && !ai && !dated && !asks) {
+                lines[i] = rows.at(i);
+                changed = true;
+            }
+        }
+        if (!changed)
+            break;
+        other.setText(lines.join(QLatin1Char('\n')));
+        other.m_retry->stop();
+    }
+    return lines;
+}
+
+QString Notepad::openFile(const QUrl &file, int cursorPosition) {
+    if (!file.isLocalFile() || file.toLocalFile().isEmpty())
+        return QStringLiteral("Could not open: choose a file on this computer");
+    const QString path = file.toLocalFile();
+    const QFileInfo info(path);
+    const QString name = info.fileName();
+    const auto refused = [&](const QString &why) { return QStringLiteral("Could not open “%1”: %2").arg(name, why); };
+    if (m_sheets.size() >= MaxSheets)
+        return refused(QStringLiteral("%1 sheets are open; close one first").arg(MaxSheets));
+    if (!info.exists())
+        return refused(QStringLiteral("no such file"));
+    if (info.isDir())
+        return refused(QStringLiteral("it is a folder"));
+    // A named pipe, socket or device would block the window on open
+    // (internal review I-04); a link to a regular file is fine.
+    if (!info.isFile())
+        return refused(QStringLiteral("not a regular file"));
+    if (info.size() > NotepadImport::MaxBytes)
+        return refused(QStringLiteral("larger than 1 MiB"));
+    QFile in(path);
+    if (!in.open(QIODevice::ReadOnly))
+        return refused(in.errorString());
+    // At most one byte more than allowed, also from a file that grows.
+    const QByteArray data = in.read(NotepadImport::MaxBytes + 1);
+    if (in.error() != QFileDevice::NoError)
+        return refused(in.errorString());
+    if (data.size() > NotepadImport::MaxBytes)
+        return refused(QStringLiteral("larger than 1 MiB"));
+    QString why;
+    const std::optional<QString> text = NotepadImport::decode(data, &why);
+    if (!text)
+        return refused(why);
+    // Counted as the sheet gets them: only the one line break at the end is
+    // no line of its own (CodeRabbit: "1" and 100,000 line breaks).
+    qsizetype count = text->count(QLatin1Char('\n')) + 1;
+    if (count > 1 && text->endsWith(QLatin1Char('\n')))
+        --count;
+    if (count > NotepadImport::MaxLines)
+        return refused(QStringLiteral("more than %1 lines").arg(QLocale(QLocale::English).toString(NotepadImport::MaxLines)));
+    const QStringList lines = importedLines(*text);
+
+    storeSheet(cursorPosition);
+    Sheet sheet;
+    sheet.title = cleanTitle(info.completeBaseName());
+    if (sheet.title.isEmpty())
+        sheet.title = freeSheetTitle();
+    sheet.text = lines.join(QLatin1Char('\n'));
+    sheet.cursor = int(sheet.text.size());
+    for (const QString &line : lines)
+        if (!line.trimmed().isEmpty())
+            sheet.fromFile.insert(line);
+    m_sheets.append(sheet);
+    showSheet(int(m_sheets.size()) - 1);
+    emit stateChanged();
+    return {};
+}
+
+QVariantList Notepad::templates() const {
+    QVariantList out;
+    for (const NotepadTemplates::Template &t : NotepadTemplates::all())
+        out << QVariantMap{{"title", t.title}, {"keywords", t.keywords}, {"text", t.lines.join(QLatin1Char('\n'))}};
+    return out;
+}
+
+QVariantMap Notepad::templateInsertion(int index, int position) const {
+    const QList<NotepadTemplates::Template> &all = NotepadTemplates::all();
+    if (index < 0 || index >= all.size())
+        return {};
+    QString lines = all.at(index).lines.join(QLatin1Char('\n'));
+    // A name the sheet has already (defined or used, in any case) gets a
+    // number in the template ("price2"), so that no line of the sheet
+    // reads the template's value (review F-011).
+    const auto wholeWord = [](const QString &word) {
+        return QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
+                                           .arg(QRegularExpression::escape(word)),
+                                       QRegularExpression::CaseInsensitiveOption
+                                           | QRegularExpression::UseUnicodePropertiesOption);
+    };
+    for (const QString &line : all.at(index).lines) {
+        const int equals = int(line.indexOf(QStringLiteral(" = ")));
+        if (equals <= 0)
+            continue;
+        const QString name = line.left(equals).trimmed();
+        if (!wholeWord(name).match(m_text).hasMatch())
+            continue;
+        QString other;
+        for (int n = 2;; ++n) {
+            other = name + QString::number(n);
+            if (!wholeWord(other).match(m_text).hasMatch() && !wholeWord(other).match(lines).hasMatch())
+                break;
+        }
+        lines.replace(wholeWord(name), other);
+    }
+    position = qBound(0, position, int(m_text.size()));
+    const int line = lineAt(position);
+    const int start = lineStart(line);
+    const QString current = m_lineTexts.value(line);
+    // An empty line takes the lines; else they come after the line with
+    // the cursor, never into it.
+    const bool empty = current.trimmed().isEmpty();
+    const int at = empty ? start : start + int(current.size());
+    const int end = empty ? start + int(current.size()) : at;
+    const QString text = empty ? lines : QStringLiteral("\n") + lines;
+    return {{"start", at}, {"end", end}, {"text", text}, {"cursor", at + int(text.size())}};
 }

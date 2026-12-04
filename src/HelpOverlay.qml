@@ -33,6 +33,7 @@ Popup {
         {title: qsTr("Everywhere"), rows: [
             ["Alt+1 … Alt+6", qsTr("Standard, Scientific, Programmer, Date calculation, Finance, Simple")],
             ["F1", qsTr("This list (? too, except in the notepad, where it is typed)")],
+            ["F10", qsTr("The ⋯ menu of the sheet or list: copy or save with results, rename, close; arrows and Enter choose")],
             ["Esc", qsTr("Close a menu or this list")]
         ]},
         {title: qsTr("Standard (notepad)"), rows: [
@@ -42,8 +43,10 @@ Popup {
             ["Summe", qsTr("Adds up the results above, back to the last empty line; Mittel averages them")],
             ["100 € in $", qsTr("Currencies with the converter's rates; the date of the rates shows beside the result, or “offline” or “outdated”")],
             ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
+            ["today + 6 weeks", qsTr("Dates: a date plus or minus days, weeks, months or years, or the days between two dates (24.12.2026 - heute); 2026-12-24 and 24/12/2026 are asked about first; today, tomorrow, yesterday, heute, morgen, gestern")],
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
-            ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, or reopen a closed sheet")],
+            ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, open a file, insert a formula template (price per unit, VAT, tip, …), or reopen a closed sheet")],
+            ["Ctrl+O", qsTr("Opens a text or Markdown file (up to 1 MiB) as a new sheet; results calc saved in it are left out. Its lines go to the AI only once you change them")],
             ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has text); double-click a tab to rename it")],
             ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open")],
             ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; each sheet has its own lines and names")],
@@ -52,7 +55,8 @@ Popup {
             ["Tab / ↑ ↓ / Esc", qsTr("While typing a word: Tab or Enter takes the suggestion, the arrows choose another, Esc closes the list")],
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
-            ["Ctrl+H", qsTr("History")]
+            ["Ctrl+H", qsTr("History")],
+            ["calc --eval", qsTr("In a terminal: calc --eval \"100 € in USD\" prints the result without a window; calc --quick asks in the Omarchy menu, shows the result and copies it when you choose it")]
         ]},
         {title: qsTr("Simple"), rows: [
             ["0–9 . ,", qsTr("Digits and decimal point")],
@@ -77,7 +81,7 @@ Popup {
             ["R / Shift+R", qsTr("1/x / random number")],
             ["@  Q", qsTr("Square root, square")],
             ["^ Y / Ctrl+Y", qsTr("xʸ / ʸ√x")],
-            ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic)")],
+            ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic, except tanh: it is on the trigonometry key)")],
             ["U I J", qsTr("sec csc cot (Shift: inverse, Ctrl: hyperbolic)")],
             ["L / Shift+L", qsTr("log / logᵧx")],
             ["N / Ctrl+N", qsTr("ln / eˣ")],
@@ -86,6 +90,7 @@ Popup {
             ["[ ]", qsTr("Floor, ceiling")],
             ["P / Shift+E", qsTr("π / e")],
             ["X  V  M", qsTr("exp, F-E, →dms")],
+            ["F / Shift+F", qsTr("a/b: the number as a fraction and back / its prime factors (both in the Function menu too)")],
             ["F3 F4 F5", qsTr("Degrees, radians, gradians")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
             ["Ctrl+H / Ctrl+Shift+D", qsTr("History / clear history")],
@@ -114,6 +119,7 @@ Popup {
             [qsTr("Click a value"), qsTr("Type into that field")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")],
             ["Ctrl+Shift+C", qsTr("Copy the converted value")],
+            ["Enter, Ctrl+Enter", qsTr("Add the conversion shown to the list of recent conversions (Enter: when no unit list has the keyboard; copying adds it too)")],
             ["Tab / Shift+Tab", qsTr("To the menu button and the unit lists: arrows choose, Space or Enter opens")]
         ]},
         {title: qsTr("Date calculation"), rows: [
@@ -122,13 +128,23 @@ Popup {
             ["Space, Enter", qsTr("Open the calendar or a list, choose")],
             ["← → ↑ ↓", qsTr("In the calendar: another day")],
             ["PgUp / PgDn", qsTr("In the calendar: another month, with Shift another year (Home/End: its first or last day)")],
-            ["Ctrl+C", qsTr("Copy the result")]
+            ["Ctrl+C", qsTr("Copy the result")],
+            ["Enter, Ctrl+Enter", qsTr("Add the calculation shown to the sheet (Enter: when no date field or list has the keyboard; copying adds it too)")]
         ]},
         {title: qsTr("Finance"), rows: [
             ["Tab / Shift+Tab", qsTr("To the calculation list and the fields; type or paste the numbers there (decimal comma or point)")],
             ["Ctrl+C", qsTr("Copy the main result (in a field: the selected text)")],
             ["Ctrl+Shift+Backspace", qsTr("Clear the fields of this calculation (the others keep theirs)")],
-            [qsTr("Copy plan"), qsTr("The plan year by year, tab-separated for a spreadsheet")]
+            [qsTr("Copy plan"), qsTr("The plan year by year, tab-separated for a spreadsheet")],
+            ["Enter, Ctrl+Enter", qsTr("Add the calculation shown, with its inputs, to the sheet (Enter: in a field; copying adds it too)")]
+        ]},
+        // 0.12.0: the sheets of the other modes, as the notepad's.
+        {title: qsTr("Sheets and the converter's list"), rows: [
+            ["⋯", qsTr("Above the list: copy the sheet with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, rename, close or reopen a sheet; in Finance also “Include plans”")],
+            ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has calculations; not in the converter); double-click a tab to rename it")],
+            ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open (not in the converter)")],
+            ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; every mode but the converter has its own sheets")],
+            [qsTr("Right-click"), qsTr("On a calculation in the list: copy it or delete it")]
         ]}
     ]
 

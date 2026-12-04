@@ -1,7 +1,9 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 
+#include <QDate>
 #include <QHash>
 #include <QJsonObject>
 #include <QMap>
@@ -73,7 +75,8 @@ class Notepad : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString text READ text WRITE setText NOTIFY textChanged)
     // One map per line: state, result, number, readAs, message, name,
-    // questions [{key, subject, options, labels}], remembered [{key, label}].
+    // questions [{key, subject, options, labels}], remembered [{key, label,
+    // once}] (once: an answer given for this line only).
     Q_PROPERTY(QVariantList lines READ lines NOTIFY linesChanged)
     Q_PROPERTY(int cursorLine READ cursorLine WRITE setCursorLine NOTIFY cursorLineChanged)
     // The map of the line with the cursor.
@@ -137,10 +140,21 @@ public:
     // fits the line.
     Q_INVOKABLE QVariantMap useShowAs(int line, const QVariantMap &entry);
 
+    // Writes `text` over [start, end) of the editor's document (a
+    // QQuickTextDocument) as one undo step of its own: a removal and an
+    // insertion go back together, and the step is not joined to the typing
+    // right before it, as a plain insertion behind typed text would be.
+    // Undoing it puts the cursor back to `cursorBefore`.
+    Q_INVOKABLE void writeAsOneStep(QObject *document, int start, int end, const QString &text,
+                                    int cursorBefore) const;
+
     // Answers a question of a line, for this line or always.
     Q_INVOKABLE void answer(int line, const QString &key, const QString &option, bool always);
     // Takes back an "always" answer; the question comes back.
     Q_INVOKABLE void forget(const QString &key);
+    // 0.11.4: takes back a "this time" answer of a line; that line asks
+    // again (or goes by the "always" answer, where there is one).
+    Q_INVOKABLE void unanswer(int line, const QString &key);
     Q_INVOKABLE QStringList rememberedKeys() const { return m_always.keys(); }
 
     // Exchange rates changed: every line is calculated again.
@@ -188,11 +202,21 @@ public:
     void restoreState(const QJsonObject &state);
     QString settingsPath() const { return m_settingsPath; }
     bool settingsSaved() const { return m_settingsSaved; }
+    // How long a save waits for the settings file while another window
+    // saves (milliseconds); tests set it to 0.
+    static int settingsLockWait() { return s_settingsLockWait; }
+    static void setSettingsLockWait(int milliseconds) { s_settingsLockWait = milliseconds; }
 
     // The AI fallback; without a client (tests, calc --ai-bench) there is none.
     void setAi(AiClient *client);
     bool aiEnabled() const { return m_aiEnabled; }
     void setAiEnabled(bool enabled);
+    // False in a further window (calc --new-window, F-020): its AI answers
+    // stay in memory and the cache file is never written.
+    void setAiCacheKept(bool kept) { m_aiCacheKept = kept; }
+    // The switch as the settings file says now (another window may have
+    // changed it); before anything goes out and when the AI settings open.
+    Q_INVOKABLE void syncAiSwitch();
     // Looks in the keyring once; true when a key is there.
     bool aiHasKey();
     QString aiModel() const { return m_aiModel; }
@@ -267,6 +291,28 @@ public:
     // Nothing but spaces and empty lines in it; false for no such sheet.
     Q_INVOKABLE bool sheetIsEmpty(int index) const;
 
+    // 0.13.0 (E15): opens a local text or Markdown file (NotepadImport) as
+    // a new sheet after the others, titled by the file's name without its
+    // ending, and shows it with the cursor at its end. A file calc wrote
+    // with "Save as …" or "Save all sheets as …" comes back as the lines
+    // that were typed, without the results. Nothing is opened for a file
+    // over 1 MiB, one that is not UTF-8 text or cannot be read, or when
+    // MaxSheets are open. Returns nothing, or why it was not opened.
+    // The lines of the file are never sent to the AI by themselves: a line
+    // whose text is still as it came from the file is not asked about;
+    // once it is changed it is a typed line like any other. This holds
+    // for the sheet as long as it is kept, also after a restart.
+    Q_INVOKABLE QString openFile(const QUrl &file, int cursorPosition = -1);
+
+    // 0.13.0 (E14): the formula templates (NotepadTemplates), in their
+    // order: [{title, keywords, text}].
+    Q_INVOKABLE QVariantList templates() const;
+    // Where template `index` goes for a cursor at `position`: the
+    // replacement {start, end, text, cursor} that puts its lines on lines
+    // of their own (in place of an empty line, else after the line with the
+    // cursor), the cursor at their end; an empty map for no such template.
+    Q_INVOKABLE QVariantMap templateInsertion(int index, int position) const;
+
 signals:
     void textChanged();
     void linesChanged();
@@ -299,6 +345,10 @@ private:
         // What "read as" shows for it instead of the name: the result of a
         // line above that a line uses without a name (see Names::block).
         QString shown = {};
+        // A line whose result is a date ("deadline = today + 6 weeks"):
+        // that date. Its reference holds no value; a line using the name
+        // calculates with the date (NotepadDates).
+        QDate date = {};
     };
     // A name's entry from the map of its line.
     static Env envOf(const QVariantMap &map, int line);
@@ -346,6 +396,7 @@ private:
         FreeText::Context context;             // the money among the references
         QList<int> used;                       // the reference slots used
         QList<int> names;                      // each name used, as its index in Names::env (percentages too)
+        QHash<QString, QDate> dates;           // reference -> the date its line came to
         // Where the names stood: in the typed expression and in text.
         struct Span {
             int typedStart;
@@ -401,8 +452,15 @@ private:
     void loadSettings();
     QJsonObject readSettings(bool *ok) const;
     bool moveSettingsAside();
-    bool saveSettings();
-    bool writeSettings();
+    // Reads the file again, changes only what change() changes, and takes
+    // over what the other window saved (F-019): one window never writes the
+    // old state of another setting back.
+    bool saveSettings(const std::function<void(QJsonObject &root)> &change);
+    bool writeSettings(const std::function<void(QJsonObject &root)> &change);
+    // Takes over the switch and the "always" answers another window saved.
+    void takeOverSettings(const QJsonObject &root);
+    void applyAiEnabled(bool enabled);
+    bool switchFromFile(bool enabled) const;
 
     CalcEngine *m_calc = nullptr;
     QString m_text;
@@ -418,6 +476,9 @@ private:
         bool stored = false; // its result is in its slot
     };
     QList<Calculated> m_calculated;
+    // The day the lines were calculated on: after midnight "today" moved,
+    // so every line is calculated again (review F-010).
+    QDate m_calculatedDay;
     // Reference slot -> version of the value in it, counted up every time
     // a line stores or empties it; a line that uses the slot is
     // calculated again when the version changed.
@@ -427,6 +488,7 @@ private:
     int m_slotBase = 0;
     QString m_settingsPath;
     bool m_settingsSaved = true;
+    static inline int s_settingsLockWait = 2000;
     QMap<QString, QString> m_always;
     // A notepad of its own for exportAllText, made at its first use.
     mutable std::unique_ptr<Notepad> m_exporter;
@@ -452,6 +514,8 @@ private:
     };
     AiClient *m_ai = nullptr;
     bool m_aiEnabled = true;
+    bool m_aiCacheKept = true;
+    bool m_aiSwitchUnsaved = false; // this window's switch is not in the file yet
     QString m_aiModel;
     bool m_aiKeyChecked = false;
     bool m_aiHasKey = false;
@@ -476,7 +540,14 @@ private:
         // The line with the cursor was being typed (for this run only).
         bool edited = false;
         QString editedText;
+        // The lines as they came from an opened file (openFile): never
+        // sent to the AI while their text is unchanged.
+        QSet<QString> fromFile;
     };
+    QSet<QString> m_fromFile; // of the sheet shown
+    // The lines of an opened file's text: calc's own export without the
+    // results it wrote (NotepadImport), any other text as it is.
+    QStringList importedLines(const QString &text) const;
     QList<Sheet> m_sheets;
     int m_currentSheet = 0;
     // Closed sheets with text, the last closed at the end, with the index
