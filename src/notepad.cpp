@@ -495,7 +495,16 @@ int Notepad::lineAt(int position) const {
 
 QVariantList Notepad::linesFrom(int first, int count) const {
     first = qBound(0, first, int(m_lines.size()));
-    return m_lines.mid(first, qMax(0, count));
+    const QVariantList out = m_lines.mid(first, qMax(0, count));
+    m_linesFromMost = qMax(m_linesFromMost, int(out.size()));
+    return out;
+}
+
+int Notepad::linesFromMost(bool reset) const {
+    const int most = m_linesFromMost;
+    if (reset)
+        m_linesFromMost = 0;
+    return most;
 }
 
 int Notepad::referenceSlot(int line) const {

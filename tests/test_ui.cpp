@@ -206,8 +206,13 @@ private slots:
             QCOMPARE(qRound(label->mapToScene(QPointF(0, 0)).y()), qRound(editor->mapToScene(rect.topLeft()).y()));
         };
         for (const int line : {299, 150, 0, 42}) {
+            // Review calc-2026-12-05-wip F-001: also a jump from the end to
+            // the top never hands over the whole sheet on the way.
+            m_notepad->linesFromMost(true);
             editor->setProperty("cursorPosition", m_notepad->lineStart(line));
             settle();
+            QVERIFY2(m_notepad->linesFromMost() < 120,
+                     qPrintable(QString("to line %1: %2 lines at once").arg(line).arg(m_notepad->linesFromMost())));
             besideItsLine(line);
             if (QTest::currentTestFailed())
                 return;

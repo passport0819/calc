@@ -122,6 +122,9 @@ public:
     // shows results only for the lines in view, and a long sheet is not
     // handed over whole for each of them (review F-009 of 03.12.2026).
     Q_INVOKABLE QVariantList linesFrom(int first, int count) const;
+    // The most lines one linesFrom call handed over since the last reset
+    // (for the tests: the page never asks for the whole sheet at once).
+    int linesFromMost(bool reset = false) const;
     // The reference slot in calc that the value of a line is stored in;
     // no other notepad ever has it (review F-008 of 03.12.2026).
     int referenceSlot(int line) const;
@@ -315,9 +318,11 @@ public:
     // order: [{title, keywords, text}].
     Q_INVOKABLE QVariantList templates() const;
     // Where template `index` goes for a cursor at `position`: the
-    // replacement {start, end, text, cursor} that puts its lines on lines
-    // of their own (in place of an empty line, else after the line with the
-    // cursor), the cursor at their end; an empty map for no such template.
+    // replacement {start, end, text, cursor} that puts its lines in a
+    // block of their own (in place of an empty line, with an empty line to
+    // text above and below; else after the block with the cursor, after an
+    // empty line), the cursor at their end; an empty map for no such
+    // template.
     Q_INVOKABLE QVariantMap templateInsertion(int index, int position) const;
 
 signals:
@@ -499,6 +504,7 @@ private:
     // (review F-009 of 03.12.2026: the page asks it for every line).
     mutable QList<int> m_lineStarts;
     mutable bool m_lineStartsStale = true;
+    mutable int m_linesFromMost = 0;
     QString m_settingsPath;
     bool m_settingsSaved = true;
     static inline int s_settingsLockWait = 2000;

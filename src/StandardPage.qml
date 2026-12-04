@@ -1126,28 +1126,35 @@ Item {
                         function onLinesChanged() { results.linesShown++ }
                     }
                     readonly property int spare: 30
-                    readonly property int firstShown: {
+                    // The first line shown and the lines from it, worked out
+                    // together: as two bindings a jump from the end to the top
+                    // asked once for the new first line up to the old last one,
+                    // the whole sheet (review calc-2026-12-05-wip F-001).
+                    // One value for both ("first:last"), so scrolling within the
+                    // same lines changes nothing.
+                    readonly property string range: {
                         editor.text; editor.width; editor.contentHeight; results.linesShown
-                        return Math.max(0, notepad.lineAt(editor.positionAt(0, flick.contentY)) - results.spare)
+                        const first = Math.max(0, notepad.lineAt(editor.positionAt(0, flick.contentY)) - results.spare)
+                        const last = notepad.lineAt(editor.positionAt(flick.width, flick.contentY + flick.height)) + results.spare
+                        return first + ":" + Math.max(first, last)
                     }
-                    readonly property int lastShown: {
-                        editor.text; editor.width; editor.contentHeight; results.linesShown
-                        return notepad.lineAt(editor.positionAt(flick.width, flick.contentY + flick.height)) + results.spare
+                    readonly property var shown: {
+                        results.linesShown
+                        const ends = results.range.split(":")
+                        const first = Number(ends[0])
+                        return {first: first, lines: notepad.linesFrom(first, Number(ends[1]) - first + 1)}
                     }
 
                     Repeater {
                         id: resultRepeater
-                        model: {
-                            results.linesShown
-                            return notepad.linesFrom(results.firstShown, results.lastShown - results.firstShown + 1)
-                        }
+                        model: results.shown.lines
 
                         Label {
                             id: resultLabel
                             required property var modelData
                             required property int index
                             // The line of the sheet this label is for.
-                            readonly property int line: results.firstShown + index
+                            readonly property int line: results.shown.first + index
                             objectName: "result_" + line
                             readonly property string lineState: modelData.state
                             readonly property bool current: line === notepad.cursorLine
