@@ -57,7 +57,7 @@ Item {
     property var resultMenuEntries: []
     property int resultMenuLine: -1
     function openResultMenu(line, item, x, y) {
-        const map = notepad.lines[line]
+        const map = notepad.linesFrom(line, 1)[0]
         if (page.blocked || !map || map.state !== "ok" || !map.result)
             return
         sheetMenu.close()
@@ -1115,24 +1115,56 @@ Item {
                     // a right-click on a result is the result's.
                     z: 1
 
+                    // Only the lines in view and some around them get a label
+                    // (review F-009 of 03.12.2026: in a sheet of 5,000 lines a
+                    // label for every line cost about 30 s per key). linesShown
+                    // counts the notepad's changes, so the labels follow them
+                    // without the whole sheet being handed over.
+                    property int linesShown: 0
+                    Connections {
+                        target: notepad
+                        function onLinesChanged() { results.linesShown++ }
+                    }
+                    readonly property int spare: 30
+                    // The first line shown and the lines from it, worked out
+                    // together: as two bindings a jump from the end to the top
+                    // asked once for the new first line up to the old last one,
+                    // the whole sheet (review calc-2026-12-05-wip F-001).
+                    // One value for both ("first:last"), so scrolling within the
+                    // same lines changes nothing.
+                    readonly property string range: {
+                        editor.text; editor.width; editor.contentHeight; results.linesShown
+                        const first = Math.max(0, notepad.lineAt(editor.positionAt(0, flick.contentY)) - results.spare)
+                        const last = notepad.lineAt(editor.positionAt(flick.width, flick.contentY + flick.height)) + results.spare
+                        return first + ":" + Math.max(first, last)
+                    }
+                    readonly property var shown: {
+                        results.linesShown
+                        const ends = results.range.split(":")
+                        const first = Number(ends[0])
+                        return {first: first, lines: notepad.linesFrom(first, Number(ends[1]) - first + 1)}
+                    }
+
                     Repeater {
                         id: resultRepeater
-                        model: notepad.lines
+                        model: results.shown.lines
 
                         Label {
                             id: resultLabel
                             required property var modelData
                             required property int index
-                            objectName: "result_" + index
+                            // The line of the sheet this label is for.
+                            readonly property int line: results.shown.first + index
+                            objectName: "result_" + line
                             readonly property string lineState: modelData.state
-                            readonly property bool current: index === notepad.cursorLine
+                            readonly property bool current: line === notepad.cursorLine
                             width: results.width
                             y: {
                                 // Depends on everything that moves or rewraps the lines; the
                                 // notepad may lag the text by one change.
                                 editor.text; editor.width; editor.rightPadding; editor.font.pixelSize
-                                editor.contentHeight; notepad.lines
-                                return editor.positionToRectangle(Math.min(notepad.lineStart(index), editor.length)).y
+                                editor.contentHeight; results.linesShown
+                                return editor.positionToRectangle(Math.min(notepad.lineStart(line), editor.length)).y
                             }
                             height: Math.round(editor.font.pixelSize * 1.4)
                             // A currency result carries the date of its rates, pale.
@@ -1168,14 +1200,14 @@ Item {
                             minimumPixelSize: 6
                             elide: Text.ElideNone
                             Accessible.name: lineState === "ok" || lineState === "partial"
-                                             ? qsTr("Line %1 is %2").arg(index + 1).arg(modelData.result)
+                                             ? qsTr("Line %1 is %2").arg(line + 1).arg(modelData.result)
                                                + (modelData.rates ? ", " + modelData.rates : "")
                                                + (ratesState !== "" ? ", " + ratesState : "")
                                              : text
 
                             // The other ways to show this result: a right-click,
                             // or however else the desktop asks for a context menu.
-                            ContextMenu.onRequested: (position) => page.openResultMenu(resultLabel.index, resultLabel,
+                            ContextMenu.onRequested: (position) => page.openResultMenu(resultLabel.line, resultLabel,
                                                                                          position.x, position.y)
 
                             // What the AI made of the line, left of the result and
@@ -1188,7 +1220,7 @@ Item {
                             readonly property real aiWidth: aiText === "" ? 0 : aiLabel.implicitWidth + 8
                             Label {
                                 id: aiLabel
-                                objectName: "aiNote_" + resultLabel.index
+                                objectName: "aiNote_" + resultLabel.line
                                 visible: resultLabel.aiText !== ""
                                 anchors.right: parent.right
                                 anchors.rightMargin: resultLabel.text === "" ? 0 : resultLabel.paintedWidth + 8
@@ -1210,7 +1242,7 @@ Item {
                                 ToolTip.visible: aiHover.hovered && aiLabel.truncated
                                 ToolTip.text: resultLabel.modelData.ai === true ? "AI " + resultLabel.aiText : resultLabel.aiText
                                 Accessible.name: resultLabel.modelData.ai === true
-                                                 ? qsTr("AI read line %1 as %2").arg(resultLabel.index + 1).arg(resultLabel.modelData.aiLine)
+                                                 ? qsTr("AI read line %1 as %2").arg(resultLabel.line + 1).arg(resultLabel.modelData.aiLine)
                                                  : resultLabel.aiText
                             }
                         }

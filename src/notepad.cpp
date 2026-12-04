@@ -32,10 +32,11 @@
 
 namespace {
 
-// Every notepad gets its own range of reference slots in libqalculate, so
-// two notepads (in the tests) never overwrite each other's names.
+// Every notepad gets its own ranges of reference slots in libqalculate, so
+// two notepads (the export's, the tests') never overwrite each other's
+// names; a range more whenever a sheet grows past the ranges it has.
 int s_nextSlotBase = 0;
-constexpr int SlotsPerNotepad = 100000;
+constexpr int SlotsPerBlock = 100000;
 
 QString defaultAiCachePath(const QString &settingsPath) {
     // Beside the settings of a test, else in calc's state directory.
@@ -357,9 +358,9 @@ bool isSimpleOperand(const QString &expr) {
 } // namespace
 
 Notepad::Notepad(const QString &settingsPath, QObject *parent)
-    : QObject(parent), m_slotBase(s_nextSlotBase), m_settingsPath(defaultSettingsPath(settingsPath)),
+    : QObject(parent), m_slotBlocks{s_nextSlotBase}, m_settingsPath(defaultSettingsPath(settingsPath)),
       m_aiModel(Ai::defaultModel()), m_aiCachePath(defaultAiCachePath(settingsPath)) {
-    s_nextSlotBase += SlotsPerNotepad;
+    s_nextSlotBase += SlotsPerBlock;
     Sheet first;
     first.title = QStringLiteral("Sheet 1");
     m_sheets.append(first);
@@ -418,6 +419,7 @@ void Notepad::setText(const QString &text) {
     while (from < lines.size() && from < m_lineTexts.size() && lines.at(from) == m_lineTexts.at(from))
         ++from;
     m_lineTexts = lines;
+    m_lineStartsStale = true;
     emit textChanged();
     recalculate(from);
     emit stateChanged();
@@ -465,6 +467,7 @@ void Notepad::edit(const QString &text, int cursorPosition) {
     if (line != left && leftHint)
         from = qMin(from, left);
     m_lineTexts = lines;
+    m_lineStartsStale = true;
     const bool moved = line != m_cursorLine;
     if (moved) {
         m_cursorLine = line;
@@ -490,11 +493,42 @@ int Notepad::lineAt(int position) const {
     return int(m_text.left(position).count(QLatin1Char('\n')));
 }
 
+QVariantList Notepad::linesFrom(int first, int count) const {
+    first = qBound(0, first, int(m_lines.size()));
+    const QVariantList out = m_lines.mid(first, qMax(0, count));
+    m_linesFromMost = qMax(m_linesFromMost, int(out.size()));
+    return out;
+}
+
+int Notepad::linesFromMost(bool reset) const {
+    const int most = m_linesFromMost;
+    if (reset)
+        m_linesFromMost = 0;
+    return most;
+}
+
+int Notepad::referenceSlot(int line) const {
+    line = qMax(0, line);
+    const int block = line / SlotsPerBlock;
+    while (m_slotBlocks.size() <= block) {
+        m_slotBlocks << s_nextSlotBase;
+        s_nextSlotBase += SlotsPerBlock;
+    }
+    return m_slotBlocks.at(block) + line % SlotsPerBlock;
+}
+
 int Notepad::lineStart(int line) const {
-    int pos = 0;
-    for (int i = 0; i < line && i < m_lineTexts.size(); ++i)
-        pos += m_lineTexts.at(i).size() + 1;
-    return qMin(pos, int(m_text.size()));
+    if (m_lineStartsStale) {
+        m_lineStarts.resize(m_lineTexts.size() + 1);
+        int pos = 0;
+        for (int i = 0; i < m_lineTexts.size(); ++i) {
+            m_lineStarts[i] = pos;
+            pos += int(m_lineTexts.at(i).size()) + 1;
+        }
+        m_lineStarts[m_lineTexts.size()] = pos;
+        m_lineStartsStale = false;
+    }
+    return qMin(m_lineStarts.at(qBound(0, line, int(m_lineTexts.size()))), int(m_text.size()));
 }
 
 QMap<QString, QString> Notepad::choicesFor(const QString &line) const {
@@ -672,7 +706,7 @@ Notepad::Resolved Notepad::resolve(const QString &typed, const Names &names) con
             r.unusable = e.name;
             return r;
         }
-        const int slot = m_slotBase + e.slot;
+        const int slot = referenceSlot(e.slot);
         // A percentage stands where its name was, in parentheses so it
         // stays one value ("2 Rabatt", "Rabatt²"); anything else becomes
         // the reference to the value its line stored.
@@ -810,7 +844,7 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     QList<int> sentSlots;
     for (const int at : std::as_const(defined)) {
         names << env.env.at(at).name;
-        sentSlots << m_slotBase + env.env.at(at).slot;
+        sentSlots << referenceSlot(env.env.at(at).slot);
     }
     const Ai::Masked masked = Ai::mask(expr.trimmed(), names);
     // A digit calc cannot replace by a placeholder ("A4711", "Q3", a name
@@ -1228,8 +1262,10 @@ void Notepad::recalculate(int from) {
         m_lines.removeLast();
     while (m_calculated.size() > from)
         m_calculated.removeLast();
-    if (m_lineTexts.isEmpty())
+    if (m_lineTexts.isEmpty()) {
         m_lineTexts << QString();
+        m_lineStartsStale = true;
+    }
 
     Names names;
     // After each line: the block of lines a line below may use.
@@ -1254,7 +1290,7 @@ void Notepad::recalculate(int from) {
     }
     for (int i = from; i < m_lineTexts.size(); ++i) {
         const QString &text = m_lineTexts.at(i);
-        const int slot = m_slotBase + i;
+        const int slot = referenceSlot(i);
         const bool stored = i < store.size() && store.at(i);
         QString key;
         QVariantMap map;
@@ -2378,6 +2414,7 @@ void Notepad::showSheet(int index) {
     const Sheet &sheet = m_sheets.at(index);
     m_text = sheet.text;
     m_lineTexts = m_text.split(QLatin1Char('\n'));
+    m_lineStartsStale = true;
     m_lineChoices = sheet.choices;
     m_fromFile = sheet.fromFile;
     m_cursorPosition = qBound(0, sheet.cursor, int(m_text.size()));
@@ -3099,15 +3136,25 @@ QVariantMap Notepad::templateInsertion(int index, int position) const {
         }
         lines.replace(wholeWord(name), other);
     }
+    // A block of its own (review F-011 of 03.12.2026): no line of the
+    // sheet carries on from it, adds it up or is added up with it. In
+    // place of an empty line, with an empty line to text above and below;
+    // else after the block with the cursor (up to its next empty line).
     position = qBound(0, position, int(m_text.size()));
-    const int line = lineAt(position);
-    const int start = lineStart(line);
-    const QString current = m_lineTexts.value(line);
-    // An empty line takes the lines; else they come after the line with
-    // the cursor, never into it.
-    const bool empty = current.trimmed().isEmpty();
-    const int at = empty ? start : start + int(current.size());
-    const int end = empty ? start + int(current.size()) : at;
-    const QString text = empty ? lines : QStringLiteral("\n") + lines;
-    return {{"start", at}, {"end", end}, {"text", text}, {"cursor", at + int(text.size())}};
+    int line = lineAt(position);
+    const auto blank = [this](int i) { return i < 0 || i >= m_lineTexts.size() || m_lineTexts.at(i).trimmed().isEmpty(); };
+    if (blank(line)) {
+        const int start = lineStart(line);
+        const QString before = blank(line - 1) ? QString() : QStringLiteral("\n");
+        const QString after = blank(line + 1) ? QString() : QStringLiteral("\n");
+        return {{"start", start},
+                {"end", start + int(m_lineTexts.value(line).size())},
+                {"text", before + lines + after},
+                {"cursor", start + int(before.size() + lines.size())}};
+    }
+    while (!blank(line + 1))
+        ++line;
+    const int at = lineStart(line) + int(m_lineTexts.at(line).size());
+    const QString text = QStringLiteral("\n\n") + lines;
+    return {{"start", at}, {"end", at}, {"text", text}, {"cursor", at + int(text.size())}};
 }

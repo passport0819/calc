@@ -185,6 +185,48 @@ private slots:
 
     void cleanup() { endTest(); }
 
+    // Review F-009 of 03.12.2026: only the lines in view (and some around
+    // them) have a result label; scrolled anywhere, each label is beside
+    // its own line and says its own result.
+    void longSheetShowsTheResultsInView() {
+        freshNotepad();
+        QQuickItem *editor = find("notepad");
+        QStringList lines;
+        for (int i = 0; i < 300; ++i)
+            lines << QStringLiteral("%1 + 1").arg(i);
+        editor->setProperty("text", lines.join('\n'));
+        settle();
+        const auto besideItsLine = [&](int line) {
+            QQuickItem *label = find(QString("result_%1").arg(line));
+            QVERIFY2(label, qPrintable(QString("no label for line %1").arg(line)));
+            QCOMPARE(label->property("text").toString(), QString::number(line + 1));
+            QRectF rect;
+            QMetaObject::invokeMethod(editor, "positionToRectangle", Q_RETURN_ARG(QRectF, rect),
+                                      Q_ARG(int, m_notepad->lineStart(line)));
+            QCOMPARE(qRound(label->mapToScene(QPointF(0, 0)).y()), qRound(editor->mapToScene(rect.topLeft()).y()));
+        };
+        for (const int line : {299, 150, 0, 42}) {
+            // Review calc-2026-12-05-wip F-001: also a jump from the end to
+            // the top never hands over the whole sheet on the way.
+            m_notepad->linesFromMost(true);
+            editor->setProperty("cursorPosition", m_notepad->lineStart(line));
+            settle();
+            QVERIFY2(m_notepad->linesFromMost() < 120,
+                     qPrintable(QString("to line %1: %2 lines at once").arg(line).arg(m_notepad->linesFromMost())));
+            besideItsLine(line);
+            if (QTest::currentTestFailed())
+                return;
+        }
+        // Far from the cursor (at line 42): no label.
+        QVERIFY(!find("result_299"));
+        int labels = 0;
+        for (QQuickItem *item : allItems())
+            if (item->objectName().startsWith("result_"))
+                ++labels;
+        QVERIFY2(labels < 120, qPrintable(QString::number(labels)));
+        clickKey("C");
+    }
+
     // The theme files Omarchy writes quote every color, and '#' starts a
     // TOML comment only outside quotes.
     void themeReadsQuotedColors() {

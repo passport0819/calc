@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.13.0.
+This spec describes calc 0.13.1.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -302,7 +302,13 @@ Decided by the user on 14 Nov 2026 (`BEFUND-FREITEXTMODUS.md`, section 11).
 Standard is a notepad of calculations above the memory row and the Windows
 6 × 4 keypad. Every line is calculated on its own while it is typed and shows
 its result on the right, beside the line's first row; all lines stay visible
-(the notepad scrolls). Calculation is libqalculate's, linked in.
+(the notepad scrolls). Calculation is libqalculate's, linked in. Only the
+lines in view and 30 above and below have a result label (0.13.1, review
+F-009, `StandardPage.qml`, `Notepad::linesFrom`): with a label for every
+line a key in a sheet of 5,000 lines took about 30 s, with the labels in
+view about 0.1 s (measured offscreen, 04.12.2026). A sheet calculates
+from the line changed down; each line not changed in what it reads is
+taken over from before.
 
 A line is read in this order (`Notepad::evaluateLine`):
 1. A comment from `#` or `//` on is ignored.
@@ -1209,8 +1215,8 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   in view, "2 + 3 = 5" with the result at the right (Programmer adds the
   number base, "42 DEC"); an empty list says how calculations come in. The
   list is as many rows high as the page has room for besides its keys
-  (Simple, Scientific, Programmer: one row per 200 pixels of page height,
-  1 to 4; Finance and the converter: one per 220, 1 to 3; Date: the room
+  (Simple, Scientific: one row per 200 pixels of page height, 1 to 4;
+  Programmer, with six rows of keys: one per 250, 1 to 4; Finance and the converter: one per 220, 1 to 3; Date: the room
   left under the result). A right-click on a calculation: "Copy" (the line
   "2 + 3 = 5") and "Delete".
 - What comes in: Simple, Scientific and Programmer take every calculation
@@ -1312,8 +1318,8 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
 - "Open …" in the notepad's "⋯" menu and `Ctrl+O` (Standard only; in
   Scientific `Ctrl+O` stays cosh) open a text or Markdown file as a new
   sheet named after the file (`src/notepadimport.cpp`). Over 1 MiB, over
-  5,000 lines (each calculated line costs about 2 ms, so up to about 9 s;
-  the user's choice), not valid UTF-8, or
+  5,000 lines (each calculated line costs about 2 ms, so up to about 9 s
+  to open; the user's choice), not valid UTF-8, or
   not a regular file (a named pipe, a device): a note says why and nothing
   opens. No-break spaces become spaces and line or
   paragraph separators (U+2028, U+2029) line breaks, as the editor hands
@@ -1337,13 +1343,18 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
   column. Lines that came from a
   file are never sent to the AI until they are changed (compared by text,
   kept in the session).
-- "Insert template …" in the same menu offers ten everyday calculations
+- "Insert template …" in the same menu offers eleven everyday calculations
   (`src/notepadtemplates.cpp`: price per unit, markup in percent, discount,
   split a bill with tip, hourly wage, percent change, rule of three,
-  interest for one year, …) in a list filtered by every word typed (title
+  interest for one year, margin in percent (0.13.1: the share of the
+  price; found by "margin", "Marge"), …) in a list filtered by every word typed (title
   and German and English keywords); ↑/↓ choose, Enter inserts, Esc closes
-  without a change. An empty line takes the template, otherwise it goes on
-  lines after the cursor's line, never into it; one `Ctrl+Z` takes it back.
+  without a change. The template is a block of its own (0.13.1, review
+  F-011): an empty line takes it, with an empty line added to text right
+  above or below; otherwise it goes after the block with the cursor (the
+  lines up to the next empty line), after an empty line. So no result
+  already in the sheet changes: no "+ 5 €" carries on from the template and
+  no "sum" adds it up. One `Ctrl+Z` takes it back.
   A name of the template that the sheet has already (in any case, defined
   or used) gets a number there ("price2"), so no line of the sheet reads
   the template's value.

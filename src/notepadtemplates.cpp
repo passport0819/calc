@@ -26,6 +26,9 @@ const QList<Template> &all() {
          {QStringLiteral("cost = 7.50 €"), QStringLiteral("weight = 3 kg"), QStringLiteral("cost / weight × 5 kg")}},
         {QStringLiteral("Interest for one year"), QStringLiteral("savings rate bank Zinsen Sparen Jahr"),
          {QStringLiteral("capital = 5000 €"), QStringLiteral("rate = 3.5 %"), QStringLiteral("capital × rate")}},
+        // A margin is a share of the price, a markup one of the cost.
+        {QStringLiteral("Margin in percent"), QStringLiteral("profit share of the price Marge Gewinnspanne Handelsspanne"),
+         {QStringLiteral("price = 100 €"), QStringLiteral("cost = 80 €"), QStringLiteral("(price - cost) / price in %")}},
     };
     return list;
 }

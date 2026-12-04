@@ -602,6 +602,20 @@ private slots:
         s_warnings.removeIf([](const QString &w) { return w.contains("cannot save"); });
     }
 
+    // 04.12.2026: Programmer has six rows of keys; in the smallest window
+    // its list gets one row (one per 250 pixels), the others two (200).
+    void programmerKeysGetRoom() {
+        resize(320, 500);
+        for (const QString &mode : {QStringLiteral("simple"), QStringLiteral("scientific"), QStringLiteral("programmer")}) {
+            setMode(mode);
+            QQuickItem *tape = find("sheetTape");
+            QVERIFY2(tape, qPrintable(mode));
+            QCOMPARE(tape->property("rows").toInt(), mode == "programmer" ? 1 : 2);
+        }
+        resize(400, 640);
+        setMode("simple");
+    }
+
     void fitsTheWindow() {
         for (const QString &mode : tabModes() + QStringList{"converter"}) {
             setMode(mode, mode == "converter" ? 0 : -1);

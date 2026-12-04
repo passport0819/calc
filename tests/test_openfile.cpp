@@ -530,6 +530,7 @@ private slots:
         QTest::newRow("change") << "Percent change" << "15 %";
         QTest::newRow("rule of three") << "Rule of three" << "12.50 €";
         QTest::newRow("interest") << "Interest for one year" << "175 €";
+        QTest::newRow("margin") << "Margin in percent" << "20 %";
     }
 
     void everyTemplateCalculates() {
@@ -596,28 +597,66 @@ private slots:
         }
     }
 
-    // On lines of their own: in place of an empty line, after a line with
-    // text (wherever the cursor is in it), never inside it.
+    // A block of its own (review F-011 of 03.12.2026): in place of an empty
+    // line, with an empty line to the lines above and below; after the
+    // block with the cursor, never inside a block or a line.
     void insertsOnLinesOfTheirOwn() {
         Notepad pad(m_dir.filePath("settings.json"));
         const QString lines = pad.templates().value(2).toMap()["text"].toString();
         pad.setText("1 + 1\n\n2 + 2");
-        // In the empty line 1.
+        // In the empty line 1, between two lines with text.
         QVariantMap r = pad.templateInsertion(2, 6);
         QCOMPARE(r["start"].toInt(), 6);
         QCOMPARE(r["end"].toInt(), 6);
-        QCOMPARE(r["text"].toString(), lines);
-        QCOMPARE(r["cursor"].toInt(), 6 + int(lines.size()));
-        // Cursor in the middle of "1 + 1": after the line.
+        QCOMPARE(r["text"].toString(), "\n" + lines + "\n");
+        QCOMPARE(r["cursor"].toInt(), 6 + 1 + int(lines.size()));
+        // Cursor in the middle of "1 + 1": after its block.
         r = pad.templateInsertion(2, 2);
         QCOMPARE(r["start"].toInt(), 5);
         QCOMPARE(r["end"].toInt(), 5);
-        QCOMPARE(r["text"].toString(), "\n" + lines);
-        QCOMPARE(r["cursor"].toInt(), 5 + 1 + int(lines.size()));
+        QCOMPARE(r["text"].toString(), "\n\n" + lines);
+        QCOMPARE(r["cursor"].toInt(), 5 + 2 + int(lines.size()));
         // At the end of the last line.
         r = pad.templateInsertion(2, 12);
         QCOMPARE(r["start"].toInt(), 12);
-        QCOMPARE(r["text"].toString(), "\n" + lines);
+        QCOMPARE(r["text"].toString(), "\n\n" + lines);
+        // An empty first line before a line with text.
+        pad.setText("\n2 + 2");
+        r = pad.templateInsertion(2, 0);
+        QCOMPARE(r["start"].toInt(), 0);
+        QCOMPARE(r["end"].toInt(), 0);
+        QCOMPARE(r["text"].toString(), lines + "\n");
+        QCOMPARE(r["cursor"].toInt(), int(lines.size()));
+    }
+
+    // Review F-011 of 03.12.2026: no result already in the sheet changes,
+    // also not one of "+ 5 €" (the line above) or "sum" (the block).
+    void resultsOfTheSheetStay() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        const QString before = "price = 10 €\n+ 5 €\n\n1 €\n2 €\nsum\n\n10 €\n\n20 €\nsum";
+        const QStringList wanted = {"10 €", "15 €", "1 €", "2 €", "3 €", "10 €", "20 €", "20 €"};
+        // On "price", on "2 €", on the empty line before "20 €".
+        for (const int position : {0, int(before.indexOf("2 €")), int(before.indexOf("\n\n20")) + 1}) {
+            pad.setText(before);
+            const QVariantMap r = pad.templateInsertion(2, position);
+            QString text = before;
+            text.replace(r["start"].toInt(), r["end"].toInt() - r["start"].toInt(), r["text"].toString());
+            pad.setText(text + "\n");
+            pad.setCursorLine(int(text.count('\n')) + 1);
+            const QStringList lines = text.split('\n');
+            QStringList got;
+            QString templateResult;
+            for (int i = 0; i < lines.size(); ++i) {
+                const QString result = lineOf(pad, i)["result"].toString();
+                if (lines.at(i) == "price2 - discount")
+                    templateResult = result;
+                else if (!lines.at(i).isEmpty() && !lines.at(i).startsWith("price2") && !lines.at(i).startsWith("discount"))
+                    got << result;
+            }
+            const QString label = QString("at %1: %2").arg(position).arg(text);
+            QVERIFY2(got == wanted, qPrintable(label + " | " + got.join(", ")));
+            QVERIFY2(templateResult == "102 €", qPrintable(label + " | " + templateResult));
+        }
     }
 
     // Review calc-2026-12-02-wip F-011: a name the sheet has already gets
@@ -629,12 +668,26 @@ private slots:
         const QVariantMap r = pad.templateInsertion(2, 0); // "Discount": price, discount
         QString text = before;
         text.replace(r["start"].toInt(), r["end"].toInt() - r["start"].toInt(), r["text"].toString());
-        QCOMPARE(text, QString("price = 10 €\nprice2 = 120 €\ndiscount = 15 %\nprice2 - discount\nprice * 3\nPrice + 1 €"));
+        QCOMPARE(text, QString("price = 10 €\nprice * 3\nPrice + 1 €\n\nprice2 = 120 €\ndiscount = 15 %\nprice2 - discount"));
         pad.setText(text + "\n");
-        pad.setCursorLine(6);
-        QCOMPARE(lineOf(pad, 3)["result"].toString(), QString("102 €"));
-        QCOMPARE(lineOf(pad, 4)["result"].toString(), QString("30 €"));
-        QCOMPARE(lineOf(pad, 5)["result"].toString(), QString("11 €"));
+        pad.setCursorLine(7);
+        QCOMPARE(lineOf(pad, 1)["result"].toString(), QString("30 €"));
+        QCOMPARE(lineOf(pad, 2)["result"].toString(), QString("11 €"));
+        QCOMPARE(lineOf(pad, 6)["result"].toString(), QString("102 €"));
+    }
+
+    // A margin of its own (04.12.2026): found by "margin" and "Marge".
+    void marginHasATemplate() {
+        Notepad pad(m_dir.filePath("settings.json"));
+        for (const QString &word : {QStringLiteral("margin"), QStringLiteral("Marge")}) {
+            QStringList found;
+            for (const QVariant &t : pad.templates()) {
+                const QVariantMap map = t.toMap();
+                if ((map["title"].toString() + ' ' + map["keywords"].toString()).contains(word, Qt::CaseInsensitive))
+                    found << map["title"].toString();
+            }
+            QVERIFY2(found == QStringList{"Margin in percent"}, qPrintable(word + ": " + found.join(", ")));
+        }
     }
 };
 
