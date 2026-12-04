@@ -36,7 +36,10 @@ Item {
     // window starts below it, so the number stays in view (0.12.0: the
     // sheets above it moved it down).
     readonly property real numberBottom: numberDisplay.y + numberDisplay.height + 4
-    readonly property int tapeRows: Math.max(1, Math.min(4, Math.floor(page.height / 200)))
+    // One row of the sheet's list per 250 pixels (not 200 as in Simple and
+    // Scientific): its six rows of keys stay large enough to hit in the
+    // smallest window (about 23 instead of 19 pixels at 320 x 500).
+    readonly property int tapeRows: Math.max(1, Math.min(4, Math.floor(page.height / 250)))
 
     readonly property real rowHeight: Math.round(theme.fontSize * 2.5)
     readonly property bool rotating: programmer.shiftMode === "rotate" || programmer.shiftMode === "rotatecarry"

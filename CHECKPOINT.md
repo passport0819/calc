@@ -540,3 +540,22 @@
 - Next: `build/triple.sh v0130l`, push to release/0.13.0, answer and
   resolve the threads, merge, package.
 - Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.13.1 (04.12.2026): rest of review F-008, F-009, F-011; Programmer keys; margin template
+
+- F-011: a template is inserted as a block of its own (after the block
+  with the cursor, or in place of an empty line, with empty lines to the
+  text beside it); no result of the sheet changes.
+- F-009: only the lines in view (and 30 around them) have a result label
+  (`Notepad::linesFrom`); line starts are counted once per change. A key
+  in a sheet of 5,000 lines: about 30 s before, about 0.1 s after
+  (offscreen, 3 keys each at the end and the top).
+- F-008: reference slots come in blocks of 100,000, one more per further
+  100,000 lines of a notepad; two notepads never share one.
+- Programmer: one sheet row per 250 px of page height.
+- New template "Margin in percent" (last in the list).
+- Tests first, red on the old code: build/t3-v0131-red.log (7 red), and
+  `UiTests::longSheetShowsTheResultsInView` red on fa0c507.
+- `build/triple.sh v0131b`: 3 x 4,038 passed, 0 failed, 6 skipped.
+- Next: commit, review stage (large change), PR, package 0.13.1.
+- Resume: `build/triple.sh <tag>` to re-check.

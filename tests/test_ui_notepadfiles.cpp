@@ -134,7 +134,8 @@ private slots:
     }
 
     // G231: the list filters as it is typed in; Enter puts the template
-    // into the notepad on lines of their own; Ctrl+Z takes it back.
+    // into the notepad as a block of its own, after an empty line (0.13.1,
+    // review F-011); Ctrl+Z takes it back.
     void templateIsInsertedAndUndone() {
         type("2 + 3");
         openTemplates();
@@ -145,7 +146,7 @@ private slots:
         press(Qt::Key_Return);
         QTRY_VERIFY(!overlayBusy());
         QTRY_COMPARE(focusName(), QString("notepad"));
-        QCOMPARE(notepadText(), QString("2 + 3\nnet = 100 €\nVAT = 19 %\ngross = net + VAT\ngross - net"));
+        QCOMPARE(notepadText(), QString("2 + 3\n\nnet = 100 €\nVAT = 19 %\ngross = net + VAT\ngross - net"));
         press(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(notepadText(), QString("2 + 3"));
     }

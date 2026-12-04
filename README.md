@@ -37,8 +37,9 @@ current Omarchy theme and following theme changes live.
   or CSV, or saves all sheets in one Markdown file; it also opens a text or
   Markdown file as a new sheet (`Ctrl+O`, up to 1 MiB; its lines go to the
   AI only once you change them) and inserts a formula template (price per
-  unit, markup, discount, splitting a bill with tip, hourly wage, percent
-  change, rule of three, interest, …; type to filter, Enter inserts, Ctrl+Z
+  unit, markup, margin, discount, splitting a bill with tip, hourly wage, percent
+  change, rule of three, interest, …; type to filter, Enter inserts it as a
+  block of its own after the lines at the cursor, Ctrl+Z
   takes it back). Dates calculate too: `today + 6 weeks`, `heute + 3 Tage`,
   `tomorrow - today` (1 day), `24.12.2026 - 10 Tage`, `24.12.2026 - heute`
   (days); a date such as `2026-12-24 - 10 days` or `24/12/2026` is asked
@@ -187,7 +188,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.13.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.13.1); the help (`F1`) ends with it
 too.
 
 ## Keyboard

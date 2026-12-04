@@ -129,6 +129,62 @@ private slots:
         QCOMPARE(result(pad, 1), QString("10,800"));
     }
 
+    // Review F-008 of 03.12.2026: the references of two notepads never
+    // meet, also past 100,000 lines (a sheet pasted in is not limited).
+    void referencesNeverOverlap() {
+        Notepad a(settings());
+        Notepad b(settings());
+        QSet<int> ofB;
+        for (const int line : {0, 1, 99999, 100000, 250000})
+            ofB.insert(b.referenceSlot(line));
+        for (const int line : {0, 1, 99999, 100000, 100001, 199999, 200000, 250000}) {
+            QVERIFY2(!ofB.contains(a.referenceSlot(line)), qPrintable(QString::number(line)));
+            QCOMPARE(a.referenceSlot(line), a.referenceSlot(line));
+        }
+        QVERIFY(a.referenceSlot(0) != a.referenceSlot(100000));
+    }
+
+    // Saving all sheets calculates them in a notepad of its own; the sheet
+    // shown keeps its values when it is changed afterwards.
+    void exportAllThenEditKeepsValues() {
+        Notepad pad(settings());
+        pad.setText("price = 10 €\nprice × 2");
+        pad.addSheet();
+        pad.setText("price = 99 €\nprice × 2");
+        pad.switchSheet(0);
+        QVERIFY(pad.exportAllText().contains("198 €"));
+        pad.setText("price = 10 €\nprice × 2\nprice + 1 €");
+        QCOMPARE(result(pad, 1), QString("20 €"));
+        QCOMPARE(result(pad, 2), QString("11 €"));
+    }
+
+    // Review F-009 of 03.12.2026: where each line starts, after every kind
+    // of change, as counted from the text.
+    void lineStartsFollowEveryChange() {
+        Notepad pad(settings());
+        const auto check = [&pad](const QString &text, const char *what) {
+            int pos = 0;
+            const QStringList lines = text.split('\n');
+            for (int i = 0; i < lines.size(); ++i) {
+                QVERIFY2(pad.lineStart(i) == pos, qPrintable(QString("%1, line %2").arg(what).arg(i)));
+                pos += int(lines.at(i).size()) + 1;
+            }
+            QCOMPARE(pad.lineStart(int(lines.size()) + 3), int(text.size()));
+        };
+        pad.setText("1 + 1\n\nprice = 10 €\nprice × 2");
+        check("1 + 1\n\nprice = 10 €\nprice × 2", "setText");
+        pad.edit("1 + 12\n\nprice = 10 €\nprice × 2", 6);
+        check("1 + 12\n\nprice = 10 €\nprice × 2", "edit");
+        pad.edit("1 + 12\n\n", 8);
+        check("1 + 12\n\n", "edit shorter");
+        pad.addSheet();
+        check("", "new sheet");
+        pad.setText("ab\ncd");
+        check("ab\ncd", "second sheet");
+        pad.switchSheet(0);
+        check("1 + 12\n\n", "switched back");
+    }
+
     // "This time" answers belong to their sheet; "always" answers to all.
     void answersStayOnTheirSheet() {
         QFile::remove(settings());
