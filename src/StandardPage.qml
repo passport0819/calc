@@ -27,6 +27,9 @@ Item {
     function openSheetMenu() {
         suggestions.close()
         sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
+        // 0.15.0: opened by keyboard, on its first entry, so the keyboard
+        // (and a screen reader) is on an entry with a name.
+        sheetMenu.currentIndex = 0
     }
 
     function anySheetWritten() {
@@ -59,7 +62,7 @@ Item {
     function openResultMenu(line, item, x, y) {
         const map = notepad.linesFrom(line, 1)[0]
         if (page.blocked || !map || map.state !== "ok" || !map.result)
-            return
+            return false
         sheetMenu.close()
         resultMenuText = map.result
         resultMenuLine = line
@@ -70,6 +73,109 @@ Item {
         const left = Math.max(4, Math.min(at.x, page.width - resultMenu.implicitWidth - 4))
         const top = Math.max(4, Math.min(at.y, page.height - resultMenu.implicitHeight - 4))
         resultMenu.popup(page, left, top)
+        return true
+    }
+
+    // 0.15.0 (screen readers): the Menu key and Shift+F10 open the menu of
+    // the line with the cursor, beside its result, on its first entry.
+    function openResultMenuByKeyboard() {
+        const line = notepad.cursorLine
+        const y = editor.positionToRectangle(Math.min(notepad.lineStart(line), editor.length)).y
+                  + Math.round(editor.font.pixelSize * 1.4)
+        if (!openResultMenu(line, results, 0, y))
+            return false
+        resultMenu.currentIndex = 0
+        return true
+    }
+
+    // 0.15.0 (screen readers): what a line says when it is read out. A
+    // result says its value; an error its message, a question what it asks,
+    // where before only "⚠" or "?" were read.
+    function lineSpeech(line, map) {
+        if (!map)
+            return ""
+        if (map.state === "ok" || map.state === "partial")
+            return qsTr("Line %1 is %2").arg(line + 1).arg(map.result)
+                   + (map.rates ? ", " + map.rates : "")
+                   + (map.ratesState ? ", " + map.ratesState : "")
+        if (map.state === "error")
+            return qsTr("Line %1: %2").arg(line + 1).arg(map.message)
+        if (map.state === "question" && map.questions && map.questions.length > 0)
+            return qsTr("Line %1: What does %2 mean? Press F6 to answer").arg(line + 1).arg(map.questions[0].subject)
+        if (map.state === "asking")
+            return qsTr("Line %1: asking the AI").arg(line + 1)
+        return ""
+    }
+
+    // 0.15.0: a screen reader hears the line being typed once its result
+    // has settled (no key for a moment): its result, its error or its
+    // question. Only that line, and only after typing, not when the cursor
+    // merely moves; a line already said is not said again. Right after Enter
+    // the cursor stands on a new empty line: the line just finished is said.
+    property bool speechPending: false
+    property string lastSpoken: ""
+    function speakTypedLine() {
+        let line = notepad.cursorLine
+        let map = notepad.linesFrom(line, 1)[0]
+        if ((!map || map.state === "empty") && line > 0) {
+            line -= 1
+            map = notepad.linesFrom(line, 1)[0]
+        }
+        // The AI is still at it: said when its answer is there.
+        if (map && map.state === "asking")
+            return
+        speechPending = false
+        const text = lineSpeech(line, map)
+        if (text === "" || text === lastSpoken)
+            return
+        lastSpoken = text
+        editor.Accessible.announce(text)
+    }
+    Timer {
+        id: speechTimer
+        interval: 700
+        onTriggered: page.speakTypedLine()
+    }
+    Connections {
+        target: notepad
+        function onLinesChanged() { if (page.speechPending) speechTimer.restart() }
+        function onCurrentChanged() { if (page.speechPending) speechTimer.restart() }
+    }
+
+    // 0.15.0: F6 takes the keyboard from the notepad to the answers of the
+    // question under it (Tab must stay a tab in the text). The arrows and Tab
+    // move between the answers and "always", Space or Enter answers, Esc or
+    // F6 goes back to the text.
+    function questionKeys() {
+        const keys = []
+        for (let i = 0; i < answerRepeater.count; ++i)
+            if (answerRepeater.itemAt(i))
+                keys.push(answerRepeater.itemAt(i))
+        keys.push(always)
+        return keys
+    }
+    function focusQuestion() {
+        if (!infoBar.question || answerRepeater.count === 0)
+            return false
+        questionKeys()[0].forceActiveFocus(Qt.TabFocusReason)
+        return true
+    }
+    // True when it took the key.
+    function questionKey(item, event) {
+        const keys = questionKeys()
+        const at = keys.indexOf(item)
+        let step = 0
+        if (event.key === Qt.Key_Right || event.key === Qt.Key_Down || event.key === Qt.Key_Tab)
+            step = 1
+        else if (event.key === Qt.Key_Left || event.key === Qt.Key_Up || event.key === Qt.Key_Backtab)
+            step = -1
+        else if (event.key === Qt.Key_Escape || event.key === Qt.Key_F6) {
+            editor.forceActiveFocus()
+            return true
+        } else
+            return false
+        keys[(at + step + keys.length) % keys.length].forceActiveFocus(Qt.TabFocusReason)
+        return true
     }
 
     // What became of the last "Copy with results" or "Save as …", shown
@@ -173,6 +279,8 @@ Item {
         objectName: "sheetMenu"
         padding: 4
         Material.roundedScale: theme.radius
+        title: qsTr("Sheet menu")
+        contentItem: MenuList { menu: sheetMenu }
         // Not when it opened a sheet's popup, which has the keyboard then.
         onClosed: if (!page.sheetDialogOpen) editor.forceActiveFocus()
         background: Rectangle {
@@ -234,6 +342,8 @@ Item {
         objectName: "resultMenu"
         padding: 4
         Material.roundedScale: theme.radius
+        title: qsTr("Show %1 as").arg(page.resultMenuText)
+        contentItem: MenuList { menu: resultMenu }
         onClosed: editor.forceActiveFocus()
         // 0.11.4: as wide as its longest entry needs, and at most as wide
         // as the page, so a result with 16 digits shows whole.
@@ -1072,6 +1182,12 @@ Item {
                             event.accepted = true
                         else if (suggestions.visible && suggestions.handleKey(event))
                             event.accepted = true
+                        // 0.15.0: to the question's answers, and the result's menu.
+                        else if (event.key === Qt.Key_F6 && event.modifiers === Qt.NoModifier && page.focusQuestion())
+                            event.accepted = true
+                        else if ((event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)))
+                                 && page.openResultMenuByKeyboard())
+                            event.accepted = true
                     }
 
                     // Coming back from another mode the text is set again and
@@ -1093,6 +1209,8 @@ Item {
                             return
                         page.exportNote = ""
                         notepad.edit(text, cursorPosition)
+                        page.speechPending = true
+                        speechTimer.restart()
                     }
                     onCursorPositionChanged: if (!restoring) notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
@@ -1199,11 +1317,7 @@ Item {
                             fontSizeMode: Text.HorizontalFit
                             minimumPixelSize: 6
                             elide: Text.ElideNone
-                            Accessible.name: lineState === "ok" || lineState === "partial"
-                                             ? qsTr("Line %1 is %2").arg(line + 1).arg(modelData.result)
-                                               + (modelData.rates ? ", " + modelData.rates : "")
-                                               + (ratesState !== "" ? ", " + ratesState : "")
-                                             : text
+                            Accessible.name: page.lineSpeech(line, modelData)
 
                             // The other ways to show this result: a right-click,
                             // or however else the desktop asks for a context menu.
@@ -1443,6 +1557,16 @@ Item {
                             function onAskChanged() { always.checked = false }
                         }
                         objectName: "answerAlways"
+                        // 0.15.0: reached with F6 and the arrows (page.questionKey).
+                        readonly property bool questionKey: true
+                        Keys.onPressed: (event) => {
+                            if (page.questionKey(always, event)) {
+                                event.accepted = true
+                            } else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
+                                always.toggle()
+                                event.accepted = true
+                            }
+                        }
                         anchors.verticalCenter: parent.verticalCenter
                         // Within its row, so it never reaches over the answers.
                         height: parent.height
@@ -1461,10 +1585,18 @@ Item {
                     width: parent.width
                     spacing: 6
                     Repeater {
+                        id: answerRepeater
                         model: infoBar.ask ? infoBar.ask.options : []
                         CalcKey {
+                            id: answerKey
                             required property var modelData
                             required property int index
+                            // 0.15.0: reached with F6 and the arrows; Enter or
+                            // Space answers.
+                            tabStop: true
+                            readonly property bool questionKey: true
+                            function handleKey(event) { return page.questionKey(answerKey, event) }
+                            Accessible.description: infoBar.ask ? qsTr("What does %1 mean?").arg(infoBar.ask.subject) : ""
                             command: "answer_" + modelData
                             kind: "op"
                             text: infoBar.ask.labels[index]
@@ -1478,6 +1610,8 @@ Item {
                                 const option = modelData
                                 always.checked = false
                                 editor.forceActiveFocus()
+                                // The line's result is said once it is there.
+                                page.speechPending = true
                                 notepad.answer(notepad.cursorLine, key, option, remember)
                             }
                         }

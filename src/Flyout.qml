@@ -3,17 +3,29 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 
 // A light-dismiss panel under a button (Trigonometry, Function, Bitwise, Bit
-// shift, the calendar). It never takes keyboard focus: typing keeps going to
-// the calculator while it is open, and Escape is handled by the window.
+// shift, the calendar). Typing keeps going to the calculator while it is
+// open, and Escape is handled by the window. 0.15.0: it takes the keyboard
+// while open (PopupKeys), only so that a screen reader hears it open and its
+// name; every key goes on to where it went before.
 Popup {
     id: flyout
 
     // The button it opens under; the flyout stays inside the window.
     property Item anchorItem
     property real preferredWidth: 320
+    // What a screen reader calls it ("Trigonometry").
+    property string name
+    // Where its keys go: the window's key handler, or the field it belongs
+    // to (the calendar's date field, which moves in it with the arrows).
+    property Item keyTarget: null
+    // What a screen reader says while the keyboard is in it; the calendar
+    // names the day the arrows have reached.
+    property string keysName: name
+    // Whether the keyboard is in it.
+    readonly property bool keysHere: popupKeys.activeFocus
 
     parent: Overlay.overlay
-    focus: false
+    focus: true
     modal: false
     padding: 6
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
@@ -83,5 +95,12 @@ Popup {
         radius: Math.min(8, theme.radius)
         border.width: theme.borderWidth
         border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+
+        PopupKeys {
+            id: popupKeys
+            popup: flyout
+            target: flyout.keyTarget ?? ApplicationWindow.window?.typingTarget ?? null
+            name: flyout.keysName
+        }
     }
 }

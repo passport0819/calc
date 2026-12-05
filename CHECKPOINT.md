@@ -592,3 +592,28 @@
   (red), fixed without an expression per name; 5,000 named lines open in
   2.5 s. `build/triple.sh v0140d`: 3 x 4,097 passed, 0 failed, 6 skipped.
 - Next: PR for release/0.14.0, cubic, merge, package 0.14.0.
+
+## 0.15.0 (version not bumped yet): screen readers (05.12.2026)
+
+- Seven gaps of the screen-reader audit closed, on branch
+  feat/screen-reader: results and errors announced (polite; after Enter in
+  the calculators, settled in Finance, Date and the notepad's typed line);
+  the key handler named (mode and number); F6 to the notepad's question
+  answers (arrows/Tab move, Enter/Space answer, Esc back; Tab in the text
+  still a tab); popups take the keyboard and are named (`PopupKeys`, menus
+  through `MenuList`), keys go on where they went before, the keyboard
+  comes back on close; error and question lines read with their text; the
+  result menu on Menu and Shift+F10; toggles checkable/checked through
+  `CalcKey.toggle`, day and unit `selected`.
+- Tests first: `tests/test_ui_screenreader.cpp` (ScreenReaderUiTests, 10
+  tests), red on c39ff57: build/t-a11y-red.log (10 of 10 failing; the
+  class was still called A11yUiTests there, renamed because triple.sh's
+  class pattern skips digits).
+- `build/triple.sh a11y`: 3 x 4,096 passed, 0 failed, 6 skipped (run c:
+  all 35 classes at once).
+- Found on the way: Qt writes a button's own checked/checkable over any
+  `Accessible.checked` when a reader starts listening; Qt takes no
+  `Accessible.name` on a Popup, Drawer or Menu.
+- Not tried with Orca (not installed); only Qt's events were measured.
+- Next: version 0.15.0 (main.cpp, PKGBUILD, README), review stage, PR.
+- Resume: `build/triple.sh a11y`.

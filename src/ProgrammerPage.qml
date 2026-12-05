@@ -104,7 +104,12 @@ Item {
                     width: radixRows.width
                     height: Math.round(theme.fontSize * 1.9)
                     enabled: !programmer.error || selected
+                    // 0.15.0: one of four, like the shift modes: a screen
+                    // reader hears which radix is being typed in.
+                    Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.n + " " + value
+                    toggle: true
+                    on: selected
                     onClicked: programmer.press(modelData.name)
 
                     contentItem: Item {
@@ -160,6 +165,8 @@ Item {
                 command: "fullpad"
                 kind: "flat"
                 active: !page.bitPad
+                toggle: true
+                Accessible.role: Accessible.RadioButton
                 width: toolbar.cell
                 height: parent.height
                 Accessible.name: qsTr("Full keypad")
@@ -178,6 +185,8 @@ Item {
                 command: "bitpad"
                 kind: "flat"
                 active: page.bitPad
+                toggle: true
+                Accessible.role: Accessible.RadioButton
                 x: toolbar.cell
                 width: toolbar.cell
                 height: parent.height
@@ -328,6 +337,7 @@ Item {
 
     Flyout {
         id: bitwiseFlyout
+        name: qsTr("Bitwise")
         anchorItem: bitwiseButton
         preferredWidth: theme.fontSize * 22
 
@@ -352,6 +362,7 @@ Item {
 
     Flyout {
         id: shiftFlyout
+        name: qsTr("Bit shift")
         anchorItem: shiftButton
         preferredWidth: theme.fontSize * 24
 

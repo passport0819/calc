@@ -10,7 +10,9 @@ Popup {
     parent: Overlay.overlay
     modal: true
     dim: true
-    focus: false
+    // 0.15.0: it takes the keyboard while open, so a screen reader hears it
+    // open (PopupKeys); the keys go on to the window, as before.
+    focus: true
     padding: 12
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
     width: Math.min(parent ? parent.width - 16 : 400, theme.fontSize * 40)
@@ -24,6 +26,11 @@ Popup {
         radius: Math.min(8, theme.radius)
         border.width: theme.borderWidth
         border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+
+        PopupKeys {
+            popup: help
+            name: qsTr("Keyboard shortcuts")
+        }
     }
 
     // Each list names only keys that work in its mode (checked against the
@@ -45,6 +52,8 @@ Popup {
             ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
             ["today + 6 weeks", qsTr("Dates: a date plus or minus days, weeks, months or years, or the days between two dates (24.12.2026 - heute); 2026-12-24 and 24/12/2026 are asked about first; today, tomorrow, yesterday, heute, morgen, gestern, übermorgen; next friday, letzter Montag, Freitag + 1 Woche; in 3 Tagen, vor 2 Wochen, 3 days ago")],
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
+            ["Menu / Shift+F10", qsTr("The same menu for the result of the line with the cursor")],
+            ["F6", qsTr("When calc asks what something means: to the answers under the notepad; ← → or Tab choose, Enter or Space answers (and ticks “always”), Esc or F6 goes back to the text")],
             ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, open a file, insert a formula template (price per unit, VAT, tip, …), or reopen a closed sheet")],
             ["Ctrl+O", qsTr("Opens a text or Markdown file (up to 1 MiB) as a new sheet; results calc saved in it are left out. Its lines go to the AI only once you change them")],
             ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has text); double-click a tab to rename it")],

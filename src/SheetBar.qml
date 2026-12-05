@@ -68,6 +68,9 @@ Item {
     // F10 (0.12.1, F-015): the "⋯" menu without a mouse.
     function openMenu() {
         sheetMenu.popup(sheetMenuKey, 0, sheetMenuKey.height)
+        // 0.15.0: opened by keyboard, on its first entry, so the keyboard
+        // (and a screen reader) is on an entry with a name.
+        sheetMenu.currentIndex = 0
     }
 
     // "Save all sheets as …" only when a sheet has calculations (F-013).
@@ -370,6 +373,8 @@ Item {
         objectName: "sheetMenu"
         padding: 4
         Material.roundedScale: theme.radius
+        title: bar.tabs ? qsTr("Sheet menu") : qsTr("List menu")
+        contentItem: MenuList { menu: sheetMenu }
         // The menu closes after the popup a choice opened (rename, close)
         // and gives the keyboard back to where it was: the popup takes it
         // again (found by the UI probe in 0.12.0).

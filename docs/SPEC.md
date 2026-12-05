@@ -2063,6 +2063,54 @@ goes to the window: Ctrl+C copies the field typed into, Ctrl+Shift+C (since
 0.8.0) the converted value, Ctrl+V pastes. Tab and Shift+Tab: see "Tab
 stops" above.
 
+## Screen readers (0.15.0)
+
+What calc hands to a screen reader (Orca, through Qt's accessibility). The
+tests switch accessibility on the way a reader does and record Qt's events
+(`tests/test_ui_screenreader.cpp`); Orca itself was not tried.
+
+- **Results are announced** (polite announcements, `Accessible.announce`,
+  Qt 6.8+): Simple, Scientific and Programmer say "Display is …" after Enter
+  or `=`, and an error when one appears; never for each key, which the reader
+  echoes itself. Finance and Date say their result once no key has changed it
+  for 0.7 s, and only when it is new. The notepad says the line being typed
+  once its result has settled (0.7 s): "Line 2 is 5,000 m", the error
+  message, or the question ("What does … mean? Press F6 to answer"); right
+  after Enter the line just finished. Only after typing, not when the cursor
+  only moves; a line already said is not said again; a line the AI is still
+  reading is said when its answer is there.
+- **The key handler has a name**: in Simple, Scientific and Programmer the
+  keyboard rests on it; it is a pane named after the mode and the number
+  shown ("Simple, 42"), taken when the keyboard arrives or the mode changes,
+  not with every key.
+- **Notepad lines are read with their text**: an error line as "Line 1:
+  <message>", a question line with its question, no longer as "⚠" or "?".
+- **Questions by keyboard**: F6 in the notepad goes to the answers under it
+  (only while there is a question; Programmer's F6 is unaffected, it is
+  never in the notepad). ← → ↑ ↓, Tab and Shift+Tab move between the answers
+  and "always", Enter or Space answers (on "always": ticks it), Esc or F6
+  goes back to the text. Tab in the text still types a tab; no popup is
+  used. `Main.restoreKeyFocus` lets the keyboard stay on these keys
+  (`questionKey`).
+- **"Show as" by keyboard**: the Menu key and Shift+F10 open the menu of the
+  line with the cursor, beside its result, on its first entry. Nothing opens
+  on a line without a result. F10 menus open on their first entry too.
+- **Popups take the keyboard** while open (help, navigation, the flyouts,
+  the calendar, the unit list): a `PopupKeys` item in each has the focus and
+  a name ("Keyboard shortcuts", "Trigonometry", "Calendar, Sunday, December
+  6, 2026", "Navigation, Scientific" for the entry the arrows reach) and
+  hands every key on to where keys went before (the key handler, the date
+  field, the unit picker), so every key does what it did. On closing, the
+  keyboard goes back to what had it, unless something took it meanwhile.
+  Menus are named by their title through `MenuList` (Qt takes no
+  `Accessible.name` on a Popup or Menu itself).
+- **On/off is said**: `CalcKey.toggle` makes a key checkable, checked while
+  `on` (default `active`): 2nd, hyp and the trigonometry 2nd, F-E, the
+  radix rows and the two keypad keys of Programmer (radio buttons), Keep on
+  top. It uses the button's own `checkable`/`checked`, because Qt writes
+  those over any `Accessible.checked` when a reader starts listening. The
+  day of a date field and the chosen unit in a unit list are `selected`.
+
 ## Look (UI agent)
 
 Windows 11 Calculator layout, drawn in Omarchy's style: background

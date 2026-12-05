@@ -66,6 +66,23 @@ ComboBox {
     // the list takes the wheel itself: touchpad steps count four times, a
     // mouse wheel notch moves three rows.
     readonly property real touchpadFactor: 4
+
+    // 0.15.0: the list takes the keyboard while open (PopupKeys), so a
+    // screen reader hears it open; the keys still go to the drop-down,
+    // which moves through the list as before. Each entry says whether it
+    // is the unit chosen; otherwise it is Qt's own (Material) entry.
+    popup.focus: true
+    delegate: MenuItem {
+        required property var model
+        required property int index
+        width: ListView.view.width
+        text: model[picker.textRole]
+        Material.foreground: picker.currentIndex === index ? theme.accent : theme.foreground
+        highlighted: picker.highlightedIndex === index
+        hoverEnabled: picker.hoverEnabled
+        Accessible.role: Accessible.ListItem
+        Accessible.selected: picker.currentIndex === index
+    }
     popup.contentItem: ListView {
         id: choices
         objectName: "choices"
@@ -89,5 +106,11 @@ ComboBox {
         radius: Math.min(8, theme.radius)
         border.width: theme.borderWidth
         border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
+
+        PopupKeys {
+            popup: picker.popup
+            target: picker
+            name: picker.Accessible.name
+        }
     }
 }

@@ -32,7 +32,11 @@ CalcKey {
         cursor = date
         popup.toggle()
     }
-    onActiveFocusChanged: if (!activeFocus) popup.close()
+    // Closes when the keyboard leaves for somewhere else; not when it goes
+    // into the open calendar (0.15.0), which hands its keys back here.
+    onActiveFocusChanged: if (!activeFocus) Qt.callLater(() => { if (!field.activeFocus && !popup.keysHere) popup.close() })
+    // Where the keyboard is: the field or its open calendar.
+    readonly property bool keyboardHere: activeFocus || popup.keysHere
 
     // The day (or, in the year view, the year) the arrows have reached in
     // the calendar, at UTC midnight like the model's dates. Marked only
@@ -66,6 +70,13 @@ CalcKey {
         step[Qt.Key_Up] = [0, -1]
         step[Qt.Key_Down] = [0, 1]
         const move = step[key]
+        // 0.15.0: the open calendar has the keyboard; Tab and Shift+Tab
+        // close it and go on from the field, as they did when it had none.
+        if (popup.visible && popup.keysHere && (key === Qt.Key_Tab || key === Qt.Key_Backtab)) {
+            popup.close()
+            field.nextItemInFocusChain(key === Qt.Key_Tab).forceActiveFocus(Qt.TabFocusReason)
+            return true
+        }
         if (!popup.visible) {
             if (key !== Qt.Key_Up && key !== Qt.Key_Down)
                 return false
@@ -128,6 +139,14 @@ CalcKey {
         id: popup
         anchorItem: field
         preferredWidth: theme.fontSize * 24
+        // 0.15.0: a screen reader hears the calendar open and then the day
+        // (or year) the arrows reach; the keys go to the field, which moves
+        // in the calendar as before.
+        name: qsTr("Calendar")
+        keyTarget: field
+        keysName: qsTr("Calendar, %1").arg(yearView ? field.cursor.getUTCFullYear()
+                                                    : english.toString(new Date(field.cursor.getUTCFullYear(), field.cursor.getUTCMonth(),
+                                                                                field.cursor.getUTCDate()), "dddd, MMMM d, yyyy"))
         readonly property var english: Qt.locale("en_US")
 
         // The year view shows the page of 20 years starting at pageStart.
@@ -287,10 +306,12 @@ CalcKey {
                             kind: "flat"
                             textScale: 1.0
                             active: selected
-                            ring: field.activeFocus && field.sameDay(field.cursor, year, month, day)
+                            ring: field.keyboardHere && field.sameDay(field.cursor, year, month, day)
                             opacity: !enabled ? 0.35 : month === calendar.month ? 1 : 0.55
                             enabled: field.inRange(year, month, day)
                             Accessible.name: popup.english.toString(new Date(year, month, day), "dddd, MMMM d, yyyy")
+                            // 0.15.0: the day the field shows, for a screen reader.
+                            Accessible.selected: selected
                             background: Rectangle {
                                 radius: Math.min(4, theme.radius)
                                 color: dayKey.selected ? theme.accent
@@ -340,7 +361,8 @@ CalcKey {
                             width: (years.width - years.spacing * (years.columns - 1)) / years.columns
                             height: (years.height - years.spacing * 4) / 5
                             active: year === calendar.year
-                            ring: field.activeFocus && year === field.cursor.getUTCFullYear()
+                            ring: field.keyboardHere && year === field.cursor.getUTCFullYear()
+                            Accessible.selected: year === calendar.year
                             enabled: year >= field.minimumDate.getUTCFullYear() && year <= field.maximumDate.getUTCFullYear()
                             onClicked: {
                                 popup.showMonth(year * 12 + calendar.month)

@@ -73,10 +73,15 @@ ApplicationWindow {
             calc.dropPending()
         calc.scientific = newMode === "scientific"
         session.mode = newMode
+        // 0.15.0: the pane has the keyboard while open; when it has gone, the
+        // new mode's keyboard is set again (Qt hands it to the window then).
+        modeFromNavigation = navigation.visible
         navigation.close()
         sheet.close()
         focusForMode()
     }
+
+    property bool modeFromNavigation: false
 
     // The keyboard when a mode is entered. Finance has fields to type in,
     // so it goes into the first one (0.11.3); everywhere else to where
@@ -160,6 +165,9 @@ ApplicationWindow {
         if (item && item.tabStop === true && tabMode && !aiSettings.visible)
             return
         if (item && insideOverlay(item) && (!aiSettings.visible || insideDialog(item)))
+            return
+        // 0.15.0: the answers to the notepad's question, reached with F6.
+        if (item && item.questionKey === true && mode === "standard" && !aiSettings.visible)
             return
         target.forceActiveFocus()
     }
@@ -306,6 +314,80 @@ ApplicationWindow {
         onActivated: win.pasteNumber()
     }
 
+    // 0.15.0: tells a screen reader what came out, politely (it waits until
+    // the reader has finished what it is saying). Said after Enter in the
+    // calculators, and once a result has settled where there is no Enter
+    // (Finance, Date); never for each key, which the reader echoes itself.
+    function announce(text) {
+        if (text !== "")
+            keyHandler.Accessible.announce(text)
+    }
+    Connections {
+        target: calc
+        function onCalculationDone(expression, result) {
+            if (win.mode === "simple" || win.mode === "scientific")
+                win.announce(qsTr("Display is %1").arg(result))
+        }
+        function onErrorChanged() {
+            if (calc.error && (win.mode === "simple" || win.mode === "scientific"))
+                win.announce(qsTr("Display is %1").arg(calc.display))
+        }
+    }
+    Connections {
+        target: programmer
+        function onCalculationDone(expression, result) {
+            if (win.mode === "programmer")
+                win.announce(qsTr("Display is %1").arg(result))
+        }
+        function onErrorChanged() {
+            if (programmer.error && win.mode === "programmer")
+                win.announce(qsTr("Display is %1").arg(programmer.display))
+        }
+    }
+    // Finance and Date work out their result with every key: it is said once
+    // no key has changed it for a moment, and only when it is new.
+    Connections {
+        target: finance
+        function onResultChanged() { if (win.mode === "finance") settled.restart() }
+    }
+    Connections {
+        target: datecalc
+        function onDifferenceChanged() { if (win.mode === "date") settled.restart() }
+        function onResultChanged() { if (win.mode === "date") settled.restart() }
+    }
+    Timer {
+        id: settled
+        interval: 700
+        property string lastSaid: ""
+        onTriggered: {
+            const text = win.mode === "finance" ? finance.mainLabel + " " + (finance.ok ? finance.mainValue : finance.reason)
+                       : win.mode === "date" ? (datecalc.differenceMode ? datecalc.differenceText : datecalc.resultText)
+                       : ""
+            if (text === lastSaid)
+                return
+            lastSaid = text
+            win.announce(text)
+        }
+    }
+    onModeChanged: settled.lastSaid = ""
+
+    // 0.15.0: what a screen reader says when the keyboard comes to the key
+    // handler: the mode and, in the calculators, the number shown. The number
+    // is taken when the keyboard arrives or the mode changes, not with every
+    // key: a name that changed with each key would be read out each time.
+    function spokenValue() {
+        if (mode === "simple" || mode === "scientific")
+            return calc.display
+        if (mode === "programmer")
+            return programmer.display
+        return ""
+    }
+    function updateKeyHandlerName() {
+        const value = spokenValue()
+        keyHandler.spokenName = value !== "" ? qsTr("%1, %2").arg(modeTitle).arg(value) : modeTitle
+    }
+    onModeTitleChanged: updateKeyHandlerName()
+
     // The one place keys arrive: everything else in the window is inside it,
     // so even a key that reached a child bubbles up to here.
     Item {
@@ -313,6 +395,12 @@ ApplicationWindow {
         objectName: "keyHandler"
         anchors.fill: parent
         focus: true
+        property string spokenName
+        onActiveFocusChanged: if (activeFocus) win.updateKeyHandlerName()
+        Accessible.role: Accessible.Pane
+        Accessible.name: spokenName
+        Accessible.description: qsTr("Type a calculation; F1 lists the keys")
+        Accessible.focusable: true
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
@@ -390,9 +478,11 @@ ApplicationWindow {
                     Glyph { anchors.centerIn: parent; name: "menu"; width: theme.fontSize * 1.5; height: width }
                 }
                 onClicked: {
+                    // By keyboard the pane starts at the current entry. (Asked
+                    // first: the pane takes the keyboard when it opens.)
+                    const byKeyboard = activeFocus
                     navigation.open()
-                    // By keyboard the pane starts at the current entry.
-                    if (activeFocus)
+                    if (byKeyboard)
                         navList.marked = navList.currentEntry()
                 }
             }
@@ -611,14 +701,23 @@ ApplicationWindow {
         // Opens from the menu button only, so it never catches clicks on
         // keys near the window's left edge.
         dragMargin: 0
-        focus: false
+        // 0.15.0: it takes the keyboard while open, so a screen reader hears
+        // it open and the entry the arrows reach (PopupKeys); the keys go on
+        // to the key handler, which moves in the list as before.
+        focus: true
         Material.roundedScale: theme.radius
         onAboutToShow: {
             navList.marked = -1
             // A Hyprland shortcut may have pinned or unpinned the window.
             keepOnTop.refresh()
         }
-        onClosed: win.restoreKeyFocus()
+        onClosed: {
+            win.restoreKeyFocus()
+            if (win.modeFromNavigation) {
+                win.modeFromNavigation = false
+                Qt.callLater(win.focusForMode)
+            }
+        }
 
         background: Rectangle {
             color: theme.surface
@@ -628,6 +727,11 @@ ApplicationWindow {
                 height: parent.height
                 color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
             }
+        }
+
+        PopupKeys {
+            popup: navigation
+            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.model[navList.marked].t) : qsTr("Navigation")
         }
 
         ListView {
@@ -756,8 +860,9 @@ ApplicationWindow {
                     leftPadding: 16
                     Accessible.name: text
                     Accessible.role: navItem.onTop ? Accessible.CheckBox : Accessible.Button
-                    Accessible.checkable: navItem.onTop
-                    Accessible.checked: navItem.onTop && keepOnTop.on
+                    // 0.15.0: through the key's own checked, which Qt keeps.
+                    toggle: navItem.onTop
+                    on: keepOnTop.on
                     Accessible.description: navItem.onTop ? keepOnTop.unavailableReason : ""
                     onClicked: navList.activate(navItem.modelData)
 
