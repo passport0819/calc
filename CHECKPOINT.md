@@ -617,3 +617,12 @@
 - Not tried with Orca (not installed); only Qt's events were measured.
 - Next: version 0.15.0 (main.cpp, PKGBUILD, README), review stage, PR.
 - Resume: `build/triple.sh a11y`.
+
+## 0.15.0: version and README (05.12.2026)
+
+- Branch feat/screen-reader rebased onto 56518ba (0.14.0 after reviews);
+  version 0.15.0 in main.cpp, PKGBUILD, README, SPEC; README paragraph
+  "Screen readers".
+- `build/triple.sh v0150a` (re-run by the session itself, not only the
+  builder): 3 x 4,109 passed, 0 failed, 6 skipped.
+- Next: review stage (large change), PR after 0.14.0 is merged, package.

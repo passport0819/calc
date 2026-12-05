@@ -73,6 +73,13 @@ current Omarchy theme and following theme changes live.
   time, power, data, pressure and angle. `Ctrl+Shift+C` copies the
   converted value; a right-click on a value offers Copy and Paste.
 
+**Screen readers** (since 0.15.0): results and errors are announced (after
+Enter, or once a notepad line or a Finance or Date value has settled), the
+keypad modes tell a reader where the keyboard is, popups take the keyboard
+and have names, toggles say whether they are on, and notepad questions and
+the "show as" menu work by keyboard (`F6`, `Menu` or `Shift+F10`). Tested
+through Qt's accessibility events, not yet with a real screen reader.
+
 **Sheets in every mode** (since 0.12.0): Simple, Scientific, Programmer, Date
 calculation and Finance have tabs as the notepad has, each mode its own. A
 sheet collects its calculations as a list under the tabs (`2 + 3 = 5`):
@@ -190,7 +197,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.14.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.15.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard
