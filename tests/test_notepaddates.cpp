@@ -525,6 +525,60 @@ private slots:
         QCOMPARE(friday, QString("Friday, November 20, 2026"));
         QCOMPARE(inThree, QString("Tuesday, November 17, 2026"));
     }
+
+    // Review calc-2026-12-05-wip-2 F-002: "in 3 Tagen", "vor 3 Tagen" and
+    // "3 days ago" are one date wherever they stand, also right of a minus
+    // and after a duration.
+    void fromTodayIsOneDate_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("date - in") << "24.12.2026 - in 3 Tagen" << "38 days";
+        QTest::newRow("heute - vor") << "heute - vor 3 Tagen" << "3 days";
+        QTest::newRow("today - ago") << "today - 3 days ago" << "3 days";
+        QTest::newRow("in - in") << "in 2 Wochen - in 3 Tagen" << "11 days";
+        // A month on from tomorrow, not tomorrow from a month on.
+        QTest::newRow("duration + in") << "1 Monat + in 1 Tag" << "Monday, December 14, 2026";
+    }
+    void fromTodayIsOneDate() {
+        QFETCH(QString, text);
+        QFETCH(QString, result);
+        Notepad pad(settings());
+        pad.setText(text);
+        QCOMPARE(state(pad), QString("ok"));
+        QCOMPARE(NotepadDateTests::result(pad), result);
+    }
+
+    // F-003: a word after the duration makes the line a note, as after
+    // "nächster Freitag".
+    void fromTodayInASentence_data() {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("in") << "in 3 Tagen Zahnarzt";
+        QTest::newRow("vor") << "vor 2 Wochen angerufen";
+    }
+    void fromTodayInASentence() {
+        QFETCH(QString, text);
+        Notepad pad(settings());
+        pad.setText(text);
+        QVERIFY2(state(pad) != QString("error") || !message(pad).contains("is a date"), qPrintable(message(pad)));
+        QVERIFY(!at(pad, 0).contains("dateLine"));
+    }
+
+    // F-004: parentheses around the new phrases change nothing.
+    void newPhrasesInParentheses_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("weekday") << "(nächster Freitag) + 1 Tag" << "Saturday, November 21, 2026";
+        QTest::newRow("in") << "(in 3 Tagen) + 1 Woche" << "Monday, November 23, 2026";
+        QTest::newRow("ago") << "(3 days ago) + 1 week" << "Tuesday, November 17, 2026";
+    }
+    void newPhrasesInParentheses() {
+        QFETCH(QString, text);
+        QFETCH(QString, result);
+        Notepad pad(settings());
+        pad.setText(text);
+        QCOMPARE(state(pad), QString("ok"));
+        QCOMPARE(NotepadDateTests::result(pad), result);
+    }
 };
 
 CALC_TEST(NotepadDateTests)

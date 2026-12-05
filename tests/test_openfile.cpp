@@ -243,6 +243,26 @@ private slots:
                                      "24.12.2026 + 1 Tag  Friday, January 1, 2027"));
     }
 
+    // Review calc-2026-12-05-wip-2 F-001: amounts of two digits and more,
+    // and amounts glued to the unit, count from today, too.
+    void longerAmountsCountFromToday() {
+        writeBytes(m_dir.filePath("longer.txt"), "in 14 Tagen  Friday, January 1, 2027\n"
+                                                 "vor 30 Tagen  Friday, January 1, 2027\n"
+                                                 "in 3Tagen  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("longer.txt")), QString());
+        QCOMPARE(pad.text(), QString("in 14 Tagen\nvor 30 Tagen\nin 3Tagen"));
+    }
+
+    // F-005: a name that is spelled like a weekday holds its own date.
+    void aNameLikeAWeekdayIsFixed() {
+        writeBytes(m_dir.filePath("named.txt"), "Freitag = 24.12.2026\n"
+                                                "Freitag + 1 Tag  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("named.txt")), QString());
+        QCOMPARE(pad.text(), QString("Freitag = 24.12.2026\nFreitag + 1 Tag  Friday, January 1, 2027"));
+    }
+
     // Pull request 5 (cubic): a note with the word "rates" beside a line
     // that calculates with no currency does not make the column calc's.
     void aNoteAboutRatesIsNoRateLine() {

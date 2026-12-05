@@ -1317,8 +1317,12 @@ next one. Short names ("Mo", "Fr", "mon", "fri", …) only after such a word,
 since "so", "do", "mi" or "sun" alone are words or units. "in 3 Tagen", "in
 1 Jahr 2 Monaten", "in 3 days" are today + the duration, "vor 3 Tagen" and
 "3 days ago" today − the duration ("read as": "2026-11-13 + 3 days"); they
-go on like any date ("in 3 Tagen + 1 Woche"). Only where an operand stands:
-"5 km in m" and "1 Tag in h" stay conversions. A weekday alone in a line
+go on like any date ("in 3 Tagen + 1 Woche"). Such a phrase is one date
+wherever it stands ("24.12.2026 - in 3 Tagen" is the days to that day;
+"read as" puts it in brackets among other operands), also in parentheses
+("(nächster Freitag) + 1 Tag"). Only where an operand stands: "5 km in m"
+and "1 Tag in h" stay conversions, "in 3 Tagen Zahnarzt" a note. A name the
+file defines that is spelled like a weekday stays that name. A weekday alone in a line
 stays a note like "heute"; "nächster Freitag" or "in 3 Tagen" alone show
 the date. A saved line with any of these words counts from today when the
 file is opened (`NotepadDates::countsFromToday`).

@@ -45,7 +45,8 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
 // The calculated part of a line counts from today: a word for a day
 // ("heute", "übermorgen"), a weekday ("nächster Freitag"), "in 3 Tagen",
 // "vor 3 Tagen" or "3 days ago". Such a line saved on another day gives
-// another result now.
-bool countsFromToday(const QString &part);
+// another result now. names: the names the file defines above; they hold
+// their own lines' values, also when spelled like a weekday.
+bool countsFromToday(const QString &part, const QStringList &names = {});
 
 } // namespace NotepadDates

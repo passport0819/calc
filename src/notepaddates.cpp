@@ -25,6 +25,8 @@ struct Token {
     QDate date;
     bool reference = false; // a name holding a date
     bool phrase = false;    // several words for one day ("nächster Freitag"): no note alone
+    QString read;           // "read as" for a phrase counted from today ("2026-11-13 + 3 days")
+    bool outOfRange = false; // a phrase whose day lies outside the Date mode's range
 };
 
 // The duration units, German and English, as the Date mode has them.
@@ -194,34 +196,81 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         tokens << t;
     }
 
+    // An operand stands at the start and the end of the line, beside an
+    // operator and inside parentheses ("(nächster Freitag) + 1 Tag",
+    // review F-004).
     auto opAt = [&tokens](int at) {
         if (at < 0 || at >= tokens.size())
             return true;
-        const Kind k = tokens.at(at).kind;
-        return k == Kind::Plus || k == Kind::Minus || k == Kind::OtherOp;
+        const Token &t = tokens.at(at);
+        return t.kind == Kind::Plus || t.kind == Kind::Minus || t.kind == Kind::OtherOp
+               || t.typed == QLatin1String("(") || t.typed == QLatin1String(")");
     };
     auto durationAt = [&tokens](int at) {
         return at + 1 < tokens.size() && tokens.at(at).kind == Kind::Number && tokens.at(at + 1).kind == Kind::Word
                && unitOf(tokens.at(at + 1).typed) != Unit::None;
     };
-    auto todayToken = [&today](const QString &typed) {
+    // Today plus or minus the durations from..to (pairs of number and
+    // unit), as one date: "24.12.2026 - in 3 Tagen" is 24.12.2026 minus
+    // that day, not minus today plus 3 days (review F-002).
+    auto fromToday = [&tokens, &today](int from, int to, bool plus, const QString &typed) {
         Token t;
         t.kind = Kind::Date;
         t.typed = typed;
-        t.date = today;
         t.phrase = true;
+        int years = 0, months = 0, days = 0;
+        QStringList read;
+        for (int d = from; d < to; d += 2) {
+            QString digits = tokens.at(d).typed;
+            while (digits.size() > 1 && digits.startsWith(QLatin1Char('0')))
+                digits.remove(0, 1);
+            if (digits.size() > 6) {
+                t.outOfRange = true;
+                return t;
+            }
+            const int amount = digits.toInt();
+            switch (unitOf(tokens.at(d + 1).typed)) {
+            case Unit::Day:
+                days += amount;
+                read << plural(amount, "day", "days");
+                break;
+            case Unit::Week:
+                days += amount * 7;
+                read << plural(amount, "week", "weeks");
+                break;
+            case Unit::Month:
+                months += amount;
+                read << plural(amount, "month", "months");
+                break;
+            case Unit::Year:
+                years += amount;
+                read << plural(amount, "year", "years");
+                break;
+            case Unit::None: break;
+            }
+        }
+        const std::optional<QDate> moved = plus ? DateCalc::addDuration(today, years, months, days)
+                                                : DateCalc::subtractDuration(today, years, months, days);
+        if (!moved) {
+            t.outOfRange = true;
+            return t;
+        }
+        t.date = *moved;
+        t.read = today.toString(Qt::ISODate) + (plus ? QStringLiteral(" + ") : QStringLiteral(" − "))
+                 + read.join(QLatin1Char(' '));
         return t;
     };
-    auto sign = [](Kind kind) {
-        Token t;
-        t.kind = kind;
-        t.typed = kind == Kind::Plus ? QStringLiteral("+") : QStringLiteral("-");
-        return t;
+    auto durationEnd = [&durationAt](int from) {
+        int d = from;
+        while (durationAt(d))
+            d += 2;
+        return d;
     };
     // 0.14.0: "nächster Freitag", "last monday", "this friday" are one day;
     // "in 3 Tagen" is today + 3 days, "vor 3 Tagen" and "3 days ago" today
     // − 3 days. Only standing where an operand stands, so "5 km in m" or
-    // "1 Tag in h" stay conversions.
+    // "1 Tag in h" stay conversions, and "in 3 Tagen Zahnarzt" a note
+    // (review F-003).
     for (int k = 0; k < tokens.size(); ++k) {
         const Token &t = tokens.at(k);
         if (t.kind != Kind::Word || !opAt(k - 1))
@@ -230,7 +279,10 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         if (const auto which = weekdayQualifier(t.typed); which && k + 1 < tokens.size()
                                                            && tokens.at(k + 1).kind == Kind::Word) {
             if (const int weekday = weekdayOf(tokens.at(k + 1).typed, true)) {
-                Token day = todayToken(t.typed + QLatin1Char(' ') + tokens.at(k + 1).typed);
+                Token day;
+                day.kind = Kind::Date;
+                day.typed = t.typed + QLatin1Char(' ') + tokens.at(k + 1).typed;
+                day.phrase = true;
                 day.date = weekdayFrom(today, weekday, *which);
                 tokens.removeAt(k + 1);
                 tokens[k] = day;
@@ -238,31 +290,31 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
             }
         }
         if ((lower == QLatin1String("in") || lower == QLatin1String("vor")) && durationAt(k + 1)) {
-            // The phrase as typed, for a message ("“in 3 Tagen” is a date").
-            QString typed = t.typed;
-            for (int d = k + 1; durationAt(d); d += 2)
-                typed += QLatin1Char(' ') + tokens.at(d).typed + QLatin1Char(' ') + tokens.at(d + 1).typed;
-            tokens[k] = todayToken(typed);
-            tokens.insert(k + 1, sign(lower == QLatin1String("in") ? Kind::Plus : Kind::Minus));
-            ++k;
+            const int end = durationEnd(k + 1);
+            if (!opAt(end))
+                continue;
+            QStringList typed;
+            for (int d = k; d < end; ++d)
+                typed << tokens.at(d).typed;
+            const Token day = fromToday(k + 1, end, lower == QLatin1String("in"), typed.join(QLatin1Char(' ')));
+            tokens.remove(k + 1, end - k - 1);
+            tokens[k] = day;
             continue;
         }
     }
     for (int k = 0; k < tokens.size(); ++k) {
-        if (tokens.at(k).kind != Kind::Word || tokens.at(k).typed.toLower() != QLatin1String("ago") || !opAt(k + 1))
+        if (!durationAt(k) || !opAt(k - 1))
             continue;
-        int start = k;
-        while (start >= 2 && durationAt(start - 2))
-            start -= 2;
-        if (start == k || !opAt(start - 1))
+        const int end = durationEnd(k);
+        if (end >= tokens.size() || tokens.at(end).kind != Kind::Word
+            || tokens.at(end).typed.toLower() != QLatin1String("ago") || !opAt(end + 1))
             continue;
         QStringList typed;
-        for (int d = start; d <= k; ++d)
+        for (int d = k; d <= end; ++d)
             typed << tokens.at(d).typed;
-        tokens.removeAt(k);
-        tokens.insert(start, sign(Kind::Minus));
-        tokens.insert(start, todayToken(typed.join(QLatin1Char(' '))));
-        k += 1;
+        const Token day = fromToday(k, end, false, typed.join(QLatin1Char(' ')));
+        tokens.remove(k + 1, end - k);
+        tokens[k] = day;
     }
 
     // Parentheses around one date or word alone change nothing: "(heute)
@@ -315,6 +367,10 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     // FreeText only asks whether it is a date (internal review I-02).
     for (const Token &t : std::as_const(tokens))
         if (t.kind == Kind::Date && !t.reference) {
+            if (t.outOfRange) {
+                r.error = DateCalc::longDate(QDate());
+                return r;
+            }
             if (!t.date.isValid()) {
                 r.error = QStringLiteral("“%1” is not a date").arg(t.typed);
                 return r;
@@ -333,6 +389,7 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         QDate date;
         Duration duration;
         QString read;
+        bool compound = false; // "2026-11-13 + 3 days" for "in 3 Tagen"
     };
     QList<Operand> operands;
     QList<Kind> ops;
@@ -350,7 +407,10 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         if (t.kind == Kind::Date) {
             o.isDate = true;
             o.date = t.date;
-            o.read = t.reference ? names.value(t.typed, t.typed) : t.date.toString(Qt::ISODate);
+            o.compound = !t.read.isEmpty();
+            o.read = t.reference ? names.value(t.typed, t.typed)
+                     : o.compound ? t.read
+                                  : t.date.toString(Qt::ISODate);
             ++k;
         } else {
             bool any = false;
@@ -406,6 +466,12 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         ops << op;
         ++k;
     }
+
+    // A phrase counted from today is one date among others: in brackets.
+    if (operands.size() > 1)
+        for (Operand &o : operands)
+            if (o.compound)
+                o.read = QLatin1Char('(') + o.read + QLatin1Char(')');
 
     // From the left: date ± duration is a date, duration + date too, date
     // − date the days between them; nothing goes on after a number of days.
@@ -463,16 +529,27 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     return r;
 }
 
-bool countsFromToday(const QString &part) {
+bool countsFromToday(const QString &text, const QStringList &names) {
+    // A name the file defines stands for its own line, even when it is
+    // spelled like a weekday (review F-005).
+    QString part = text;
+    for (const QString &name : names)
+        part.replace(QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
+                                            .arg(QRegularExpression::escape(name)),
+                                        QRegularExpression::CaseInsensitiveOption
+                                            | QRegularExpression::UseUnicodePropertiesOption),
+                     QStringLiteral(" "));
     // Whole words only; the short weekdays only after "next", "last" or
     // "this", as evaluate() reads them.
     static const QRegularExpression words(
         QStringLiteral("(?<![\\p{L}\\p{N}_])(?:today|heute|tomorrow|morgen|yesterday|gestern|übermorgen|vorgestern|"
                        "montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonnabend|sonntag|monday|tuesday|"
-                       "wednesday|thursday|friday|saturday|sunday|ago|(?:in|vor)\\s+\\d|"
+                       "wednesday|thursday|friday|saturday|sunday|ago|"
                        "(?:nächste[rn]?|kommende[rn]?|next|coming|letzte[rn]?|vorige[rn]?|vergangene[rn]?|last|"
                        "previous|diese[rn]?|this)\\s+(?:mo|di|mi|do|fr|sa|so|mon|tues?|wed|thu|thurs?|fri|sat|sun)"
-                       ")(?![\\p{L}\\p{N}_])"),
+                       ")(?![\\p{L}\\p{N}_])"
+                       // "in 14 Tagen", "in 3Tagen": any amount, glued or not (review F-001).
+                       "|(?<![\\p{L}\\p{N}_])(?:in|vor)\\s+\\d"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     return words.match(part).hasMatch();
 }

@@ -575,3 +575,9 @@
 - Next: review stage (large change), PR, package 0.14.0; then the
   screen-reader gaps from the audit as 0.15.0.
 - Resume: `build/triple.sh <tag>` to re-check.
+- Review calc-2026-12-05-wip-2 (Antigravity + Codex): F-001 to F-005
+  confirmed and fixed: phrases from today are one date (also right of a
+  minus), parentheses count, a word after the duration makes a note,
+  "in 14 Tagen" counts from today in a reopened file, a name spelled like
+  a weekday stays a name. Tests first (11 red: build/t-v0140-review-red.log).
+- `build/triple.sh v0140b`: 3 x 4,096 passed, 0 failed, 6 skipped.
