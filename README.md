@@ -42,7 +42,9 @@ current Omarchy theme and following theme changes live.
   block of its own after the lines at the cursor, Ctrl+Z
   takes it back). Dates calculate too: `today + 6 weeks`, `heute + 3 Tage`,
   `tomorrow - today` (1 day), `24.12.2026 - 10 Tage`, `24.12.2026 - heute`
-  (days); a date such as `2026-12-24 - 10 days` or `24/12/2026` is asked
+  (days), and since 0.14.0 `nächster Freitag`, `last monday`,
+  `Freitag + 1 Woche`, `in 3 Tagen`, `vor 2 Wochen`, `3 days ago`,
+  `übermorgen`; a date such as `2026-12-24 - 10 days` or `24/12/2026` is asked
   about first, since it could also be a subtraction or a division.
   Calculation by [libqalculate](https://qalculate.github.io/), linked in,
   with 40 significant digits; results show 16.
@@ -188,7 +190,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.13.1); the help (`F1`) ends with it
+`calc --version` prints the version (0.14.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard

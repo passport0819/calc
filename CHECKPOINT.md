@@ -559,3 +559,36 @@
 - `build/triple.sh v0131b`: 3 x 4,038 passed, 0 failed, 6 skipped.
 - Next: commit, review stage (large change), PR, package 0.13.1.
 - Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.14.0: weekdays and "in 3 Tagen" in the notepad (05.12.2026)
+
+- Weekdays are dates: "nächster Freitag" / "next friday" (after today),
+  "letzter Montag" / "last monday" (before today), "diesen Freitag",
+  "this friday" and a full name alone between operators (today or the next
+  one). Short names only after such a word. "übermorgen", "vorgestern".
+- "in 3 Tagen", "in 3 days" = today + duration; "vor 3 Tagen", "3 days ago"
+  = today − duration. "5 km in m" stays a conversion.
+- `NotepadDates::countsFromToday` replaces the word list in
+  `Notepad` for files opened on another day.
+- Tests first, red on the old code: build/t-v0140-red.log (39 red).
+- `build/triple.sh v0140a`: 3 x 4,084 passed, 0 failed, 6 skipped.
+- Next: review stage (large change), PR, package 0.14.0; then the
+  screen-reader gaps from the audit as 0.15.0.
+- Resume: `build/triple.sh <tag>` to re-check.
+- Review calc-2026-12-05-wip-2 (Antigravity + Codex): F-001 to F-005
+  confirmed and fixed: phrases from today are one date (also right of a
+  minus), parentheses count, a word after the duration makes a note,
+  "in 14 Tagen" counts from today in a reopened file, a name spelled like
+  a weekday stays a name. Tests first (11 red: build/t-v0140-review-red.log).
+- `build/triple.sh v0140b`: 3 x 4,096 passed, 0 failed, 6 skipped.
+- Re-audit calc-2026-12-05-reaudit: F-001 to F-005 fixed, gate passed. New
+  F-006 (medium): a new regular expression per name and line on opening a
+  file. Now only the words found are looked up in a set. Measured: 5,000
+  named lines with results open in 3.0 s; on 8442353 the same open hit the
+  test's 300 s limit.
+- `build/triple.sh v0140c`: 3 x 4,096 passed, 0 failed, 6 skipped.
+- CodeRabbit on c39ff57..385839b: 1 finding (a name of several words such
+  as "Freitag Termin" was not taken out as a whole), confirmed, test first
+  (red), fixed without an expression per name; 5,000 named lines open in
+  2.5 s. `build/triple.sh v0140d`: 3 x 4,097 passed, 0 failed, 6 skipped.
+- Next: PR for release/0.14.0, cubic, merge, package 0.14.0.
