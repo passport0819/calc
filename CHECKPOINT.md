@@ -587,3 +587,8 @@
   named lines with results open in 3.0 s; on 8442353 the same open hit the
   test's 300 s limit.
 - `build/triple.sh v0140c`: 3 x 4,096 passed, 0 failed, 6 skipped.
+- CodeRabbit on c39ff57..385839b: 1 finding (a name of several words such
+  as "Freitag Termin" was not taken out as a whole), confirmed, test first
+  (red), fixed without an expression per name; 5,000 named lines open in
+  2.5 s. `build/triple.sh v0140d`: 3 x 4,097 passed, 0 failed, 6 skipped.
+- Next: PR for release/0.14.0, cubic, merge, package 0.14.0.

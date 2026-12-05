@@ -529,7 +529,23 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     return r;
 }
 
-bool countsFromToday(const QString &part, const QSet<QString> &names) {
+bool countsFromToday(const QString &text, const QSet<QString> &names) {
+    // A name of several words ("Freitag Termin") is taken out as a whole
+    // first (CodeRabbit); a plain search, no expression per name, since
+    // such names are few and a file may have thousands (re-audit F-006).
+    QString part = text;
+    for (const QString &name : names) {
+        if (!name.contains(QLatin1Char(' ')))
+            continue;
+        for (qsizetype at = part.indexOf(name, 0, Qt::CaseInsensitive); at >= 0;
+             at = part.indexOf(name, at + 1, Qt::CaseInsensitive)) {
+            const bool startsWord = at == 0 || !(part.at(at - 1).isLetterOrNumber() || part.at(at - 1) == '_');
+            const qsizetype end = at + name.size();
+            const bool endsWord = end >= part.size() || !(part.at(end).isLetterOrNumber() || part.at(end) == '_');
+            if (startsWord && endsWord)
+                part.replace(at, name.size(), QString(name.size(), QLatin1Char(' ')));
+        }
+    }
     // Whole words only; the short weekdays only after "next", "last" or
     // "this", as evaluate() reads them.
     static const QRegularExpression words(

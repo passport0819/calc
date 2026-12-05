@@ -263,6 +263,15 @@ private slots:
         QCOMPARE(pad.text(), QString("Freitag = 24.12.2026\nFreitag + 1 Tag  Friday, January 1, 2027"));
     }
 
+    // CodeRabbit on that: also a name of several words ("Freitag Termin").
+    void aNameOfSeveralWordsIsFixed() {
+        writeBytes(m_dir.filePath("named2.txt"), "Freitag Termin = 24.12.2026\n"
+                                                 "Freitag Termin + 1 Tag  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("named2.txt")), QString());
+        QCOMPARE(pad.text(), QString("Freitag Termin = 24.12.2026\nFreitag Termin + 1 Tag  Friday, January 1, 2027"));
+    }
+
     // Pull request 5 (cubic): a note with the word "rates" beside a line
     // that calculates with no currency does not make the column calc's.
     void aNoteAboutRatesIsNoRateLine() {
