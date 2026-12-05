@@ -2934,7 +2934,7 @@ QStringList Notepad::importedLines(const QString &text) const {
         // lines above it in its block, and a name as a whole word, as
         // long as it still names a line counting from today (CodeRabbit).
         QStringList names;
-        QStringList defined; // every name defined so far (review F-005)
+        QSet<QString> defined; // every name defined so far, in lower case (review F-005)
         bool blockCounts = false;
         for (int i = 0; i < lines.size(); ++i) {
             if (lines.at(i).trimmed().isEmpty())
@@ -2953,8 +2953,7 @@ QStringList Notepad::importedLines(const QString &text) const {
             const QString name = other.m_lines.value(i).toMap().value("name").toString().toLower();
             if (name.isEmpty())
                 continue;
-            if (!defined.contains(name))
-                defined << name;
+            defined.insert(name);
             names.removeAll(name);
             if (counts)
                 names << name;

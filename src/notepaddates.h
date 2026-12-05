@@ -2,6 +2,7 @@
 
 #include <QDate>
 #include <QHash>
+#include <QSet>
 #include <QString>
 
 // Dates in a notepad line (since 0.13.0), calculated with the Date mode's
@@ -47,6 +48,6 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
 // "vor 3 Tagen" or "3 days ago". Such a line saved on another day gives
 // another result now. names: the names the file defines above; they hold
 // their own lines' values, also when spelled like a weekday.
-bool countsFromToday(const QString &part, const QStringList &names = {});
+bool countsFromToday(const QString &part, const QSet<QString> &names = {});
 
 } // namespace NotepadDates

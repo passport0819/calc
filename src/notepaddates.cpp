@@ -529,16 +529,7 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     return r;
 }
 
-bool countsFromToday(const QString &text, const QStringList &names) {
-    // A name the file defines stands for its own line, even when it is
-    // spelled like a weekday (review F-005).
-    QString part = text;
-    for (const QString &name : names)
-        part.replace(QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
-                                            .arg(QRegularExpression::escape(name)),
-                                        QRegularExpression::CaseInsensitiveOption
-                                            | QRegularExpression::UseUnicodePropertiesOption),
-                     QStringLiteral(" "));
+bool countsFromToday(const QString &part, const QSet<QString> &names) {
     // Whole words only; the short weekdays only after "next", "last" or
     // "this", as evaluate() reads them.
     static const QRegularExpression words(
@@ -551,7 +542,14 @@ bool countsFromToday(const QString &text, const QStringList &names) {
                        // "in 14 Tagen", "in 3Tagen": any amount, glued or not (review F-001).
                        "|(?<![\\p{L}\\p{N}_])(?:in|vor)\\s+\\d"),
         QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
-    return words.match(part).hasMatch();
+    // A name the file defines stands for its own line, even when it is
+    // spelled like a weekday (review F-005); only the words found are
+    // looked up, so a long file stays quick (re-audit F-006).
+    QRegularExpressionMatchIterator it = words.globalMatch(part);
+    while (it.hasNext())
+        if (!names.contains(it.next().captured().toLower()))
+            return true;
+    return false;
 }
 
 } // namespace NotepadDates

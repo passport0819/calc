@@ -581,3 +581,9 @@
   "in 14 Tagen" counts from today in a reopened file, a name spelled like
   a weekday stays a name. Tests first (11 red: build/t-v0140-review-red.log).
 - `build/triple.sh v0140b`: 3 x 4,096 passed, 0 failed, 6 skipped.
+- Re-audit calc-2026-12-05-reaudit: F-001 to F-005 fixed, gate passed. New
+  F-006 (medium): a new regular expression per name and line on opening a
+  file. Now only the words found are looked up in a set. Measured: 5,000
+  named lines with results open in 3.0 s; on 8442353 the same open hit the
+  test's 300 s limit.
+- `build/triple.sh v0140c`: 3 x 4,096 passed, 0 failed, 6 skipped.
