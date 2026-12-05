@@ -354,6 +354,8 @@ ApplicationWindow {
         target: datecalc
         function onDifferenceChanged() { if (win.mode === "date") settled.restart() }
         function onResultChanged() { if (win.mode === "date") settled.restart() }
+        // Review F-003: the other calculation is shown, even with no date changed.
+        function onDifferenceModeChanged() { if (win.mode === "date") settled.restart() }
     }
     Timer {
         id: settled

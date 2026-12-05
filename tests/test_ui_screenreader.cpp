@@ -218,6 +218,50 @@ private slots:
         settle();
     }
 
+    // Review F-003: switching the date calculation says the result now
+    // shown, also when the switch changes no date.
+    void dateModeSwitchSaysResult() {
+        setMode("date");
+        m_datecalc->setProperty("differenceMode", true);
+        QTest::qWait(900);
+        s_events.clear();
+        m_datecalc->setProperty("differenceMode", false);
+        const QString result = m_datecalc->property("resultText").toString();
+        QVERIFY(!result.isEmpty());
+        QTRY_VERIFY2(joined().contains(result), qPrintable(joined() + " / " + result));
+        m_datecalc->setProperty("differenceMode", true);
+        const QString difference = m_datecalc->property("differenceText").toString();
+        QTRY_VERIFY2(joined().contains(difference), qPrintable(joined() + " / " + difference));
+    }
+
+    // Review F-002: a line typed and then left for another sheet at once is
+    // not followed by the other sheet's line being said.
+    void sheetSwitchSaysNoOtherLine() {
+        setMode("standard");
+        QQuickItem *editor = find("notepad");
+        QVERIFY(editor);
+        editor->setProperty("text", "");
+        settle();
+        type("100+1");
+        press(Qt::Key_Return);
+        type("200+2");
+        QTRY_VERIFY2(joined().contains("202"), qPrintable(joined()));
+        press(Qt::Key_Home, Qt::ControlModifier); // the cursor on "100+1": not said
+        s_events.clear();
+        press(Qt::Key_T, Qt::ControlModifier); // a new sheet
+        QTRY_COMPARE(m_notepad->sheets().size(), 2);
+        type("2+3");
+        press(Qt::Key_PageUp, Qt::ControlModifier); // back, before the result settles
+        QTRY_COMPARE(m_notepad->cursorLine(), 0);
+        QTest::qWait(1200);
+        QVERIFY2(!joined().contains("101"), qPrintable(joined()));
+        // Back to one empty sheet.
+        while (m_notepad->sheets().size() > 1)
+            QVERIFY(m_notepad->closeSheet(int(m_notepad->sheets().size()) - 1));
+        editor->setProperty("text", "");
+        settle();
+    }
+
     // Gap 2: in Simple, Scientific and Programmer the keyboard rests on the
     // key handler; it has a role and a name (the mode and the number).
     void focusHolderHasName() {
@@ -513,6 +557,54 @@ private slots:
         }
         QCOMPARE(selectedUnits, 1);
         closePopups();
+    }
+
+    // Review F-001: every entry of a drop-down shows and says its text,
+    // also for a plain list of words (calculation mode) and for a count
+    // (years, months, days), which have no text role.
+    void dropDownEntriesHaveText() {
+        const QList<QPair<QString, QString>> pickers = {
+            {"key_datemode", "Add or subtract days"},
+            {"key_years", "3"},
+            {"key_unit0", ""},
+        };
+        for (const auto &[name, expected] : pickers) {
+            if (name == "key_unit0")
+                setMode("converter", 2);
+            else
+                setMode("date");
+            if (name == "key_years") {
+                // The counts show in the "add or subtract" mode.
+                QQuickItem *mode = find("key_datemode");
+                QVERIFY(mode);
+                QMetaObject::invokeMethod(mode, "activated", Q_ARG(int, 1));
+                QTRY_VERIFY(find(name) && find(name)->isVisible());
+            }
+            QQuickItem *picker = find(name);
+            QVERIFY2(picker, qPrintable(name));
+            click(picker);
+            QTRY_VERIFY(overlayBusy());
+            QQuickItem *list = find("choices");
+            QVERIFY(list);
+            QStringList texts;
+            int entries = 0;
+            for (QQuickItem *item : allItems()) {
+                if (!item->isVisible() || !list->isAncestorOf(item) || !item->property("index").isValid()
+                    || !item->property("highlighted").isValid())
+                    continue;
+                ++entries;
+                const QString text = item->property("text").toString();
+                QVERIFY2(!text.isEmpty(), qPrintable(name + " entry " + item->property("index").toString()));
+                QAccessibleInterface *i = QAccessible::queryAccessibleInterface(item);
+                QVERIFY(i);
+                QCOMPARE(i->text(QAccessible::Name), text);
+                texts << text;
+            }
+            QVERIFY2(entries > 1, qPrintable(name));
+            if (!expected.isEmpty())
+                QVERIFY2(texts.contains(expected), qPrintable(name + ": " + texts.join(", ")));
+            closePopups();
+        }
     }
 };
 

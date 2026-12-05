@@ -76,7 +76,8 @@ ComboBox {
         required property var model
         required property int index
         width: ListView.view.width
-        text: model[picker.textRole]
+        // Review F-001: a plain list or a count has no text role.
+        text: picker.textRole ? model[picker.textRole] : model.modelData
         Material.foreground: picker.currentIndex === index ? theme.accent : theme.foreground
         highlighted: picker.highlightedIndex === index
         hoverEnabled: picker.hoverEnabled

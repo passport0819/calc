@@ -569,6 +569,9 @@ Item {
     function followSheet(cursor) {
         // What was offered for the sheet that goes is not for this one.
         suggestions.close()
+        // Review F-002: nor is the line typed there, still to be said.
+        speechTimer.stop()
+        page.speechPending = false
         resultMenu.close()
         sheetMenu.close()
         editor.restoring = true
