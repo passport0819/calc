@@ -42,4 +42,10 @@ struct Result {
 Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const QHash<QString, QString> &names,
                 bool typedDates, QDate today);
 
+// The calculated part of a line counts from today: a word for a day
+// ("heute", "übermorgen"), a weekday ("nächster Freitag"), "in 3 Tagen",
+// "vor 3 Tagen" or "3 days ago". Such a line saved on another day gives
+// another result now.
+bool countsFromToday(const QString &part);
+
 } // namespace NotepadDates

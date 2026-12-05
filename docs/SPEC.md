@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.13.1.
+This spec describes calc 0.14.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -1306,8 +1306,24 @@ refused: "“2026-02-31” is not a date". Month ends are kept ("2026-01-31 + 1 
 "read as" shows the dates the words stand for ("2026-11-13 + 3 days"). A
 word alone stays a note ("Heute" as a heading). Parentheses around one
 date alone change nothing ("(2026-12-24) + 1 day", "(heute) + 3 Tage").
-Not supported: weekdays, "in 3 Tagen", converting a difference ("… in
-weeks"), and a date with a time. A difference line keeps its
+Since 0.14.0 (G248 to G250, the user's choice of 05.12.2026, the model
+Soulver): "übermorgen" (+2) and "vorgestern" (−2) are words for a day like
+"morgen". A weekday is a date: "nächster/nächsten/kommenden Freitag",
+"next/coming friday" is the next one after today (on a Friday the one a
+week on); "letzter/letzten/vorigen/vergangenen Freitag", "last/previous
+friday" the last one before today; "diesen Freitag", "this friday" and the
+full name alone between operators ("Freitag + 1 Woche") today or else the
+next one. Short names ("Mo", "Fr", "mon", "fri", …) only after such a word,
+since "so", "do", "mi" or "sun" alone are words or units. "in 3 Tagen", "in
+1 Jahr 2 Monaten", "in 3 days" are today + the duration, "vor 3 Tagen" and
+"3 days ago" today − the duration ("read as": "2026-11-13 + 3 days"); they
+go on like any date ("in 3 Tagen + 1 Woche"). Only where an operand stands:
+"5 km in m" and "1 Tag in h" stay conversions. A weekday alone in a line
+stays a note like "heute"; "nächster Freitag" or "in 3 Tagen" alone show
+the date. A saved line with any of these words counts from today when the
+file is opened (`NotepadDates::countsFromToday`).
+Not supported: "am Freitag", "day after tomorrow", converting a difference
+("… in weeks"), and a date with a time. A difference line keeps its
 number of days for names below. After midnight every line is calculated
 again with the new day (also lines above the one changed). A date from the
 history goes into a line as day.month.year ("25.12.2026"). A typed date

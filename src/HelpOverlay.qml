@@ -43,7 +43,7 @@ Popup {
             ["Summe", qsTr("Adds up the results above, back to the last empty line; Mittel averages them")],
             ["100 € in $", qsTr("Currencies with the converter's rates; the date of the rates shows beside the result, or “offline” or “outdated”")],
             ["0,75 as fraction", qsTr("Shows a result another way: as fraction, in hex, in binary, as duration (1,5 h is 1 h 30 min)")],
-            ["today + 6 weeks", qsTr("Dates: a date plus or minus days, weeks, months or years, or the days between two dates (24.12.2026 - heute); 2026-12-24 and 24/12/2026 are asked about first; today, tomorrow, yesterday, heute, morgen, gestern")],
+            ["today + 6 weeks", qsTr("Dates: a date plus or minus days, weeks, months or years, or the days between two dates (24.12.2026 - heute); 2026-12-24 and 24/12/2026 are asked about first; today, tomorrow, yesterday, heute, morgen, gestern, übermorgen; next friday, letzter Montag, Freitag + 1 Woche; in 3 Tagen, vor 2 Wochen, 3 days ago")],
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
             ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, open a file, insert a formula template (price per unit, VAT, tip, …), or reopen a closed sheet")],
             ["Ctrl+O", qsTr("Opens a text or Markdown file (up to 1 MiB) as a new sheet; results calc saved in it are left out. Its lines go to the AI only once you change them")],

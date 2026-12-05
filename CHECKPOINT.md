@@ -559,3 +559,19 @@
 - `build/triple.sh v0131b`: 3 x 4,038 passed, 0 failed, 6 skipped.
 - Next: commit, review stage (large change), PR, package 0.13.1.
 - Resume: `build/triple.sh <tag>` to re-check.
+
+## 0.14.0: weekdays and "in 3 Tagen" in the notepad (05.12.2026)
+
+- Weekdays are dates: "nächster Freitag" / "next friday" (after today),
+  "letzter Montag" / "last monday" (before today), "diesen Freitag",
+  "this friday" and a full name alone between operators (today or the next
+  one). Short names only after such a word. "übermorgen", "vorgestern".
+- "in 3 Tagen", "in 3 days" = today + duration; "vor 3 Tagen", "3 days ago"
+  = today − duration. "5 km in m" stays a conversion.
+- `NotepadDates::countsFromToday` replaces the word list in
+  `Notepad` for files opened on another day.
+- Tests first, red on the old code: build/t-v0140-red.log (39 red).
+- `build/triple.sh v0140a`: 3 x 4,084 passed, 0 failed, 6 skipped.
+- Next: review stage (large change), PR, package 0.14.0; then the
+  screen-reader gaps from the audit as 0.15.0.
+- Resume: `build/triple.sh <tag>` to re-check.

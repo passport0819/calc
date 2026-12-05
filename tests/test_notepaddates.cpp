@@ -381,6 +381,150 @@ private slots:
         QCOMPARE(state(pad, 1), QString("ok"));
         QCOMPARE(result(pad, 1), QString("Monday, November 23, 2026"));
     }
+
+    // ---- G248 (0.14.0): weekdays, the day after tomorrow ----
+    // Today in the tests is Friday, November 13, 2026.
+
+    void weekdays_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("result");
+        // "next": after today, so next Friday on a Friday is in a week.
+        QTest::newRow("nächster Freitag") << "nächster Freitag" << "Friday, November 20, 2026";
+        QTest::newRow("next friday") << "next friday" << "Friday, November 20, 2026";
+        QTest::newRow("nächsten Montag") << "nächsten Montag" << "Monday, November 16, 2026";
+        QTest::newRow("Next Monday") << "Next Monday" << "Monday, November 16, 2026";
+        QTest::newRow("kommenden Mittwoch") << "kommenden Mittwoch" << "Wednesday, November 18, 2026";
+        QTest::newRow("coming sunday") << "coming sunday" << "Sunday, November 15, 2026";
+        // "last": before today.
+        QTest::newRow("letzter Freitag") << "letzter Freitag" << "Friday, November 6, 2026";
+        QTest::newRow("last monday") << "last monday" << "Monday, November 9, 2026";
+        QTest::newRow("vorigen Donnerstag") << "vorigen Donnerstag" << "Thursday, November 12, 2026";
+        QTest::newRow("letzten Samstag") << "letzten Samstag" << "Saturday, November 7, 2026";
+        // "this" and the weekday alone: today, or else the next one.
+        QTest::newRow("diesen Freitag") << "diesen Freitag" << "Friday, November 13, 2026";
+        QTest::newRow("this tuesday") << "this tuesday" << "Tuesday, November 17, 2026";
+        QTest::newRow("Freitag + 1 Woche") << "Freitag + 1 Woche" << "Friday, November 20, 2026";
+        QTest::newRow("monday + 1 day") << "monday + 1 day" << "Tuesday, November 17, 2026";
+        QTest::newRow("Sonnabend") << "Sonnabend + 0 Tage" << "Saturday, November 14, 2026";
+        QTest::newRow("short Mo") << "nächster Mo" << "Monday, November 16, 2026";
+        QTest::newRow("short fri") << "next fri" << "Friday, November 20, 2026";
+        QTest::newRow("with a duration") << "nächster Freitag + 2 Wochen" << "Friday, December 4, 2026";
+        QTest::newRow("label") << "Treffen: nächster Dienstag" << "Tuesday, November 17, 2026";
+        // The day after tomorrow, the day before yesterday.
+        QTest::newRow("übermorgen") << "übermorgen + 1 Tag" << "Monday, November 16, 2026";
+        QTest::newRow("vorgestern") << "vorgestern + 1 Tag" << "Thursday, November 12, 2026";
+    }
+    void weekdays() {
+        QFETCH(QString, text);
+        QFETCH(QString, result);
+        Notepad pad(settings());
+        pad.setText(text);
+        QCOMPARE(state(pad), QString("ok"));
+        QCOMPARE(NotepadDateTests::result(pad), result);
+        QVERIFY(!at(pad, 0).contains("aiHint"));
+    }
+
+    // A weekday minus today is a number of days.
+    void weekdayDifference() {
+        Notepad pad(settings());
+        pad.setText("nächster Montag - heute");
+        QCOMPARE(result(pad), QString("3 days"));
+    }
+
+    void weekdayReadAs() {
+        Notepad pad(settings());
+        pad.setText("nächster Freitag + 1 Tag\nin 3 Tagen\n3 days ago");
+        QCOMPARE(at(pad, 0).value("readAs").toString(), QString("2026-11-20 + 1 day"));
+        QCOMPARE(at(pad, 1).value("readAs").toString(), QString("2026-11-13 + 3 days"));
+        QCOMPARE(at(pad, 2).value("readAs").toString(), QString("2026-11-13 − 3 days"));
+    }
+
+    // A weekday or a word for a day alone stays a note, as "heute" does
+    // (a heading in a diary); "Freitag einkaufen" too.
+    void weekdayNotes_data() {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("Freitag") << "Freitag";
+        QTest::newRow("monday") << "monday";
+        QTest::newRow("übermorgen") << "übermorgen";
+        QTest::newRow("a sentence") << "Freitag einkaufen";
+        QTest::newRow("next alone") << "nächster";
+        QTest::newRow("in a sentence") << "nächster Freitag Zahnarzt";
+    }
+    void weekdayNotes() {
+        QFETCH(QString, text);
+        Notepad pad(settings());
+        pad.setText(text);
+        QCOMPARE(state(pad), QString("note"));
+    }
+
+    // A name holding a weekday date counts below.
+    void namedWeekday() {
+        Notepad pad(settings());
+        pad.setText("Termin = nächster Freitag\nTermin - heute");
+        QCOMPARE(result(pad, 0), QString("Friday, November 20, 2026"));
+        QCOMPARE(result(pad, 1), QString("7 days"));
+    }
+
+    // ---- G249 (0.14.0): "in 3 Tagen", "vor 3 Tagen", "3 days ago" ----
+
+    void fromToday_data() {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("result");
+        QTest::newRow("in 3 Tagen") << "in 3 Tagen" << "Monday, November 16, 2026";
+        QTest::newRow("in 2 Wochen") << "in 2 Wochen" << "Friday, November 27, 2026";
+        QTest::newRow("in 1 Jahr 2 Monaten") << "in 1 Jahr 2 Monaten" << "Thursday, January 13, 2028";
+        QTest::newRow("in 3 days") << "in 3 days" << "Monday, November 16, 2026";
+        QTest::newRow("In 1 week") << "In 1 week" << "Friday, November 20, 2026";
+        QTest::newRow("in a month") << "in 1 month" << "Sunday, December 13, 2026";
+        QTest::newRow("vor 3 Tagen") << "vor 3 Tagen" << "Tuesday, November 10, 2026";
+        QTest::newRow("vor 2 Jahren") << "vor 2 Jahren" << "Wednesday, November 13, 2024";
+        QTest::newRow("3 days ago") << "3 days ago" << "Tuesday, November 10, 2026";
+        QTest::newRow("1 week ago") << "1 week ago" << "Friday, November 6, 2026";
+        QTest::newRow("carries on") << "in 3 Tagen + 1 Woche" << "Monday, November 23, 2026";
+        QTest::newRow("label") << "Frist: in 2 Wochen" << "Friday, November 27, 2026";
+    }
+    void fromToday() {
+        QFETCH(QString, text);
+        QFETCH(QString, result);
+        Notepad pad(settings());
+        pad.setText(text);
+        QCOMPARE(state(pad), QString("ok"));
+        QCOMPARE(NotepadDateTests::result(pad), result);
+        QVERIFY(!at(pad, 0).contains("aiHint"));
+    }
+
+    // "in 2 Wochen" minus today is a number of days.
+    void fromTodayDifference() {
+        Notepad pad(settings());
+        pad.setText("in 2 Wochen - heute");
+        QCOMPARE(result(pad), QString("14 days"));
+    }
+
+    // "in" as a conversion stays one.
+    void conversionsStay() {
+        Notepad pad(settings());
+        pad.setText("5 km in m\n1 Tag in h\n2 days in hours");
+        QCOMPARE(state(pad, 0), QString("ok"));
+        QCOMPARE(result(pad, 0), QString("5,000 m"));
+        QCOMPARE(state(pad, 1), QString("ok"));
+        QVERIFY2(!at(pad, 1).contains("dateLine"), qPrintable(result(pad, 1)));
+        QCOMPARE(state(pad, 2), QString("ok"));
+        QVERIFY2(!at(pad, 2).contains("dateLine"), qPrintable(result(pad, 2)));
+    }
+
+    // The new words follow midnight like "today".
+    void weekdaysFollowANewDay() {
+        const QDate before = RateTable::today();
+        Notepad pad(settings());
+        const QString text = "nächster Freitag\nin 3 Tagen";
+        pad.setText(text);
+        RateTable::setToday(before.addDays(1)); // Saturday, November 14
+        pad.edit(text + " ", int(text.size()) + 1);
+        const QString friday = result(pad, 0), inThree = result(pad, 1);
+        RateTable::setToday(before);
+        QCOMPARE(friday, QString("Friday, November 20, 2026"));
+        QCOMPARE(inThree, QString("Tuesday, November 17, 2026"));
+    }
 };
 
 CALC_TEST(NotepadDateTests)

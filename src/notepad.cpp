@@ -2930,9 +2930,6 @@ QStringList Notepad::importedLines(const QString &text) const {
     // every day, so there the result itself decides (pull request 5).
     QList<bool> fromToday;
     {
-        static const QRegularExpression dayWord(
-            QStringLiteral("(?<![\\p{L}\\p{N}_])(?:today|heute|tomorrow|morgen|yesterday|gestern)(?![\\p{L}\\p{N}_])"),
-            QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
         // Only what is calculated (no comment), a line going on from the
         // lines above it in its block, and a name as a whole word, as
         // long as it still names a line counting from today (CodeRabbit).
@@ -2942,7 +2939,7 @@ QStringList Notepad::importedLines(const QString &text) const {
             if (lines.at(i).trimmed().isEmpty())
                 blockCounts = false;
             const QString part = calculatedPart(lines.at(i));
-            bool counts = dayWord.match(part).hasMatch() || (blockCounts && aboveUse(part) != AboveUse::None);
+            bool counts = NotepadDates::countsFromToday(part) || (blockCounts && aboveUse(part) != AboveUse::None);
             for (int n = 0; n < names.size() && !counts; ++n)
                 counts = QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])%1(?![\\p{L}\\p{N}_])")
                                                 .arg(QRegularExpression::escape(names.at(n))),

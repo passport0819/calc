@@ -227,6 +227,22 @@ private slots:
                                      "deadline + 1 day  Friday, January 1, 2027"));
     }
 
+    // G250 (0.14.0): weekdays and "in 3 Tagen" count from today, too.
+    void newDateWordsCountFromToday() {
+        writeBytes(m_dir.filePath("weekdays.txt"), "nächster Freitag  Friday, January 1, 2027\n"
+                                                   "in 3 Tagen  Friday, January 1, 2027\n"
+                                                   "3 days ago  Friday, January 1, 2027\n"
+                                                   "übermorgen + 1 Tag  Friday, January 1, 2027\n"
+                                                   "24.12.2026 + 1 Tag  Friday, January 1, 2027\n");
+        Notepad pad(settings());
+        QCOMPARE(pad.openFile(url("weekdays.txt")), QString());
+        QCOMPARE(pad.text(), QString("nächster Freitag\n"
+                                     "in 3 Tagen\n"
+                                     "3 days ago\n"
+                                     "übermorgen + 1 Tag\n"
+                                     "24.12.2026 + 1 Tag  Friday, January 1, 2027"));
+    }
+
     // Pull request 5 (cubic): a note with the word "rates" beside a line
     // that calculates with no currency does not make the column calc's.
     void aNoteAboutRatesIsNoRateLine() {
