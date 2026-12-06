@@ -4,8 +4,9 @@ import QtQuick
 // keys are placed by index, so they can never overlap or leave the pad.
 //
 // keys: [{c: command, t: label, n: accessible name, k: kind, c2/t2/n2: the
-// key's second function, toggle: true for the 2nd key, blank: true for an
-// empty cell}]
+// key's second function, toggle: true for a key switched on and off (2nd,
+// hyp: on while `second` or in activeCommands), blank: true for an empty
+// cell}]
 Item {
     id: pad
 
@@ -47,6 +48,7 @@ Item {
                   + (pad.badges[command] || "")
             Accessible.name: replacement ? replacement.n : alternate ? modelData.n2 : modelData.n
             kind: modelData.k || "op"
+            toggle: modelData.toggle === true
             active: (modelData.toggle === true && pad.second) || pad.activeCommands.indexOf(command) >= 0
             visible: modelData.blank !== true
 

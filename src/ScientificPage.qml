@@ -120,6 +120,7 @@ Item {
                 kind: "flat"
                 textScale: 1.05
                 active: calc.feNotation
+                toggle: true
                 x: Math.min(parent.width / 2, theme.fontSize * 6)
                 width: Math.min(parent.width / 2, theme.fontSize * 6)
                 height: parent.height
@@ -235,6 +236,7 @@ Item {
 
     Flyout {
         id: trigFlyout
+        name: qsTr("Trigonometry")
         anchorItem: trigButton
         preferredWidth: theme.fontSize * 26
 
@@ -246,11 +248,11 @@ Item {
             // The list itself never changes, so 2nd and hyp only relabel the
             // keys through overrides; a changing list would rebuild them all.
             keys: [
-                {c: "trig2nd", t: "2nd", n: qsTr("Inverse function")},
+                {c: "trig2nd", t: "2nd", n: qsTr("Inverse function"), toggle: true},
                 {c: "sin", t: "sin", n: qsTr("Sine")},
                 {c: "cos", t: "cos", n: qsTr("Cosine")},
                 {c: "tan", t: "tan", n: qsTr("Tangent")},
-                {c: "hyp", t: "hyp", n: qsTr("Hyperbolic function")},
+                {c: "hyp", t: "hyp", n: qsTr("Hyperbolic function"), toggle: true},
                 {c: "sec", t: "sec", n: qsTr("Secant")},
                 {c: "csc", t: "csc", n: qsTr("Cosecant")},
                 {c: "cot", t: "cot", n: qsTr("Cotangent")}
@@ -278,6 +280,7 @@ Item {
 
     Flyout {
         id: functionFlyout
+        name: qsTr("Function")
         anchorItem: functionButton
         preferredWidth: theme.fontSize * 22
 

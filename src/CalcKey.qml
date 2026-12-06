@@ -18,6 +18,18 @@ AbstractButton {
     property string kind: "op"
     // Drawn in the accent, for toggles that are on (2nd, hyp, F-E, ...).
     property bool active: false
+    // 0.15.0: a key that is switched on and off (2nd, hyp, F-E, a radix, a
+    // keypad): a screen reader hears whether it is on (`on`, which is
+    // `active` unless the key says otherwise). It goes through the button's
+    // own checkable and checked: Qt writes those into what a screen reader
+    // sees whenever one starts listening, over any Accessible.checked.
+    property bool toggle: false
+    property bool on: active
+    checkable: toggle
+    checked: toggle && on
+    // A click flips `checked` by itself; what is on is still the page's to
+    // say (a click on the keypad already shown leaves it on).
+    onToggled: checked = Qt.binding(() => key.toggle && key.on)
     // Text size relative to the theme's base size.
     property real textScale: kind === "digit" || kind === "accent" ? 1.5 : 1.3
     property color textColor: kind === "accent" || active ? theme.accentForeground : theme.foreground
