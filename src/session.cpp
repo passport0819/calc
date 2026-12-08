@@ -72,13 +72,49 @@ Session::Session(CalcEngine *calc, ProgrammerEngine *programmer, Converter *conv
     connect(m_converter, &Converter::categoryChanged, this, &Session::scheduleSave);
     connect(this, &Session::modeChanged, this, &Session::scheduleSave);
 
-    if (m_lock.isLocked()) {
-        // Also when this calc cannot save: it is still the one that runs.
-        // A request left behind by a start while no calc ran is stale.
-        QFile::remove(m_dir + QLatin1Char('/') + RaiseFile);
-        m_watcher.addPath(m_dir);
-        connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &Session::checkRaiseRequest);
+    // Also when this calc cannot save: it is still the one that runs.
+    if (m_lock.isLocked())
+        watchForRaise();
+}
+
+void Session::watchForRaise() {
+    // A request left behind by a start while no calc ran is stale.
+    QFile::remove(m_dir + QLatin1Char('/') + RaiseFile);
+    m_watcher.addPath(m_dir);
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, &Session::checkRaiseRequest,
+            Qt::UniqueConnection);
+}
+
+bool Session::retakeLock() {
+    if (m_kind == Kind::Scratch || m_lock.isLocked())
+        return m_writable;
+    if (m_cannotSave)
+        return false;
+    bool taken = m_lock.tryLock(0);
+    if (!taken && m_lock.error() == QLockFile::LockFailedError) {
+        // Still without a process id after otherInstance() waited for it:
+        // nobody is writing one. removeStaleLockFile() removes the file
+        // only when it can take the flock itself, so never the lock of a
+        // calc that runs (or is starting this very moment).
+        qint64 pid = 0;
+        QString host, app;
+        if ((!m_lock.getLockInfo(&pid, &host, &app) || pid <= 0) && m_lock.removeStaleLockFile())
+            taken = m_lock.tryLock(0);
     }
+    if (!taken) {
+        m_cannotSave = true;
+        qWarning("calc: cannot lock %s, history and memory are not saved this time", qPrintable(m_dir));
+        emit saveFailedChanged();
+        return false;
+    }
+    m_writable = true;
+    // What the other calc wrote last; an unreadable file is moved aside now,
+    // as at any start.
+    load();
+    if (m_cannotSave)
+        emit saveFailedChanged();
+    watchForRaise();
+    return m_writable;
 }
 
 // Qt asks whether the process in a lock is alive only when the lock names

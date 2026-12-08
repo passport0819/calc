@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "calcengine.h"
@@ -1511,12 +1512,38 @@ QJsonObject Notepad::readSettings(bool *ok) const {
 // the next start and keeps the AI off, instead of a missing file that
 // would mean the default. So it gets a second name (a hard link, which
 // needs no permission to read it), or a copy where links are not possible.
+//
+// A settings file that is a link (dotfiles kept elsewhere): QSaveFile
+// replaces the file the link points to, so that file gets the second name;
+// a second name of the link itself would show the new file (audit R10). A
+// link to nothing (a volume not mounted) has nothing to keep. And a save
+// that keeps failing keeps the same unreadable file once, not again at
+// every try (audit R15).
 bool Notepad::moveSettingsAside() {
+    const QFileInfo settings(m_settingsPath);
+    const QString source = settings.isSymLink() ? settings.canonicalFilePath() : m_settingsPath;
+    if (source.isEmpty())
+        return true;
+    struct stat original {};
+    const bool known = ::stat(QFile::encodeName(source).constData(), &original) == 0;
+    QFile sourceFile(source);
+    const QByteArray content = sourceFile.open(QIODevice::ReadOnly) ? sourceFile.readAll() : QByteArray();
+    const QFileInfoList earlier = settings.absoluteDir().entryInfoList(
+        {settings.fileName() + QStringLiteral(".broken*")}, QDir::Files | QDir::System | QDir::Hidden);
+    for (const QFileInfo &kept : earlier) {
+        struct stat other {};
+        if (known && ::stat(QFile::encodeName(kept.absoluteFilePath()).constData(), &other) == 0
+            && other.st_dev == original.st_dev && other.st_ino == original.st_ino)
+            return true;
+        QFile keptFile(kept.absoluteFilePath());
+        if (sourceFile.isOpen() && keptFile.open(QIODevice::ReadOnly) && keptFile.readAll() == content)
+            return true;
+    }
     QString target = m_settingsPath + QStringLiteral(".broken");
     if (QFileInfo::exists(target) || QFileInfo(target).isSymLink())
         target += QDateTime::currentDateTime().toString(QStringLiteral("-yyyyMMdd-HHmmss-zzz"));
-    if (::link(QFile::encodeName(m_settingsPath).constData(), QFile::encodeName(target).constData()) != 0
-        && !QFile::copy(m_settingsPath, target)) {
+    if (::link(QFile::encodeName(source).constData(), QFile::encodeName(target).constData()) != 0
+        && !QFile::copy(source, target)) {
         qWarning("calc: %s is unreadable and cannot be moved aside, settings are not saved",
                  qPrintable(m_settingsPath));
         return false;

@@ -147,8 +147,41 @@ bool noMoney(const QString &unit) {
     return !euros.ok && euros.error.startsWith(QLatin1String("Cannot convert"));
 }
 
+// The answer with every operator and function calc reads as a word or
+// another sign (FreeText::translate: "durch", "geteilt durch", "÷", ":",
+// "mal", "×", "minus", "−", "hoch", "**", "Betrag") written as the symbol
+// the checks below look for, so no spelling slips past them (audit R06).
+// Only for the checks: what is calculated stays as the model wrote it.
+QString symbolic(QString expression) {
+    const auto word = [](const char *alternatives) {
+        return QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{N}_])(?:%1)(?![\\p{L}\\p{N}_])").arg(QLatin1String(alternatives)),
+                                  QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    };
+    static const QRegularExpression divide = word("(?:geteilt|dividiert|divided)(?:\\s+(?:durch|by))?|durch");
+    static const QRegularExpression times = word("(?:multipliziert|multiplied)(?:\\s+(?:mit|by))?|mal|times");
+    static const QRegularExpression minus = word("minus|weniger");
+    static const QRegularExpression plus = word("plus|und");
+    static const QRegularExpression power = word("hoch");
+    static const QRegularExpression absolute = word("betrag");
+    expression.replace(divide, QStringLiteral("/"));
+    expression.replace(times, QStringLiteral("*"));
+    expression.replace(minus, QStringLiteral("-"));
+    expression.replace(plus, QStringLiteral("+"));
+    expression.replace(power, QStringLiteral("^"));
+    expression.replace(absolute, QStringLiteral("abs"));
+    expression.replace(QStringLiteral("**"), QStringLiteral("^"));
+    for (const QChar c : {QChar(0x00F7), QChar(u':')})
+        expression.replace(c, QLatin1Char('/'));
+    for (const QChar c : {QChar(0x00D7), QChar(0x00B7), QChar(0x22C5)})
+        expression.replace(c, QLatin1Char('*'));
+    for (const QChar c : {QChar(0x2212), QChar(0x2013)})
+        expression.replace(c, QLatin1Char('-'));
+    return expression;
+}
+
 // A percent divided by 100 a second time in the same product.
-bool percentTwice(const QString &expression) {
+bool percentTwice(const QString &written) {
+    const QString expression = symbolic(written);
     // "100%" is 1: a model that writes it meant "* 100" ("(N2 - N1) / N1 * 100%").
     static const QRegularExpression hundredPercent(QStringLiteral("(?<![\\d.])100\\s*(?:%|(?:percent|pct|prozent)\\b)"),
                                                    QRegularExpression::CaseInsensitiveOption);
@@ -353,7 +386,8 @@ QString withoutDivisors(QString term, bool *year) {
 // by calc. How the money is spelled does not matter: only an amount that
 // is clearly no money ("N1 km / 1 year", "N1 MWh / Jahr") may be divided
 // by a year (clearlyNoMoney).
-bool moneyPerYear(const QString &expression) {
+bool moneyPerYear(const QString &written) {
+    const QString expression = symbolic(written);
     static const QRegularExpression to(QStringLiteral("\\bto\\b"));
     QString calculated = expression, target;
     const QRegularExpressionMatch conversion = to.match(expression);
@@ -1306,6 +1340,15 @@ bool discountComesOff(const QString &expression, const QString &d, const QString
     return equals(QStringLiteral("stripunits((%1) - (%2)) / (stripunits(%3) * %4 / 100)").arg(full, off, typed).arg(percent), 1);
 }
 
+// Text from the model or the server that goes on the screen: "<" and ">"
+// become look-alikes, so no label can read it as markup (audit R01: an
+// <img> in an answer would be loaded from the net).
+QString withoutMarkup(QString text) {
+    text.replace(QLatin1Char('<'), QChar(0x2039));
+    text.replace(QLatin1Char('>'), QChar(0x203A));
+    return text;
+}
+
 } // namespace
 
 Masked mask(const QString &line, const QStringList &names) {
@@ -1491,7 +1534,8 @@ QString unmask(const QString &expression, const QStringList &numbers, QString *e
     return out.trimmed();
 }
 
-bool signsKept(const QString &maskedLine, const QString &expression, const QStringList &names, QString *error) {
+bool signsKept(const QString &maskedLine, const QString &written, const QStringList &names, QString *error) {
+    const QString expression = symbolic(written);
     // Placeholders that a minus stands before in the line, with no operand
     // before the minus: "Kontostand -N1 Euro", "−N1 Grad". mask() leaves
     // the sign in the wording, so the model can drop it unseen.
@@ -1937,7 +1981,7 @@ Parsed parseReply(const QByteArray &body, Options::Form form, const QStringList 
         p.cost = cost.toDouble();
     const QJsonArray choices = root.value("choices").toArray();
     if (choices.isEmpty()) {
-        p.error = root.contains("error") ? root.value("error").toObject().value("message").toString()
+        p.error = root.contains("error") ? withoutMarkup(root.value("error").toObject().value("message").toString())
                                          : QStringLiteral("no choices in answer");
         if (p.error.isEmpty())
             p.error = QStringLiteral("error without message");
@@ -1953,7 +1997,7 @@ Parsed parseReply(const QByteArray &body, Options::Form form, const QStringList 
     const QJsonObject o = inner.object();
     if (!inner.isObject() || !o.value("understood").isBool() || !o.value("expression").isString()
         || (form == Options::Convert && (!o.value("from").isString() || !o.value("to").isString()))) {
-        p.error = QStringLiteral("answer not in the agreed form: %1").arg(content.left(120).simplified());
+        p.error = QStringLiteral("answer not in the agreed form: %1").arg(withoutMarkup(content.left(120).simplified()));
         return p;
     }
     p.ok = true;
@@ -2038,6 +2082,18 @@ AiClient::AiClient(const QUrl &endpoint, QObject *parent)
             emit answered(m_asked, a);
         }
     });
+}
+
+void AiClient::setKey(const QString &key) {
+    if (key == m_key)
+        return;
+    m_key = key;
+    // The last request's header holds the old key.
+    m_request = QNetworkRequest();
+    // A request under way, or one waiting to be tried again after "too
+    // many requests" (the timer runs from ask() to its answer).
+    if (m_timer.isActive())
+        ask(m_asked, m_names);
 }
 
 void AiClient::cancel() {
@@ -2177,6 +2233,7 @@ void AiClient::finish(QNetworkReply *reply) {
     }
     if (a.detail.isEmpty())
         a.detail = describe(a.status);
+    a.detail = Ai::withoutMarkup(a.detail);
     emit answered(m_asked, a);
 }
 

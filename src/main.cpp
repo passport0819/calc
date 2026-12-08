@@ -180,6 +180,9 @@ int main(int argc, char *argv[]) {
         qInfo("calc: already running (process %lld), bringing it to the front", other);
         return 0;
     }
+    // No other calc runs, but this one may have found the lock taken as it
+    // started (the one before still closing): it takes it now, so it saves.
+    session.retakeLock();
 
     session.attachNotepad(&notepad);
     session.attachSheets(&sheets);

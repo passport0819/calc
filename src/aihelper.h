@@ -204,7 +204,10 @@ public:
     // endpoint: OpenRouter's chat completions unless a test gives its own.
     explicit AiClient(const QUrl &endpoint = {}, QObject *parent = nullptr);
 
-    void setKey(const QString &key) { m_key = key; }
+    // A new key also takes over a request under way (audit R03): it is
+    // asked again with the new key, or answered NoKey when the key was
+    // removed; the old key is never sent again.
+    void setKey(const QString &key);
     bool hasKey() const { return !m_key.isEmpty(); }
     void setOptions(const Ai::Options &options) { m_options = options; }
     const Ai::Options &options() const { return m_options; }

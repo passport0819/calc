@@ -106,6 +106,14 @@ public:
     // The process id of the calc that holds the lock, or 0 when this one
     // holds it (or nobody could be found).
     qint64 otherInstance() const;
+    // Audit R05: called when otherInstance() found no other calc although
+    // this one could not take the lock at its start (the calc before it was
+    // still closing, or a lock file without a process id was left by a calc
+    // that died while starting). Takes the lock now and reads the file
+    // again, which the other calc may have written last; from then on this
+    // calc saves. A lock somebody still holds is never taken: then this calc
+    // says that it cannot save (saveFailed()). True when this calc saves.
+    bool retakeLock();
     // Asks the calc that holds the lock in stateDir to come to the front.
     static bool requestRaise(const QString &stateDir = {});
     static QString stateDirectory(const QString &stateDir = {});
@@ -123,6 +131,7 @@ private:
     bool moveAside();
     void checkRaiseRequest();
     bool takeOverForeignLock();
+    void watchForRaise();
 
     CalcEngine *m_calc;
     ProgrammerEngine *m_programmer;
