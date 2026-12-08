@@ -37,6 +37,87 @@ Item {
         list.contentY = Math.min(list.contentY + offset, end)
     }
 
+    // Whether an entry can be put back here: a notepad result with a unit
+    // ("18.5 L") goes back into the notepad only.
+    function recallable(entry) {
+        return entry !== undefined && !calc.error && (session.mode === "standard" || entry.recallable !== false)
+    }
+
+    // Puts an entry back: into the notepad's text in Standard mode, else on
+    // the display.
+    function recall(index) {
+        if (session.mode === "standard")
+            notepad.insertHistory(index)
+        else
+            calc.recallHistory(index)
+        root.recalled()
+    }
+
+    // R22: the keyboard into the list (Ctrl+Shift+H), on the newest entry.
+    function takeKeyboard() {
+        keyboard.chosen = 0
+        keyboard.forceActiveFocus()
+        if (list.count > 0)
+            list.positionViewAtIndex(0, ListView.Contain)
+    }
+
+    // R22: where the keyboard is while the list has it. It carries the entry
+    // chosen as its name, so a screen reader reads it out, and hands every
+    // key to the window's key handler first, which gives the list's keys
+    // back to handleListKey() and sends the rest on to the number.
+    Item {
+        id: keyboard
+        objectName: "historyKeys"
+        anchors.fill: list
+        readonly property bool listKeys: true
+        property int chosen: 0
+        readonly property var entry: chosen >= 0 && chosen < list.count ? calc.history[chosen] : undefined
+        Accessible.role: Accessible.List
+        Accessible.name: entry !== undefined
+                         ? qsTr("History, %1 of %2: %3 %4").arg(chosen + 1).arg(list.count).arg(entry.expression).arg(entry.result)
+                         : qsTr("History, empty")
+        Accessible.description: qsTr("Up and Down choose, Enter puts the entry back, Delete deletes it, Esc goes back")
+        Accessible.focusable: true
+        // The window (Main.qml), typed loosely: its functions are its own.
+        readonly property var window: ApplicationWindow.window
+        Keys.forwardTo: window?.typingTarget ? [window.typingTarget] : []
+
+        function choose(index) {
+            chosen = Math.max(0, Math.min(list.count - 1, index))
+            if (list.count > 0)
+                list.positionViewAtIndex(chosen, ListView.Contain)
+        }
+
+        function handleListKey(event) {
+            if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier)
+                return false
+            switch (event.key) {
+            case Qt.Key_Up: choose(chosen - 1); return true
+            case Qt.Key_Down: choose(chosen + 1); return true
+            case Qt.Key_PageUp: choose(chosen - 5); return true
+            case Qt.Key_PageDown: choose(chosen + 5); return true
+            case Qt.Key_Home: choose(0); return true
+            case Qt.Key_End: choose(list.count - 1); return true
+            case Qt.Key_Return:
+            case Qt.Key_Enter:
+            case Qt.Key_Space:
+                if (!event.isAutoRepeat && root.recallable(entry)) {
+                    root.recall(chosen)
+                    keyboard.window.keyTarget().forceActiveFocus()
+                }
+                return true
+            case Qt.Key_Delete:
+                if (!event.isAutoRepeat && entry !== undefined) {
+                    root.deleteEntry(chosen)
+                    choose(chosen)
+                }
+                return true
+            default:
+                return false
+            }
+        }
+    }
+
     ListView {
         id: list
         objectName: "historyList"
@@ -44,6 +125,7 @@ Item {
         anchors.bottomMargin: clearKey.height + 8
         clip: true
         model: calc.history
+        onCountChanged: keyboard.chosen = Math.max(0, Math.min(keyboard.chosen, count - 1))
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         FastWheel { view: list; row: list.count > 0 ? list.contentHeight / list.count : 40 }
@@ -81,6 +163,9 @@ Item {
                 color: entry.down ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.pressedFillAlpha)
                      : rowHover.hovered ? Qt.rgba(theme.controlColor.r, theme.controlColor.g, theme.controlColor.b, theme.hoverFillAlpha)
                      : "transparent"
+                // R22: the entry the keyboard has chosen.
+                border.width: keyboard.activeFocus && row.index === keyboard.chosen ? Math.max(2, theme.borderWidth) : 0
+                border.color: theme.accent
             }
 
             AbstractButton {
@@ -97,7 +182,7 @@ Item {
                 hoverEnabled: true
                 // A notepad result with a unit ("18.5 L") goes back into the
                 // notepad only; Scientific's display holds plain numbers.
-                enabled: !calc.error && (session.mode === "standard" || row.modelData.recallable !== false)
+                enabled: root.recallable(row.modelData)
                 padding: 8
                 leftPadding: 4
                 Accessible.role: Accessible.Button
@@ -140,14 +225,7 @@ Item {
                     }
                 }
 
-                onClicked: {
-                    // In Standard mode the result goes into the notepad's text.
-                    if (session.mode === "standard")
-                        notepad.insertHistory(row.index)
-                    else
-                        calc.recallHistory(row.index)
-                    root.recalled()
-                }
+                onClicked: root.recall(row.index)
             }
 
             CalcKey {
@@ -178,6 +256,10 @@ Item {
     // closes the menu, and "Delete" checks the entry before it deletes.
     Menu {
         id: entryMenu
+        objectName: "historyEntryMenu"
+        // R45: named for a screen reader, as the other menus are.
+        title: qsTr("History entry")
+        contentItem: MenuList { menu: entryMenu }
         property int index: -1
         property string entry: ""
         padding: 4

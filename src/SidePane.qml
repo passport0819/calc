@@ -15,6 +15,10 @@ Item {
 
     signal recalled()
 
+    // R22: the lists, for the keyboard (Ctrl+Shift+H, Ctrl+Shift+M).
+    readonly property alias historyList: historyList
+    readonly property alias memoryList: memoryList
+
     Row {
         id: tabs
         anchors.left: parent.left
@@ -39,6 +43,8 @@ Item {
                 height: tabs.height
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.t
+                // R46: a screen reader hears which tab is open.
+                Accessible.selected: current
                 onClicked: pane.tab = modelData.id
                 contentItem: Item {
                     Label {
@@ -67,6 +73,7 @@ Item {
     }
 
     HistoryList {
+        id: historyList
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: tabs.bottom
@@ -77,6 +84,7 @@ Item {
     }
 
     MemoryList {
+        id: memoryList
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: tabs.bottom
