@@ -2,6 +2,7 @@
 
 #include <QAccessible>
 #include <QFontMetricsF>
+#include <QScopeGuard>
 
 #include "testregistry.h"
 #include "uiwindow.h"
@@ -217,6 +218,9 @@ private slots:
                                    stored = key;
                                    return true;
                                });
+        // The callbacks hold references to this function's locals: they go
+        // with it, also when a check fails and the test returns early.
+        const auto forgetKeyStore = qScopeGuard([this] { m_notepad->setKeyStore({}, {}); });
         QObject *dialog = m_root->findChild<QObject *>("aiSettings");
         QVERIFY(dialog);
         QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
@@ -259,7 +263,6 @@ private slots:
         QTRY_VERIFY2(joined().contains("removed"), qPrintable(joined()));
         QVERIFY(!m_notepad->aiHasKey());
         closePopups();
-        m_notepad->setKeyStore({}, {});
     }
 
     // R37: copying and saving with results, and opening a file, are said.

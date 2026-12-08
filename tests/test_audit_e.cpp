@@ -198,6 +198,59 @@ private slots:
         unfocus();
     }
 
+    // Review of PR #9: a bit clicked while the keypad has the keyboard is
+    // the bit the ring shows and the next Space toggles, not the one the
+    // arrows had reached before.
+    void programmerBitClickMovesKeyboardBit() {
+        setMode("programmer");
+        m_programmer->press("C");
+        unfocus();
+        QVERIFY2(tabTo("key_bitpad"), qPrintable(focusName()));
+        press(Qt::Key_Space);
+        QTRY_VERIFY(find("key_bit0"));
+        QVERIFY2(tabTo("bitGrid"), qPrintable(focusName()));
+        QVERIFY(!ringOf(find("key_bit5")));
+        clickKey("bit5");
+        QCOMPARE(m_programmer->dec(), QString("32"));
+        QCOMPARE(focusName(), QString("bitGrid"));
+        QVERIFY(ringOf(find("key_bit5")));
+        QVERIFY2(focusAccessibleName().contains("Bit 5"), qPrintable(focusAccessibleName()));
+        press(Qt::Key_Space);
+        QCOMPARE(m_programmer->dec(), QString("0"));
+        QVERIFY2(tabTo("key_fullpad"), qPrintable(focusName()));
+        press(Qt::Key_Return);
+        QTRY_VERIFY(find("key_7"));
+        m_programmer->press("C");
+        unfocus();
+    }
+
+    // Review of PR #9: the open shift flyout takes only the unmodified
+    // arrows, Space and Enter; Shift+Enter still evaluates, as it does with
+    // the flyout closed, and Shift+arrows move nothing in it.
+    void programmerShiftFlyoutLeavesModifiedKeys() {
+        setMode("programmer");
+        m_programmer->press("C");
+        m_programmer->setShiftMode("arithmetic");
+        unfocus();
+        type("5+3");
+        QVERIFY2(tabTo("key_bitshift"), qPrintable(focusName()));
+        press(Qt::Key_Space);
+        QTRY_VERIFY(find("key_shift_logical"));
+        press(Qt::Key_Down, Qt::ShiftModifier);
+        press(Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(m_programmer->shiftMode(), QString("arithmetic"));
+        QCOMPARE(m_programmer->dec(), QString("8"));
+        QVERIFY(find("key_shift_logical"));
+        // The unmodified keys still choose, from the first entry.
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QTRY_VERIFY(!overlayBusy());
+        QCOMPARE(m_programmer->shiftMode(), QString("logical"));
+        m_programmer->press("C");
+        m_programmer->setShiftMode("arithmetic");
+        unfocus();
+    }
+
     // R25: F6 switches the field typed into, wherever the keyboard is on
     // the converter page, and says which one it is now.
     void converterFieldSwitchByKeyboard() {

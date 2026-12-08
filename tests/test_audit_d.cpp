@@ -92,9 +92,12 @@ class AuditDUiTests : public UiWindow {
         settle();
         QVERIFY(m_session->saveFailed());
     }
-    void repairSaving() {
+    void restorePermissions() {
         QFile::setPermissions(m_dir.filePath("state"),
                               QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+    }
+    void repairSaving() {
+        restorePermissions();
         QVERIFY(m_session->flush());
         settle();
         s_warnings.removeIf([](const QString &w) { return w.contains("cannot save"); });
@@ -126,7 +129,14 @@ private slots:
         s_events.clear();
     }
 
-    void cleanup() { endTest(); }
+    // A test that failed between breakSaving() and repairSaving() must not
+    // leave the session unsaveable for every test after it.
+    void cleanup() {
+        restorePermissions();
+        if (m_session && m_session->saveFailed())
+            m_session->flush();
+        endTest();
+    }
 
     // R12: closing while the AI settings are open and the session cannot be
     // saved: the question keeps the keyboard, Esc answers it first.
@@ -359,16 +369,38 @@ private slots:
         press(Qt::Key_Escape);
     }
 
-    // R31: Alt+0 opens the navigation pane at the current mode, from a mode
-    // without tab stops, and closes it again.
+    // R31: Alt+0 opens the navigation pane at the current mode, from every
+    // mode (with the keyboard where entering the mode puts it: the notepad,
+    // a finance field, the key handler), and closes it again.
     void r31AltZeroOpensNavigation() {
-        press(Qt::Key_0, Qt::AltModifier);
-        QTRY_VERIFY(shown("navigation"));
-        QTRY_VERIFY2(focusAccessibleName().contains("Simple"), qPrintable(focusAccessibleName()));
-        press(Qt::Key_0, Qt::AltModifier);
-        QTRY_VERIFY(!shown("navigation"));
-        QTRY_VERIFY(!overlayBusy());
-        QCOMPARE(mode(), QString("simple"));
+        const int length = m_converter->categories().indexOf("Length");
+        QVERIFY(length >= 0);
+        const struct {
+            const char *mode;
+            int category;
+            const char *entry;
+        } modes[] = {
+            {"simple", -1, "Simple"},
+            {"standard", -1, "Standard"},
+            {"scientific", -1, "Scientific"},
+            {"programmer", -1, "Programmer"},
+            {"date", -1, "Date calculation"},
+            {"finance", -1, "Finance"},
+            {"converter", length, "Length"},
+        };
+        for (const auto &m : modes) {
+            setMode(m.mode, m.category);
+            QCOMPARE(mode(), QString(m.mode));
+            press(Qt::Key_0, Qt::AltModifier);
+            QTRY_VERIFY2(shown("navigation"), m.mode);
+            QTRY_VERIFY2(focusAccessibleName().contains(m.entry) && focusAccessibleName().contains("current"),
+                         qPrintable(QString(m.mode) + ": " + focusAccessibleName()));
+            press(Qt::Key_0, Qt::AltModifier);
+            QTRY_VERIFY2(!shown("navigation"), m.mode);
+            QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
+            QCOMPARE(mode(), QString(m.mode));
+        }
+        setMode("simple");
     }
 
     // R32: a failed save is said, and the note says what it means.

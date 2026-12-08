@@ -130,7 +130,13 @@ Item {
         // Audit R48: the same sentence for another calculation (another
         // sheet, the line typed anew) is said again.
         const key = notepad.currentSheet + ":" + line + ":" + (String(notepad.text).split("\n")[line] || "") + "|" + text
-        if (text === "" || key === lastSpoken)
+        // Review (cubic): a line that settled with nothing to say (emptied)
+        // ends the calculation; the same line typed again is said again.
+        if (text === "") {
+            lastSpoken = ""
+            return
+        }
+        if (key === lastSpoken)
             return
         lastSpoken = key
         editor.Accessible.announce(text)
@@ -754,6 +760,7 @@ Item {
         }
         Timer {
             id: templateSettled
+            objectName: "templateSettled"
             interval: 700
             onTriggered: templatePicker.sayMarked()
         }
@@ -766,7 +773,12 @@ Item {
             filter()
             templateFilter.forceActiveFocus()
         }
-        onClosed: editor.forceActiveFocus()
+        // Review (cubic): a search that has not settled yet is not said
+        // once the picker has closed or a template was taken.
+        onClosed: {
+            templateSettled.stop()
+            editor.forceActiveFocus()
+        }
 
         background: Rectangle {
             objectName: "templateBox"

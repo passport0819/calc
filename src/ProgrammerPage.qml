@@ -63,6 +63,8 @@ Item {
     // Audit R23: the keys of the open shift flyout. The arrows move between
     // the modes, Space or Enter picks the marked one, Tab and Shift+Tab
     // close it and go on from its button; true when the key was for it.
+    // Only the unmodified keys are its own: Shift+Enter still evaluates and
+    // other modified keys go on to the window's key handler.
     function shiftFlyoutKey(event) {
         const key = event.key
         if (key === Qt.Key_Tab || key === Qt.Key_Backtab) {
@@ -70,6 +72,8 @@ Item {
             shiftButton.nextItemInFocusChain(key === Qt.Key_Tab).forceActiveFocus(Qt.TabFocusReason)
             return true
         }
+        if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier)
+            return false
         if (key === Qt.Key_Down || key === Qt.Key_Right) {
             markedShift = Math.min(shiftModes.length - 1, markedShift + 1)
             return true

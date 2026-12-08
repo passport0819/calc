@@ -229,7 +229,7 @@ are open they have the keyboard.
 | `R` `@` `Q` | 1/x, square root, square (Simple, Scientific) |
 | `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Simple, Scientific, Programmer) |
 | `Ctrl+H` | History (Standard, Simple, Scientific) |
-| `Ctrl+Shift+H` | History with the keyboard in it: `↑` `↓` choose, `Enter` puts the entry back, `Delete` deletes it, `Esc` goes back; other keys still reach the number (Standard, Simple, Scientific) |
+| `Ctrl+Shift+H` | History with the keyboard in it: `↑` `↓` choose, `Enter` puts the entry back, `Delete` deletes it, `Esc` goes back; other keys still reach the number in Simple and Scientific, while in Standard a typed character goes back into the notepad's text (from the side pane; the narrow window's history sheet takes no typing) (Standard, Simple, Scientific) |
 | `Ctrl+Shift+M` | Memory with the keyboard in it: `↑` `↓` choose, `Enter` recalls, `Delete` clears, `Ctrl+P`/`Ctrl+Q` add to and subtract from the value chosen (Standard, Simple, Scientific, Programmer) |
 | `Alt+0` | The navigation pane (Converter, AI for sentences, Keep on top), from every mode; again closes it |
 | `Ctrl+O` | Open a text or Markdown file as a new sheet (Standard) |

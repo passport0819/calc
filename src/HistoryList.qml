@@ -56,6 +56,7 @@ Item {
     // R22: the keyboard into the list (Ctrl+Shift+H), on the newest entry.
     function takeKeyboard() {
         keyboard.chosen = 0
+        keyboard.remember()
         keyboard.forceActiveFocus()
         if (list.count > 0)
             list.positionViewAtIndex(0, ListView.Contain)
@@ -86,6 +87,38 @@ Item {
             chosen = Math.max(0, Math.min(list.count - 1, index))
             if (list.count > 0)
                 list.positionViewAtIndex(chosen, ListView.Contain)
+        }
+
+        // Review (cubic): the entry chosen, not only its place. A calculation
+        // can come in while the list has the keyboard (typed keys still reach
+        // the number; an AI answer arrives late in Standard). New entries go
+        // in at the top and push the chosen one down, so the choice follows
+        // it there; after a delete the next entry takes its place as before.
+        property string chosenKey: ""
+        property int knownCount: 0
+        function remember() {
+            const history = calc.history
+            chosenKey = chosen >= 0 && chosen < history.length ? JSON.stringify(history[chosen]) : ""
+            knownCount = history.length
+        }
+        onChosenChanged: remember()
+        function follow() {
+            const history = calc.history
+            if (chosenKey !== "" && history.length >= knownCount
+                    && !(chosen < history.length && JSON.stringify(history[chosen]) === chosenKey)) {
+                for (let i = chosen + 1; i < history.length; ++i) {
+                    if (JSON.stringify(history[i]) === chosenKey) {
+                        chosen = i
+                        break
+                    }
+                }
+            }
+            chosen = Math.max(0, Math.min(chosen, history.length - 1))
+            remember()
+        }
+        Connections {
+            target: calc
+            function onHistoryChanged() { keyboard.follow() }
         }
 
         function handleListKey(event) {

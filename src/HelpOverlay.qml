@@ -68,7 +68,7 @@ Popup {
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
             ["Ctrl+H", qsTr("History")],
-            ["Ctrl+Shift+H", qsTr("History with the keyboard: ↑ ↓ choose, Enter puts the entry back, Delete deletes it, Esc goes back; other keys still type")],
+            ["Ctrl+Shift+H", qsTr("History with the keyboard: ↑ ↓ choose, Enter puts the entry back, Delete deletes it, Esc goes back; in the side pane a typed character goes back into the notepad, the narrow window's history sheet takes no typing")],
             ["Ctrl+Shift+M", qsTr("Memory with the keyboard: ↑ ↓ choose, Enter recalls, Delete clears, Ctrl+P / Ctrl+Q add to / subtract from the value chosen, Esc goes back")],
             ["calc --eval", qsTr("In a terminal: calc --eval \"100 € in USD\" prints the result without a window; calc --quick asks in the Omarchy menu, shows the result and copies it when you choose it")]
         ]},
