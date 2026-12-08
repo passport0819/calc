@@ -39,9 +39,11 @@ Popup {
     readonly property var sections: [
         {title: qsTr("Everywhere"), rows: [
             ["Alt+1 … Alt+6", qsTr("Standard, Scientific, Programmer, Date calculation, Finance, Simple")],
-            ["F1", qsTr("This list (? too, except in the notepad, where it is typed)")],
+            // The keys of this list are pinned by UiTests::helpSaysOnlyWhatIsTrue:
+            // Alt+0 and the scroll keys are told in the rows' texts.
+            ["F1", qsTr("This list (? too, except in the notepad, where it is typed); ↑ ↓, PgUp/PgDn, Home and End scroll it")],
             ["F10", qsTr("The ⋯ menu of the sheet or list: copy or save with results, rename, close; arrows and Enter choose")],
-            ["Esc", qsTr("Close a menu or this list")]
+            ["Esc", qsTr("Close a menu or this list. Alt+0 opens or closes the navigation pane (converter, AI for sentences, Keep on top); arrows and Enter choose there")]
         ]},
         {title: qsTr("Standard (notepad)"), rows: [
             [qsTr("Type"), qsTr("A calculation per line, German or English: 5 kg in lb, 19 % von 340")],
@@ -54,6 +56,7 @@ Popup {
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
             ["Menu / Shift+F10", qsTr("The same menu for the result of the line with the cursor")],
             ["F6", qsTr("When calc asks what something means: to the answers under the notepad; ← → or Tab choose, Enter or Space answers (and ticks “always”), Esc or F6 goes back to the text")],
+            ["F6", qsTr("With no question open: to the buttons of the info bar above the notepad (Use AI line, ask again, remembered answers); Esc or F6 goes back")],
             ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, open a file, insert a formula template (price per unit, VAT, tip, …), or reopen a closed sheet")],
             ["Ctrl+O", qsTr("Opens a text or Markdown file (up to 1 MiB) as a new sheet; results calc saved in it are left out. Its lines go to the AI only once you change them")],
             ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has text); double-click a tab to rename it")],
@@ -65,6 +68,8 @@ Popup {
             ["Ctrl+C / Ctrl+V / Ctrl+Z", qsTr("Copy, paste, undo text")],
             ["# …", qsTr("A comment; a line without numbers is a note")],
             ["Ctrl+H", qsTr("History")],
+            ["Ctrl+Shift+H", qsTr("History with the keyboard: ↑ ↓ choose, Enter puts the entry back, Delete deletes it, Esc goes back; other keys still type")],
+            ["Ctrl+Shift+M", qsTr("Memory with the keyboard: ↑ ↓ choose, Enter recalls, Delete clears, Ctrl+P / Ctrl+Q add to / subtract from the value chosen, Esc goes back")],
             ["calc --eval", qsTr("In a terminal: calc --eval \"100 € in USD\" prints the result without a window; calc --quick asks in the Omarchy menu, shows the result and copies it when you choose it")]
         ]},
         {title: qsTr("Simple"), rows: [
@@ -76,7 +81,9 @@ Popup {
             ["%", qsTr("Percent")],
             ["R  @  Q", qsTr("1/x, square root, square")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC (shared with Scientific)")],
-            ["Ctrl+H / Ctrl+Shift+D", qsTr("History (shared with Scientific) / clear history")],
+            // The rows of this list are pinned by SimpleUiTests::helpNamesSimple;
+            // the keyboard's way into the lists is told here.
+            ["Ctrl+H / Ctrl+Shift+D", qsTr("History (shared with Scientific) / clear history; Ctrl+Shift+H and Ctrl+Shift+M: history and memory with the keyboard, as in Scientific")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
         ]},
         {title: qsTr("Scientific"), rows: [
@@ -103,6 +110,8 @@ Popup {
             ["F3 F4 F5", qsTr("Degrees, radians, gradians")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
             ["Ctrl+H / Ctrl+Shift+D", qsTr("History / clear history")],
+            ["Ctrl+Shift+H", qsTr("History with the keyboard: ↑ ↓ choose, Enter puts the entry back, Delete deletes it, Esc goes back; other keys still type")],
+            ["Ctrl+Shift+M", qsTr("Memory with the keyboard: ↑ ↓ choose, Enter recalls, Delete clears, Ctrl+P / Ctrl+Q add to / subtract from the value chosen, Esc goes back")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
         ]},
         {title: qsTr("Programmer"), rows: [
@@ -118,6 +127,7 @@ Popup {
             [". \\", qsTr("NAND, NOR")],
             ["< >", qsTr("Shift left, shift right")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
+            ["Ctrl+Shift+M", qsTr("Memory with the keyboard: ↑ ↓ choose, Enter recalls, Delete clears, Ctrl+P / Ctrl+Q add to / subtract from the value chosen, Esc goes back")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
         ]},
         {title: qsTr("Converter"), rows: [
@@ -153,11 +163,35 @@ Popup {
             ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has calculations; not in the converter); double-click a tab to rename it")],
             ["Ctrl+Shift+T", qsTr("Brings back the sheet closed last, while calc is open (not in the converter)")],
             ["Ctrl+PgUp / Ctrl+PgDn", qsTr("The sheet before / the next sheet; every mode but the converter has its own sheets")],
-            [qsTr("Right-click"), qsTr("On a calculation in the list: copy it or delete it")]
+            [qsTr("Right-click"), qsTr("On a calculation in the list: copy it or delete it")],
+            [qsTr("F10, Go to the calculations"), qsTr("The keyboard on the list under the keypad: ↑ ↓ Home End choose, Menu or Shift+F10 opens Copy/Delete, Delete deletes, Esc or Tab closes")]
         ]}
     ]
 
+    // R28: the window's key handler hands the keys here while the help is
+    // open: the arrows, PgUp/PgDn, Home and End scroll the list.
+    function scrollKey(event) {
+        const view = helpView
+        const top = view.originY
+        const end = Math.max(top, view.originY + view.contentHeight - view.height)
+        const step = theme.fontSize * 3
+        const page = view.height * 0.9
+        let y = view.contentY
+        switch (event.key) {
+        case Qt.Key_Up: y -= step; break
+        case Qt.Key_Down: y += step; break
+        case Qt.Key_PageUp: y -= page; break
+        case Qt.Key_PageDown: y += page; break
+        case Qt.Key_Home: y = top; break
+        case Qt.Key_End: y = end; break
+        default: return false
+        }
+        view.contentY = Math.max(top, Math.min(end, y))
+        return true
+    }
+
     contentItem: Flickable {
+        id: helpView
         objectName: "helpContent"
         clip: true
         contentWidth: width

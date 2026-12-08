@@ -77,7 +77,10 @@ current Omarchy theme and following theme changes live.
 Enter, or once a notepad line or a Finance or Date value has settled), the
 keypad modes tell a reader where the keyboard is, popups take the keyboard
 and have names, toggles say whether they are on, and notepad questions and
-the "show as" menu work by keyboard (`F6`, `Menu` or `Shift+F10`). Tested
+the "show as" menu work by keyboard (`F6`, `Menu` or `Shift+F10`), and so do
+the history and memory lists (`Ctrl+Shift+H`, `Ctrl+Shift+M`) and the
+navigation pane (`Alt+0`). The converter says its result once it settles, a
+failed save is said. Tested
 through Qt's accessibility events, not yet with a real screen reader.
 Also said: a sheet switched to, a half-typed line as "so far", copying,
 saving and opening, and the template the arrows reach. Without a question,
@@ -226,8 +229,13 @@ are open they have the keyboard.
 | `R` `@` `Q` | 1/x, square root, square (Simple, Scientific) |
 | `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Simple, Scientific, Programmer) |
 | `Ctrl+H` | History (Standard, Simple, Scientific) |
+| `Ctrl+Shift+H` | History with the keyboard in it: `↑` `↓` choose, `Enter` puts the entry back, `Delete` deletes it, `Esc` goes back; other keys still reach the number (Standard, Simple, Scientific) |
+| `Ctrl+Shift+M` | Memory with the keyboard in it: `↑` `↓` choose, `Enter` recalls, `Delete` clears, `Ctrl+P`/`Ctrl+Q` add to and subtract from the value chosen (Standard, Simple, Scientific, Programmer) |
+| `Alt+0` | The navigation pane (Converter, AI for sentences, Keep on top), from every mode; again closes it |
 | `Ctrl+O` | Open a text or Markdown file as a new sheet (Standard) |
 | `F10` | The `⋯` menu of the sheet or list, without a mouse |
+| `F10`, "Go to the calculations" | The keyboard on the calculation list under the keypad: `↑` `↓` `Home` `End` choose, `Menu` or `Shift+F10` opens Copy/Delete, `Delete` deletes, `Esc` or `Tab` closes |
+| `F6` | In the notepad: to the answers of a question, or with no question open to the info bar's buttons (Use AI line, ask again, remembered answers); `Esc` or `F6` goes back |
 | `F`, `Shift+F` | The number as a fraction and back, its prime factors (Scientific) |
 | `Ctrl+Shift+D` | Clear the history (Simple, Scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Simple, Scientific, Programmer, Converter) |
@@ -237,7 +245,7 @@ are open they have the keyboard.
 | `Ctrl+Shift+T` | Bring back the sheet closed last, while calc is open (every mode but the converter) |
 | `Ctrl+Enter`, `Enter` | Add the calculation shown to the list (Date calculation, Finance, Converter; `Enter` where no field or list takes it) |
 | `Ctrl+Shift+Backspace` | Clear the fields of the calculation shown (Finance) |
-| `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
+| `F1` or `?` | All shortcuts (`?` is typed in the notepad); the arrows, `PgUp`/`PgDn`, `Home`/`End` scroll the list |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |
 

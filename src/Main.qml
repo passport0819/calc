@@ -95,6 +95,24 @@ ApplicationWindow {
 
     // Opens History or Memory: in the side pane when there is room, else in
     // the sheet from the bottom. Asking again for the open sheet closes it.
+    // R22: History or Memory with the keyboard in it (Ctrl+Shift+H,
+    // Ctrl+Shift+M): the list opens as showList() opens it and takes the
+    // keyboard; the arrows choose, Esc goes back. Other keys still reach
+    // the number.
+    function focusList(tab) {
+        let list
+        if (paneShown) {
+            sidePane.tab = tab
+            list = sidePane.shownTab === "history" ? sidePane.historyList : sidePane.memoryList
+        } else {
+            sheet.tab = tab
+            if (!sheet.opened)
+                sheet.open()
+            list = tab === "history" ? sheetHistory : sheetMemory
+        }
+        list.takeKeyboard()
+    }
+
     function showList(tab) {
         if (paneShown) {
             sidePane.tab = tab
@@ -109,8 +127,9 @@ ApplicationWindow {
     }
 
     function closeTopPopup() {
-        if (aiSettings.visible) { aiSettings.close(); return true }
+        // R12: the question before closing opens over the AI settings.
         if (unsavedClose.visible) { unsavedClose.close(); return true }
+        if (aiSettings.visible) { aiSettings.close(); return true }
         if (displayMenu.visible) { displayMenu.close(); return true }
         if (help.visible) { help.close(); return true }
         if (navigation.visible) { navigation.close(); return true }
@@ -122,7 +141,9 @@ ApplicationWindow {
 
     function insideDialog(item) {
         for (let p = item; p; p = p.parent) {
-            if (p === aiSettings.contentItem)
+            // R12: or the question before closing, which can open over them
+            // (the keyboard may be on the popup itself, around its content).
+            if (p === aiSettings.contentItem || p === unsavedClose.contentItem.parent)
                 return true
         }
         return false
@@ -168,6 +189,10 @@ ApplicationWindow {
             return
         // 0.15.0: the answers to the notepad's question, reached with F6.
         if (item && item.questionKey === true && mode === "standard" && !aiSettings.visible)
+            return
+        // R22: the side pane's history or memory list, reached with
+        // Ctrl+Shift+H or Ctrl+Shift+M (the sheet's lies in the overlay).
+        if (item && item.listKeys === true && paneShown && !aiSettings.visible)
             return
         target.forceActiveFocus()
     }
@@ -283,6 +308,36 @@ ApplicationWindow {
         enabled: win.calculatorMode && !win.dialogOpen && !help.visible && !navigation.visible
         onActivated: win.showList("history")
     }
+    // R22: the history or the memory list with the keyboard in it.
+    Shortcut {
+        sequence: "Ctrl+Shift+H"
+        context: Qt.ApplicationShortcut
+        enabled: win.calculatorMode && !win.dialogOpen && !help.visible && !navigation.visible
+        onActivated: win.focusList("history")
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+M"
+        context: Qt.ApplicationShortcut
+        enabled: (win.calculatorMode || win.mode === "programmer") && !win.dialogOpen && !help.visible
+                 && !navigation.visible
+        onActivated: win.focusList("memory")
+    }
+    // R31: the navigation pane from every mode, at the current entry; again
+    // closes it.
+    Shortcut {
+        sequence: "Alt+0"
+        context: Qt.ApplicationShortcut
+        enabled: !win.dialogOpen && !help.visible
+        onActivated: {
+            if (navigation.visible) {
+                navigation.close()
+                return
+            }
+            sheet.close()
+            navigation.open()
+            navList.marked = navList.currentEntry()
+        }
+    }
     Shortcut {
         sequences: ["F1"]
         context: Qt.ApplicationShortcut
@@ -335,8 +390,11 @@ ApplicationWindow {
     }
     Connections {
         target: programmer
+        // R29: the engine also finishes a line after a unary operation or
+        // ")" once the next number starts (and on CE); only a line closed
+        // by "=" (its expression ends with it) is a result to say.
         function onCalculationDone(expression, result) {
-            if (win.mode === "programmer")
+            if (win.mode === "programmer" && /=\s*$/.test(expression))
                 win.announce(qsTr("Display is %1").arg(result))
         }
         function onErrorChanged() {
@@ -357,6 +415,25 @@ ApplicationWindow {
         // Review F-003: the other calculation is shown, even with no date changed.
         function onDifferenceModeChanged() { if (win.mode === "date") settled.restart() }
     }
+    // R30: the converter works out its result with every key too.
+    Connections {
+        target: converter
+        function onFromValueChanged() { if (win.mode === "converter") settled.restart() }
+        function onToValueChanged() { if (win.mode === "converter") settled.restart() }
+        function onFromUnitChanged() { if (win.mode === "converter") settled.restart() }
+        function onToUnitChanged() { if (win.mode === "converter") settled.restart() }
+    }
+    // "5 Meters is 16.404 Feet", from the field typed into to the other.
+    function conversionText() {
+        const units = converter.currentUnits
+        const from = units[converter.fromUnit]
+        const to = units[converter.toUnit]
+        if (!from || !to)
+            return ""
+        const typed = converter.activeField === 0
+        return qsTr("%1 %2 is %3 %4").arg(typed ? converter.fromValue : converter.toValue).arg(typed ? from.name : to.name)
+                                     .arg(typed ? converter.toValue : converter.fromValue).arg(typed ? to.name : from.name)
+    }
     Timer {
         id: settled
         interval: 700
@@ -364,6 +441,7 @@ ApplicationWindow {
         onTriggered: {
             const text = win.mode === "finance" ? finance.mainLabel + " " + (finance.ok ? finance.mainValue : finance.reason)
                        : win.mode === "date" ? (datecalc.differenceMode ? datecalc.differenceText : datecalc.resultText)
+                       : win.mode === "converter" ? win.conversionText()
                        : ""
             if (text === lastSaid)
                 return
@@ -372,6 +450,18 @@ ApplicationWindow {
         }
     }
     onModeChanged: settled.lastSaid = ""
+
+    // R32: a save that failed is said, with what it means.
+    readonly property string saveFailedText: session.cannotSaveThisRun
+        ? qsTr("Calc cannot use its saved state this time (the file or its folder cannot be read or written). Nothing is saved until calc starts again; closing loses what changed.")
+        : qsTr("Calc cannot save its state (is the disk full or read-only?). It tries again every few seconds; until then, closing loses what changed.")
+    Connections {
+        target: session
+        function onSaveFailedChanged() {
+            if (session.saveFailed && !session.scratch)
+                win.announce(win.saveFailedText)
+        }
+    }
 
     // 0.15.0: what a screen reader says when the keyboard comes to the key
     // handler: the mode and, in the calculators, the number shown. The number
@@ -407,7 +497,39 @@ ApplicationWindow {
         LayoutMirroring.childrenInherit: true
 
         Keys.onPressed: (event) => {
+            // R22: a history or memory list with the keyboard takes its keys
+            // (it hands them here first); what it leaves goes on as typed.
+            const list = win.activeFocusItem
+            if (list && list.listKeys === true) {
+                if (event.key === Qt.Key_Escape) {
+                    if (!win.closeTopPopup())
+                        win.keyTarget().forceActiveFocus()
+                    event.accepted = true
+                    return
+                }
+                if (list.handleListKey(event)) {
+                    event.accepted = true
+                    return
+                }
+                // The notepad's text is not where keys arrive: a character
+                // goes back into it (its own pane only, not behind the sheet).
+                if (win.mode === "standard" && !sheet.visible && event.text !== "" && event.text.charCodeAt(0) >= 32
+                        && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+                    const editor = win.keyTarget()
+                    editor.insert(editor.cursorPosition, event.text)
+                    // Not within the key's delivery: the text's cursor then
+                    // starts blinking cleanly.
+                    Qt.callLater(() => editor.forceActiveFocus())
+                    event.accepted = true
+                    return
+                }
+            }
             if (event.key === Qt.Key_Escape && win.closeTopPopup()) {
+                event.accepted = true
+                return
+            }
+            // R34: nothing reaches the number behind the question.
+            if (unsavedClose.visible) {
                 event.accepted = true
                 return
             }
@@ -426,6 +548,9 @@ ApplicationWindow {
             // While help, the navigation pane or the AI settings cover the
             // calculator, a key must not change a number the user cannot see.
             if (help.visible || navigation.visible || aiSettings.visible) {
+                // R28: the help scrolls with the arrows, PgUp/PgDn, Home, End.
+                if (help.visible && !aiSettings.visible)
+                    help.scrollKey(event)
                 event.accepted = true
                 return
             }
@@ -535,14 +660,16 @@ ApplicationWindow {
                 anchors.right: historyButton.visible ? historyButton.left : parent.right
                 anchors.rightMargin: 8
                 height: parent.height
-                text: qsTr("not saved")
+                // R32: not the scratch window's words: something went wrong.
+                text: qsTr("saving failed")
                 color: theme.error
                 font.pixelSize: Math.round(theme.fontSize * 0.95)
                 verticalAlignment: Text.AlignVCenter
+                Accessible.role: Accessible.StaticText
+                Accessible.name: text
+                Accessible.description: win.saveFailedText
                 ToolTip.visible: saveFailedHover.hovered
-                ToolTip.text: session.cannotSaveThisRun
-                              ? qsTr("Calc cannot use its saved state this time (the file or its folder cannot be read or written). Nothing is saved until calc starts again; closing loses what changed.")
-                              : qsTr("Calc cannot save its state (is the disk full or read-only?). It tries again every few seconds; until then, closing loses what changed.")
+                ToolTip.text: win.saveFailedText
                 HoverHandler { id: saveFailedHover }
             }
 
@@ -652,6 +779,10 @@ ApplicationWindow {
     // The notepad has the menu of a text field, with Copy and Paste in it.
     Menu {
         id: displayMenu
+        objectName: "displayMenu"
+        // R45: named for a screen reader, as the other menus are.
+        title: qsTr("Number")
+        contentItem: MenuList { menu: displayMenu }
         // The converter's field it was opened on, else -1.
         property int field: -1
         function show(index, item, position) {
@@ -733,7 +864,8 @@ ApplicationWindow {
 
         PopupKeys {
             popup: navigation
-            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.model[navList.marked].t) : qsTr("Navigation")
+            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.spokenEntry(navList.model[navList.marked]))
+                                      : qsTr("Navigation")
         }
 
         ListView {
@@ -772,6 +904,13 @@ ApplicationWindow {
                 return win.mode === entry.mode && (entry.mode !== "converter" || converter.category === entry.category)
             }
             function currentEntry() { return model.findIndex(isCurrent) }
+            // R33: what a screen reader hears for an entry: Keep on top with
+            // its state, the mode in use as current.
+            function spokenEntry(entry) {
+                if (entry.mode === "ontop")
+                    return qsTr("%1, %2").arg(entry.t).arg(keepOnTop.on ? qsTr("on") : qsTr("off"))
+                return isCurrent(entry) ? qsTr("%1, current").arg(entry.t) : entry.t
+            }
             function isChoice(entry) {
                 return entry.header === undefined && (entry.mode !== "ontop" || keepOnTop.available)
             }
@@ -781,6 +920,7 @@ ApplicationWindow {
                     aiSettings.open()
                 } else if (entry.mode === "ontop") {
                     keepOnTop.on = !keepOnTop.on
+                    win.announce(keepOnTop.on ? qsTr("Keep on top on") : qsTr("Keep on top off"))
                 } else {
                     win.setMode(entry.mode, entry.category)
                 }
@@ -923,11 +1063,13 @@ ApplicationWindow {
 
         contentItem: Item {
             HistoryList {
+                id: sheetHistory
                 anchors.fill: parent
                 visible: sheet.tab === "history"
                 onRecalled: sheet.close()
             }
             MemoryList {
+                id: sheetMemory
                 anchors.fill: parent
                 visible: sheet.tab === "memory"
                 engine: win.mode === "programmer" ? programmer : calc
@@ -966,6 +1108,10 @@ ApplicationWindow {
         closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
         Material.roundedScale: theme.radius
         onClosed: win.restoreKeyFocus()
+        // R34: the keyboard starts on "Keep open" (Enter, Space and Esc keep
+        // the window); Tab and Shift+Tab reach "Close anyway". Set as it
+        // shows, as the AI settings do, not after the opening animation.
+        onAboutToShow: closeUnsavedKeep.forceActiveFocus(Qt.TabFocusReason)
 
         background: Rectangle {
             color: theme.surface
@@ -976,14 +1122,11 @@ ApplicationWindow {
 
         contentItem: Column {
             spacing: 8
-            focus: true
-            Keys.onPressed: event => {
-                if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !event.isAutoRepeat) {
-                    unsavedClose.close()
-                    event.accepted = true
-                }
-            }
+            // Read out with the answer that has the keyboard.
+            Accessible.role: Accessible.Dialog
+            Accessible.name: closeUnsavedQuestion.text
             Label {
+                id: closeUnsavedQuestion
                 objectName: "closeUnsavedQuestion"
                 width: parent.width
                 wrapMode: Text.WordWrap
@@ -993,8 +1136,14 @@ ApplicationWindow {
             Row {
                 anchors.right: parent.right
                 spacing: 8
+                // Tab stops whose keys stay in the question: nothing typed
+                // reaches the number behind it.
                 CalcKey {
+                    id: closeUnsavedKeep
                     command: "closeUnsavedKeep"
+                    tabStop: true
+                    Keys.forwardTo: []
+                    Accessible.description: closeUnsavedQuestion.text
                     kind: "flat"
                     text: qsTr("Keep open")
                     textScale: 1.0
@@ -1004,6 +1153,8 @@ ApplicationWindow {
                 }
                 CalcKey {
                     command: "closeUnsavedYes"
+                    tabStop: true
+                    Keys.forwardTo: []
                     text: qsTr("Close anyway")
                     textScale: 1.0
                     width: implicitContentWidth + 24

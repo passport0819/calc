@@ -2007,6 +2007,32 @@ view above it, so typing and pasting still reach it there. There is no
 Q-to-quit (Q is x² in Windows); Omarchy closes windows with Super+W.
 Since 0.8.0 the navigation pane, once open, takes the arrow keys, Enter
 and Space (Enter alone, before an arrow, changes nothing).
+Alt+0 (audit R31) opens the navigation pane from every mode, at the current
+entry, and closes it again (not behind the help or a dialog; it closes the
+history sheet first). Chosen beside Alt+1 … Alt+6; no engine uses Alt.
+Ctrl+Shift+H and Ctrl+Shift+M (audit R22) open the history (Standard, Simple,
+Scientific) or the memory list (also Programmer) as Ctrl+H and M▾ do, with the
+keyboard in it on the newest entry: ↑ ↓, PgUp/PgDn (five), Home/End choose;
+Enter or Space puts the history entry back (in Standard into the notepad) or
+recalls the memory value, and the keyboard goes back; Delete deletes the
+history entry or clears the memory value; Ctrl+R, Ctrl+P, Ctrl+Q, Ctrl+L act
+on the memory value chosen instead of the newest; Esc closes the sheet or
+leaves the side pane's list without clearing the number. Every other key
+still reaches the number (the list hands its keys to the key handler first);
+in Standard a typed character goes back into the notepad's text. Ctrl+Shift+M
+was an undocumented second MS in Simple and Scientific before.
+While the help is open, ↑ ↓, PgUp/PgDn, Home and End scroll it (R28).
+The question before closing an unsaved window (R34): the keyboard starts on
+"Keep open"; Tab and Shift+Tab reach "Close anyway"; Enter or Space press
+the answer with the keyboard, Esc keeps the window; nothing typed reaches the
+number behind it. It also keeps the keyboard over the AI settings, and Esc
+answers it first (R12).
+F6 in the notepad with no question open (audit, package C) moves the keyboard
+to the info bar's buttons ("Use AI line", "ask again", the remembered-answer
+buttons); Esc or F6 goes back to the text. The sheet menu (F10) ends with "Go
+to the calculations": it puts the keyboard on the calculation list under the
+keypads, where ↑ ↓ Home End choose, the Menu key or Shift+F10 opens Copy and
+Delete, Delete deletes, and Esc or Tab closes it.
 
 Tab stops (since 0.8.0, Converter and Date calculation only; Finance too,
 see "Finance"): Tab and
@@ -2145,6 +2171,22 @@ tests switch accessibility on the way a reader does and record Qt's events
     markup: the reading under the notepad, the status lines, the tooltips
     of tabs and AI notes (R01, R02, R13). The kind on the marked
     suggestion is in the text colour (R50).
+- **Audit 07.12.2026, package D**: Programmer says "Display is …" only for a
+  line closed by "=" (its expression ends with "="; the engine also finishes
+  a line after a unary operation or ")" once the next number starts, and on
+  CE) (R29). The converter says "5 Meters is 16.404 Feet", from the field
+  typed into, once it has settled for 0.7 s, only when new (R30). A failed
+  save is said with what it means; the title bar note reads "saving failed"
+  and carries that text as its description (R32). The navigation pane names
+  Keep on top with its state ("Navigation, Keep on top, off") and the mode in
+  use as current, and says "Keep on top on/off" once switched (R33). The
+  history and memory lists with the keyboard (Ctrl+Shift+H, Ctrl+Shift+M) are
+  a list named after the entry chosen ("History, 1 of 2: " and the entry);
+  `Main.restoreKeyFocus` lets the keyboard stay there (`listKeys`) (R22).
+  The question before closing is a dialog named by its text (R34). The
+  number's menu ("Number") and a history entry's menu ("History entry") are
+  named through `MenuList` (R45). The side pane's open tab is `selected`
+  (R46).
 
 ## Look (UI agent)
 
