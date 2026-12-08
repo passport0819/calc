@@ -97,7 +97,7 @@ Popup {
             ["R / Shift+R", qsTr("1/x / random number")],
             ["@  Q", qsTr("Square root, square")],
             ["^ Y / Ctrl+Y", qsTr("xʸ / ʸ√x")],
-            ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic, except tanh: it is on the trigonometry key)")],
+            ["S O T", qsTr("sin cos tan (Shift: inverse, Ctrl: hyperbolic, except tanh: Alt+T, and atanh: Alt+Shift+T)")],
             ["U I J", qsTr("sec csc cot (Shift: inverse, Ctrl: hyperbolic)")],
             ["L / Shift+L", qsTr("log / logᵧx")],
             ["N / Ctrl+N", qsTr("ln / eˣ")],
@@ -106,6 +106,7 @@ Popup {
             ["[ ]", qsTr("Floor, ceiling")],
             ["P / Shift+E", qsTr("π / e")],
             ["X  V  M", qsTr("exp, F-E, →dms")],
+            ["Shift+M", qsTr("→deg: degrees, minutes and seconds back to degrees")],
             ["F / Shift+F", qsTr("a/b: the number as a fraction and back / its prime factors (both in the Function menu too)")],
             ["F3 F4 F5", qsTr("Degrees, radians, gradians")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
@@ -125,7 +126,8 @@ Popup {
             ["F12 F2 F3 F4", qsTr("QWORD, DWORD, WORD, BYTE")],
             ["& | ^ ~", qsTr("AND, OR, XOR, NOT")],
             [". \\", qsTr("NAND, NOR")],
-            ["< >", qsTr("Shift left, shift right")],
+            ["< >", qsTr("Shift left, shift right, the way “Bit shift” is set")],
+            ["Tab / Shift+Tab", qsTr("To the keypad buttons and “Bit shift”: arrows choose the shift mode, Enter or Space takes it; on the bit keypad the arrows move between bits, Space or Enter flips one")],
             ["Ctrl+M P Q R L", qsTr("Memory: MS, M+, M−, MR, MC")],
             ["Ctrl+Shift+M", qsTr("Memory with the keyboard: ↑ ↓ choose, Enter recalls, Delete clears, Ctrl+P / Ctrl+Q add to / subtract from the value chosen, Esc goes back")],
             ["Ctrl+C / Ctrl+V", qsTr("Copy / paste the number")]
@@ -139,7 +141,8 @@ Popup {
             ["Ctrl+C / Ctrl+V", qsTr("Copy the field you type into / paste a number")],
             ["Ctrl+Shift+C", qsTr("Copy the converted value")],
             ["Enter, Ctrl+Enter", qsTr("Add the conversion shown to the list of recent conversions (Enter: when no unit list has the keyboard; copying adds it too)")],
-            ["Tab / Shift+Tab", qsTr("To the menu button and the unit lists: arrows choose, Space or Enter opens")]
+            ["Tab / Shift+Tab", qsTr("To the menu button, the unit lists and, in Currency, “Update rates”: arrows choose, Space or Enter opens or acts")],
+            ["F6", qsTr("Type into the other field; calc says which unit you type in now")]
         ]},
         {title: qsTr("Date calculation"), rows: [
             ["Tab / Shift+Tab", qsTr("To the dates, lists and choices; the mouse picks them too")],
@@ -154,7 +157,8 @@ Popup {
             ["Tab / Shift+Tab", qsTr("To the calculation list and the fields; type or paste the numbers there (decimal comma or point)")],
             ["Ctrl+C", qsTr("Copy the main result (in a field: the selected text)")],
             ["Ctrl+Shift+Backspace", qsTr("Clear the fields of this calculation (the others keep theirs)")],
-            [qsTr("Copy plan"), qsTr("The plan year by year, tab-separated for a spreadsheet")],
+            [qsTr("Ctrl+Shift+C"), qsTr("Copy plan: the plan year by year, tab-separated for a spreadsheet")],
+            ["PgUp / PgDn", qsTr("Scroll the page by a screenful")],
             ["Enter, Ctrl+Enter", qsTr("Add the calculation shown, with its inputs, to the sheet (Enter: in a field; copying adds it too)")]
         ]},
         // 0.12.0: the sheets of the other modes, as the notepad's.

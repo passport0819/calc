@@ -205,7 +205,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.15.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.16.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard

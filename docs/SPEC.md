@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.15.0.
+This spec describes calc 0.16.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -2034,8 +2034,8 @@ to the calculations": it puts the keyboard on the calculation list under the
 keypads, where ↑ ↓ Home End choose, the Menu key or Shift+F10 opens Copy and
 Delete, Delete deletes, and Esc or Tab closes it.
 
-Tab stops (since 0.8.0, Converter and Date calculation only; Finance too,
-see "Finance"): Tab and
+Tab stops (since 0.8.0, Converter and Date calculation; Finance too,
+see "Finance"; Programmer since 0.16.0, see below): Tab and
 Shift+Tab reach the menu button (it opens the navigation pane at the
 current entry), the converter's unit lists, and on the date page the date
 fields, the calculation choice, Add/Subtract and the Years/Months/Days

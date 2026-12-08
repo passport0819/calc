@@ -171,7 +171,7 @@ ApplicationWindow {
     // The keys of a tab stop go through here first (CalcKey, UnitPicker).
     readonly property alias typingTarget: keyHandler
 
-    // The converter, date calculation and finance have stops for Tab.
+    // The converter, date calculation, finance and (audit R23) programmer have stops for Tab.
     readonly property bool tabMode: mode === "converter" || mode === "date" || mode === "finance" || mode === "programmer"
 
     // The keyboard always belongs to the calculator: whenever focus ends up

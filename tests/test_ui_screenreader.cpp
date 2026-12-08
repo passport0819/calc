@@ -427,9 +427,7 @@ private slots:
         const QString unitBefore = focusAccessibleName();
         press(Qt::Key_Down);
         QCOMPARE(unit->property("highlightedIndex").toInt(), was + 1);
-        // As in the calendar: the entry reached is what the reader hears.
-        // Known gap (audit of 07.12.2026, R42); remove the mark with the fix.
-        QEXPECT_FAIL("", "R42: the unit list does not name the entry the arrows reach", Continue);
+        // As in the calendar: the entry reached is what the reader hears (audit R42).
         QVERIFY2(focusAccessibleName() != unitBefore, qPrintable(focusAccessibleName()));
         press(Qt::Key_Escape);
         QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
@@ -443,16 +441,7 @@ private slots:
         setMode("standard");
         QObject *page = root()->findChild<QObject *>("standardPage");
         QVERIFY(page);
-        // Known gaps of 0.15.0 (audit of 07.12.2026, R34 and R40): what has
-        // the keyboard in these dialogs has no name yet. Marked as expected
-        // failures, so the test turns red (XPASS) the moment the fix lands
-        // and the mark must go.
-        const QHash<QString, const char *> knownNameless{
-            {"sheetRename", "R40: the rename field has no accessible name"},
-            {"sheetCloseConfirm", "R40: the question before closing a sheet has no accessible name"},
-            {"replaceConfirm", "R40: the question before replacing a file has no accessible name"},
-            {"unsavedClose", "R34: the focus item of the dialog has no role and no name"},
-        };
+        // What has the keyboard in each dialog has a name (audit R34, R40).
         const QList<QPair<QObject *, QString>> dialogs{
             {page, "templatePicker"}, {page, "sheetRename"}, {page, "sheetCloseConfirm"},
             {page, "replaceConfirm"}, {root(), "unsavedClose"}};
@@ -462,8 +451,6 @@ private slots:
             QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
             QTRY_VERIFY2(focusLayer(), qPrintable(name + ": the keyboard stayed outside, on " + focusName()));
             const QString said = focusAccessibleName();
-            if (knownNameless.contains(name))
-                QEXPECT_FAIL("", knownNameless.value(name), Continue);
             QVERIFY2(!said.isEmpty() && said != "<no interface>",
                      qPrintable(QString("%1: the keyboard is on %2, named \"%3\"").arg(name, focusName(), said)));
             closePopups();
