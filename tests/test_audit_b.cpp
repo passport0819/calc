@@ -133,10 +133,25 @@ private slots:
         QTest::newRow("line start Prozent") << "Prozent von 50";
         QTest::newRow("line start per mille") << "‰ von 1000";
         QTest::newRow("line start % of") << "% of 50";
+        // Review (cubic 4844965561): after a root sign or a function, too.
+        QTest::newRow("root sign %") << "5 + √%";
+        QTest::newRow("sqrt %") << "5 + sqrt %";
+        QTest::newRow("Wurzel aus %") << "5 + Wurzel aus %";
+        QTest::newRow("root sign per mille") << "5 + √‰";
+        QTest::newRow("sqrt % in the middle") << "sqrt % * 100";
     }
     void percentWithoutValueRefused() {
         QFETCH(QString, input);
         refused(input);
+    }
+
+    // The same alone on a line: never a result (it is a note).
+    void rootOfPercentAloneHasNoResult() {
+        for (const QString input : {QString("√%"), QString("sqrt %"), QString("Wurzel aus %"), QString("√‰")}) {
+            const QVariantMap map = lineOf(input);
+            QVERIFY2(map.value("state").toString() != "ok" && map.value("result").toString().isEmpty(),
+                     qPrintable(describe(input, map)));
+        }
     }
 
     void percentWithValueStillRead() {
@@ -178,6 +193,23 @@ private slots:
         const QVariantMap map = lineOf(input, index);
         QVERIFY2(map.value("state").toString() == "error", qPrintable(describe(input, map)));
         QCOMPARE(map.value("message").toString(), QString("Below absolute zero"));
+    }
+
+    // Review (cubic 4844965666): no depth limit to slip under, neither with
+    // many parentheses nor with a long chain of names.
+    void belowAbsoluteZeroAtAnyDepth() {
+        for (int n : {15, 17, 25}) {
+            const QString text = QString("-(").repeated(n) + "300 °C" + QString(")").repeated(n) + " in K";
+            const QVariantMap map = lineOf(text);
+            QVERIFY2(map.value("message").toString() == "Below absolute zero", qPrintable(describe(text, map)));
+        }
+        QString text = QStringLiteral("T0 = 300 °C\n");
+        for (int i = 1; i <= 20; ++i)
+            text += (i == 1 ? QStringLiteral("T%1 = -T%2\n") : QStringLiteral("T%1 = T%2\n")).arg(i).arg(i - 1);
+        text += QStringLiteral("T20 in K");
+        const QVariantMap map = lineOf(text, 21);
+        QVERIFY2(map.value("message").toString() == "Below absolute zero", qPrintable(describe(text, map)));
+        okWith(QString("-(").repeated(18) + "100 °C" + QString(")").repeated(18) + " in K", "373.15 K");
     }
 
     void aboveAbsoluteZeroStillConverted() {

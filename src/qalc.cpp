@@ -708,14 +708,17 @@ void replaceScales(MathStructure &m, const MathStructure &by) {
 // The temperature unit of a line that is one temperature amount alone
 // ("−300 °C", "−10 K", a name holding one), also negated or times numbers
 // ("−(300 °C)", "−T", "2 × −150 °C"), nullptr for any other line.
-Unit *singleTemperature(const MathStructure &m, int depth = 0) {
+// A name met again on the way (a cycle) ends the search; the structure
+// itself is finite, so there is no depth limit to slip under.
+Unit *singleTemperature(const MathStructure &m, std::set<const Variable *> &seen) {
     static Unit *const kelvin = CALCULATOR->getUnit("K");
-    if (depth > 16)
-        return nullptr;
-    if (typedFormOf(m))
-        return singleTemperature(static_cast<KnownVariable *>(m.variable())->get(), depth + 1);
+    if (typedFormOf(m)) {
+        if (!seen.insert(m.variable()).second)
+            return nullptr;
+        return singleTemperature(static_cast<KnownVariable *>(m.variable())->get(), seen);
+    }
     if (m.isNegate() && m.size() == 1)
-        return singleTemperature(m[0], depth + 1);
+        return singleTemperature(m[0], seen);
     if (m.isMultiplication()) {
         Unit *found = nullptr;
         for (size_t i = 0; i < m.size(); ++i) {
@@ -723,7 +726,7 @@ Unit *singleTemperature(const MathStructure &m, int depth = 0) {
                 continue;
             if (found)
                 return nullptr;
-            found = singleTemperature(m[i], depth + 1);
+            found = singleTemperature(m[i], seen);
             if (!found)
                 return nullptr;
         }
@@ -731,6 +734,11 @@ Unit *singleTemperature(const MathStructure &m, int depth = 0) {
     }
     Unit *unit = m.isUnit() ? m.unit() : nullptr;
     return unit && (unit == kelvin || isTemperatureScale(unit)) ? unit : nullptr;
+}
+
+Unit *singleTemperature(const MathStructure &m) {
+    std::set<const Variable *> seen;
+    return singleTemperature(m, seen);
 }
 
 // The power of each unit in a structure of units and numbers: "km/h" is

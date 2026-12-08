@@ -255,9 +255,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.13.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.16.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.13.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.16.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -2278,7 +2278,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.13.0"). "Everywhere" names F10 since 0.12.1;
+(Qt's application version, "Calc 0.16.0"). "Everywhere" names F10 since 0.12.1;
 Standard names Ctrl+O, dates and `calc --eval`/`--quick`, Scientific F / Shift+F
 since 0.13.0.
 

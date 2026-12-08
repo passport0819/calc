@@ -2091,13 +2091,15 @@ void AiClient::setKey(const QString &key) {
     // The last request's header holds the old key.
     m_request = QNetworkRequest();
     // A request under way, or one waiting to be tried again after "too
-    // many requests" (the timer runs from ask() to its answer).
-    if (m_timer.isActive())
+    // many requests" (the timer runs from ask() to its answer), or a "no
+    // key" answer still in the queue: the new key would make it stale.
+    if (m_timer.isActive() || m_queued)
         ask(m_asked, m_names);
 }
 
 void AiClient::cancel() {
     ++m_generation;
+    m_queued = false;
     m_timer.stop();
     if (m_reply) {
         QNetworkReply *reply = m_reply;
@@ -2119,9 +2121,12 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
         a.detail = describe(NoKey);
         // Queued, so the caller sees the same order as with a real request.
         // An ask() taken back (cancel(), a newer ask()) never answers.
+        m_queued = true;
         QMetaObject::invokeMethod(this, [this, maskedLine, a, generation = m_generation] {
-            if (generation == m_generation)
-                emit answered(maskedLine, a);
+            if (generation != m_generation)
+                return;
+            m_queued = false;
+            emit answered(maskedLine, a);
         }, Qt::QueuedConnection);
         return;
     }
@@ -2131,9 +2136,12 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
         a.status = Failed;
         a.detail = QStringLiteral("no allowed providers");
         // An ask() taken back (cancel(), a newer ask()) never answers.
+        m_queued = true;
         QMetaObject::invokeMethod(this, [this, maskedLine, a, generation = m_generation] {
-            if (generation == m_generation)
-                emit answered(maskedLine, a);
+            if (generation != m_generation)
+                return;
+            m_queued = false;
+            emit answered(maskedLine, a);
         }, Qt::QueuedConnection);
         return;
     }

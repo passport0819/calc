@@ -1528,6 +1528,8 @@ bool Notepad::moveSettingsAside() {
     const bool known = ::stat(QFile::encodeName(source).constData(), &original) == 0;
     QFile sourceFile(source);
     const QByteArray content = sourceFile.open(QIODevice::ReadOnly) ? sourceFile.readAll() : QByteArray();
+    // Only a file read to its end can be compared with a kept copy.
+    const bool read = sourceFile.isOpen() && sourceFile.error() == QFileDevice::NoError;
     const QFileInfoList earlier = settings.absoluteDir().entryInfoList(
         {settings.fileName() + QStringLiteral(".broken*")}, QDir::Files | QDir::System | QDir::Hidden);
     for (const QFileInfo &kept : earlier) {
@@ -1541,7 +1543,8 @@ bool Notepad::moveSettingsAside() {
             && other.st_dev == original.st_dev && other.st_ino == original.st_ino)
             return true;
         QFile keptFile(kept.absoluteFilePath());
-        if (sourceFile.isOpen() && keptFile.open(QIODevice::ReadOnly) && keptFile.readAll() == content)
+        if (read && keptFile.open(QIODevice::ReadOnly) && keptFile.readAll() == content
+            && keptFile.error() == QFileDevice::NoError)
             return true;
     }
     QString target = m_settingsPath + QStringLiteral(".broken");

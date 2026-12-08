@@ -198,6 +198,23 @@ private slots:
         QVERIFY2(server.headers(1).contains("Bearer good-key"), server.headers(1).constData());
     }
 
+    // Review (cubic 4844965553): a key given while the "no key" answer of an
+    // earlier ask() still waits in the queue takes that request over too;
+    // the stale NoKey is never reported against the new key.
+    void r03_newKeyTakesOverQueuedNoKey() {
+        FakeServer server(200, completion(R"({"understood": true, "expression": "N1"})"));
+        AiClient client(server.url());
+        QList<AiClient::Status> statuses;
+        connect(&client, &AiClient::answered, this,
+                [&](const QString &, const AiClient::Answer &a) { statuses.append(a.status); });
+        client.ask("N1");
+        client.setKey("new-key");
+        QTRY_COMPARE(statuses.size(), 1);
+        QTest::qWait(100);
+        QCOMPARE(statuses, QList<AiClient::Status>{AiClient::Ok});
+        QCOMPARE(server.requests, 1);
+    }
+
     // R04: a source that sends a byte now and then (never quiet long enough
     // for the transfer timeout) is given up after a fixed total time.
     void r04_tricklingSourceIsGivenUp() {
@@ -373,6 +390,28 @@ private slots:
             if (!file.isSymLink() && readAll(file.absoluteFilePath()) == broken)
                 ++copies;
         QCOMPARE(copies, 1);
+    }
+
+    // Review (cubic 4844965766): a settings file that opens but cannot be
+    // read to its end (here a link to a file whose read fails) is not taken
+    // for an earlier kept copy whose content happens to equal what was read
+    // (nothing): it is not kept, so nothing is saved over it.
+    void r15_unreadableFileIsNoMatchOfAKeptCopy() {
+        const QString folder = fresh("settings");
+        QDir().mkpath(folder);
+        const QString settings = folder + "/settings.json";
+        QFile mem("/proc/self/mem");
+        if (!mem.open(QIODevice::ReadOnly) || !mem.readAll().isEmpty() || mem.error() == QFileDevice::NoError)
+            QSKIP("no file here that opens but cannot be read");
+        QVERIFY(QFile::link("/proc/self/mem", settings));
+        QVERIFY(writeAll(settings + ".broken", QByteArray()));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*settings.json, the AI fallback is off"));
+        Notepad notepad(settings);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("is unreadable and cannot be moved aside"));
+        notepad.setAiEnabled(true);
+        QVERIFY(!notepad.settingsSaved());
+        QCOMPARE(QDir(folder).entryList({"settings.json.broken*"}, QDir::Files | QDir::System),
+                 QStringList{"settings.json.broken"});
     }
 
     // R15: a save that keeps failing keeps the unreadable file once, not a

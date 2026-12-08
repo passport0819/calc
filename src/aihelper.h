@@ -247,4 +247,6 @@ private:
     // Counts ask() and cancel(): a retry scheduled for one request never
     // sends another.
     quint64 m_generation = 0;
+    // An answer of ask() (no key, no providers) waits in the event queue.
+    bool m_queued = false;
 };

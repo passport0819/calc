@@ -1796,11 +1796,13 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 bad = tokens.at(previous).text;
             // '%' or '‰' with no value before it ("5 + %", "(%) * 3", "200 €
             // − % von 200 €" after the 15 was deleted, "% von 340" at the
-            // start of a line): libqalculate would read it as 0.01 or 0.001.
+            // start of a line, "√%", "sqrt %"): libqalculate would read it as
+            // 0.01 or 0.001.
             if (t.kind == Kind::Postfix
                 && (t.english == QLatin1String("%") || t.english == QStringLiteral("‰"))
                 && (previous < 0 || tokens.at(previous).kind == Kind::Operator
-                    || tokens.at(previous).kind == Kind::Open))
+                    || tokens.at(previous).kind == Kind::Open || tokens.at(previous).kind == Kind::Prefix
+                    || tokens.at(previous).kind == Kind::Function))
                 bad = t.text;
             // A number right after a power or factorial: libqalculate would
             // make "7²3" 7^23. Nobody means that.
