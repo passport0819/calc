@@ -1384,6 +1384,15 @@ void CalcEngine::processCommand(int op) {
             return;
         }
 
+        // An operator that would need one more place on a full precedence
+        // stack is refused as a whole; dropping the pending "1 +" instead
+        // would give a wrong result.
+        if (m_bChangeOp && m_fPrecedence && precedenceOf(op) > precedenceOf(m_nOpCode)
+            && m_precedenceOpCount >= MaxPrecedenceDepth) {
+            handleErrorCommand(op);
+            return;
+        }
+
         if (!operandAddedToHistory())
             addOperandToHistory(m_numberString);
 
@@ -1506,10 +1515,14 @@ void CalcEngine::processCommand(int op) {
         while (m_openParenCount > 0) {
             if (m_bError)
                 break;
+            const int before = m_openParenCount;
             m_nTempCom = m_nLastCom;
             processCommand(IDC_CLOSEP);
             m_nLastCom = m_nTempCom;
             m_nTempCom = op;
+            // A refused ')' must not keep '=' here forever.
+            if (m_openParenCount == before)
+                break;
         }
         if (!m_bNoPrevEqu) {
             // A function may have changed the number on screen since the
@@ -1544,8 +1557,10 @@ void CalcEngine::processCommand(int op) {
 
     case IDC_OPENP:
     case IDC_CLOSEP:
+        // Only '(' needs a place on the precedence stack (its mark); ')'
+        // only takes from it, so a full stack never refuses it.
         if ((m_openParenCount >= MaxPrecedenceDepth && op == IDC_OPENP) || (m_openParenCount == 0 && op != IDC_OPENP)
-            || (m_precedenceOpCount >= MaxPrecedenceDepth && m_nPrecOp[m_precedenceOpCount - 1] != 0)) {
+            || (m_precedenceOpCount >= MaxPrecedenceDepth && op == IDC_OPENP)) {
             handleErrorCommand(op);
             break;
         }
