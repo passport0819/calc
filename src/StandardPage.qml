@@ -94,8 +94,9 @@ Item {
     function lineSpeech(line, map) {
         if (!map)
             return ""
+        // Audit R47: a half-typed line is said as what it is so far.
         if (map.state === "ok" || map.state === "partial")
-            return qsTr("Line %1 is %2").arg(line + 1).arg(map.result)
+            return (map.state === "partial" ? qsTr("Line %1 so far %2") : qsTr("Line %1 is %2")).arg(line + 1).arg(map.result)
                    + (map.rates ? ", " + map.rates : "")
                    + (map.ratesState ? ", " + map.ratesState : "")
         if (map.state === "error")
@@ -126,9 +127,12 @@ Item {
             return
         speechPending = false
         const text = lineSpeech(line, map)
-        if (text === "" || text === lastSpoken)
+        // Audit R48: the same sentence for another calculation (another
+        // sheet, the line typed anew) is said again.
+        const key = notepad.currentSheet + ":" + line + ":" + (String(notepad.text).split("\n")[line] || "") + "|" + text
+        if (text === "" || key === lastSpoken)
             return
-        lastSpoken = text
+        lastSpoken = key
         editor.Accessible.announce(text)
     }
     Timer {
@@ -146,18 +150,36 @@ Item {
     // question under it (Tab must stay a tab in the text). The arrows and Tab
     // move between the answers and "always", Space or Enter answers, Esc or
     // F6 goes back to the text.
+    // Audit R41: without a question, F6 goes to the buttons of the info
+    // bar instead ("AI ✓", "ask again", a remembered answer's "✕"), in the
+    // order they stand, from the left.
     function questionKeys() {
         const keys = []
-        for (let i = 0; i < answerRepeater.count; ++i)
-            if (answerRepeater.itemAt(i))
-                keys.push(answerRepeater.itemAt(i))
-        keys.push(always)
+        if (infoBar.question) {
+            for (let i = 0; i < answerRepeater.count; ++i)
+                if (answerRepeater.itemAt(i))
+                    keys.push(answerRepeater.itemAt(i))
+            keys.push(always)
+            return keys
+        }
+        if (!actions.visible)
+            return keys
+        for (const key of [useAiLine, askAgain])
+            if (key.visible)
+                keys.push(key)
+        for (let i = 0; i < rememberedRepeater.count; ++i)
+            if (rememberedRepeater.itemAt(i))
+                keys.push(rememberedRepeater.itemAt(i))
+        keys.sort((a, b) => a.y !== b.y ? a.y - b.y : a.x - b.x)
         return keys
     }
     function focusQuestion() {
-        if (!infoBar.question || answerRepeater.count === 0)
+        if (infoBar.question && answerRepeater.count === 0)
             return false
-        questionKeys()[0].forceActiveFocus(Qt.TabFocusReason)
+        const keys = questionKeys()
+        if (keys.length === 0)
+            return false
+        keys[0].forceActiveFocus(Qt.TabFocusReason)
         return true
     }
     // True when it took the key.
@@ -174,6 +196,10 @@ Item {
             return true
         } else
             return false
+        if (keys.length === 0) {
+            editor.forceActiveFocus()
+            return true
+        }
         keys[(at + step + keys.length) % keys.length].forceActiveFocus(Qt.TabFocusReason)
         return true
     }
@@ -187,6 +213,13 @@ Item {
         page.copyRequested(notepad.exportText("text"))
         exportFailed = false
         exportNote = qsTr("Copied with results")
+        sayExportNote()
+    }
+    // Audit R37: what became of copying, saving or opening is said too,
+    // not only shown (the keyboard stays in the notepad meanwhile).
+    function sayExportNote() {
+        if (exportNote !== "")
+            editor.Accessible.announce(exportNote)
     }
 
     // The ending the chosen kind of file has, for a name typed without one.
@@ -223,6 +256,7 @@ Item {
         exportFailed = error !== ""
         const text = target.toString()
         exportNote = exportFailed ? error : qsTr("Saved as %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
+        sayExportNote()
     }
 
     // Applies a calculator key to the text. A key that rewrites part of a
@@ -462,6 +496,7 @@ Item {
         exportFailed = error !== ""
         const text = file.toString()
         exportNote = exportFailed ? error : qsTr("Opened %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
+        sayExportNote()
         editor.forceActiveFocus()
     }
 
@@ -572,6 +607,7 @@ Item {
         // Review F-002: nor is the line typed there, still to be said.
         speechTimer.stop()
         page.speechPending = false
+        page.lastSpoken = ""
         resultMenu.close()
         sheetMenu.close()
         editor.restoring = true
@@ -580,6 +616,13 @@ Item {
         editor.restoring = false
         page.exportNote = ""
         sheetTabs.showCurrent()
+        // Audit R38: the text under the keyboard is another one now; a
+        // screen reader says which sheet it is.
+        editor.Accessible.announce(page.sheetSpeech())
+    }
+    function sheetSpeech() {
+        return qsTr("Sheet %1 of %2: %3").arg(notepad.currentSheet + 1).arg(notepad.sheets.length)
+                                         .arg(notepad.sheets[notepad.currentSheet] || "")
     }
 
     Connections {
@@ -631,6 +674,8 @@ Item {
             TextField {
                 id: titleField
                 objectName: "sheetRenameField"
+                // Audit R40: what the field is for.
+                Accessible.name: qsTr("Rename sheet")
                 Layout.fillWidth: true
                 maximumLength: 40
                 selectByMouse: true
@@ -691,6 +736,26 @@ Item {
             }
             shown = found
             templateList.currentIndex = found.length > 0 ? 0 : -1
+            if (visible)
+                templateSettled.restart()
+        }
+        // Audit R39: what the arrows reach, or that nothing matches, is said
+        // (the keyboard stays in the search field): at once after an arrow,
+        // after typing once no key came for a moment.
+        readonly property string marked: templateList.currentIndex >= 0 && templateList.currentIndex < shown.length
+                                         ? shown[templateList.currentIndex].title : ""
+        function markedSpeech() {
+            return shown.length === 0 ? qsTr("No template matches")
+                 : qsTr("%1, %2 of %3").arg(marked).arg(templateList.currentIndex + 1).arg(shown.length)
+        }
+        function sayMarked() {
+            templateSettled.stop()
+            templateFilter.Accessible.announce(markedSpeech())
+        }
+        Timer {
+            id: templateSettled
+            interval: 700
+            onTriggered: templatePicker.sayMarked()
         }
         function accept() {
             if (templateList.currentIndex >= 0 && templateList.currentIndex < shown.length)
@@ -713,6 +778,9 @@ Item {
 
         contentItem: ColumnLayout {
             spacing: 8
+            // Audit R39: the popup's name, read out with the search field.
+            Accessible.role: Accessible.Dialog
+            Accessible.name: qsTr("Insert template")
             Label {
                 text: qsTr("Insert template")
                 color: theme.foreground
@@ -725,16 +793,19 @@ Item {
                 placeholderText: qsTr("Search, e.g. VAT or fuel")
                 selectByMouse: true
                 Accessible.name: qsTr("Search the templates")
+                Accessible.description: templatePicker.markedSpeech()
                 onTextChanged: templatePicker.filter()
                 onAccepted: templatePicker.accept()
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Down) {
                         if (templateList.currentIndex < templateList.count - 1)
                             ++templateList.currentIndex
+                        templatePicker.sayMarked()
                         event.accepted = true
                     } else if (event.key === Qt.Key_Up) {
                         if (templateList.currentIndex > 0)
                             --templateList.currentIndex
+                        templatePicker.sayMarked()
                         event.accepted = true
                     }
                 }
@@ -826,6 +897,11 @@ Item {
 
         contentItem: ColumnLayout {
             spacing: 8
+            // Audit R40: what has the keyboard is the question, named
+            // with it, so a screen reader reads it out.
+            Accessible.role: Accessible.Dialog
+            Accessible.name: replaceQuestion.text
+            Accessible.focusable: true
             // Enter is the question's "Replace"; not an Enter still held
             // down from the file dialog.
             focus: true
@@ -836,6 +912,7 @@ Item {
                 }
             }
             Label {
+                id: replaceQuestion
                 objectName: "replaceQuestion"
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
@@ -901,6 +978,10 @@ Item {
 
         contentItem: ColumnLayout {
             spacing: 8
+            // Audit R40: named with the question, as above.
+            Accessible.role: Accessible.Dialog
+            Accessible.name: sheetCloseQuestion.text
+            Accessible.focusable: true
             // Enter is the question's "Close sheet"; not a key held down.
             focus: true
             Keys.onPressed: event => {
@@ -910,6 +991,7 @@ Item {
                 }
             }
             Label {
+                id: sheetCloseQuestion
                 objectName: "sheetCloseQuestion"
                 Layout.fillWidth: true
                 // A title is text, never formatting (F-003).
@@ -1017,8 +1099,21 @@ Item {
                             Accessible.role: Accessible.PageTab
                             Accessible.name: modelData
                             Accessible.selected: current
-                            ToolTip.visible: hovered && tabLabel.truncated
-                            ToolTip.text: modelData
+                            // Audit R13: the whole title on hover, as typed: the
+                            // style's tooltip would take "<b>" in it for markup.
+                            ToolTip {
+                                id: tabTip
+                                visible: sheetTab.hovered && tabLabel.truncated
+                                text: sheetTab.modelData
+                                contentItem: Label {
+                                    objectName: "sheetTabTip"
+                                    text: tabTip.text
+                                    textFormat: Text.PlainText
+                                    font: tabTip.font
+                                    wrapMode: Text.Wrap
+                                    color: tabTip.Material.foreground
+                                }
+                            }
                             contentItem: Label {
                                 id: tabLabel
                                 text: sheetTab.modelData
@@ -1177,6 +1272,8 @@ Item {
                         }
                     }
                     Accessible.name: qsTr("Notepad")
+                    // Audit R38: which sheet the notepad shows.
+                    Accessible.description: page.sheetSpeech()
                     // Behind help, the navigation pane or a sheet nothing is typed.
                     // (Switching readOnly instead would move the cursor to the end.)
                     // Escape and F1 still reach the window.
@@ -1310,8 +1407,10 @@ Item {
                             }
                             color: lineState === "error" ? theme.error
                                    : lineState === "question" || lineState === "asking" ? theme.accent
+                                   // Audit R49: pale in the theme's readable grey
+                                   // (4.5 : 1, Theme::readable), not the text at 45 %.
+                                   : lineState === "partial" ? theme.muted
                                    : theme.foreground
-                            opacity: lineState === "partial" ? 0.45 : 1
                             font.family: theme.fontFamily
                             font.pixelSize: editor.font.pixelSize
                             font.weight: lineState === "ok" ? Font.DemiBold : Font.Normal
@@ -1356,8 +1455,21 @@ Item {
                                 elide: Text.ElideMiddle
                                 // Shortened: the whole note on hover.
                                 HoverHandler { id: aiHover }
-                                ToolTip.visible: aiHover.hovered && aiLabel.truncated
-                                ToolTip.text: resultLabel.modelData.ai === true ? "AI " + resultLabel.aiText : resultLabel.aiText
+                                // Audit R01: the note may hold a server's words:
+                                // shown as text, not through the style's tooltip,
+                                // which would take markup in it.
+                                ToolTip {
+                                    id: aiTip
+                                    visible: aiHover.hovered && aiLabel.truncated
+                                    text: resultLabel.modelData.ai === true ? "AI " + resultLabel.aiText : resultLabel.aiText
+                                    contentItem: Label {
+                                        text: aiTip.text
+                                        textFormat: Text.PlainText
+                                        font: aiTip.font
+                                        wrapMode: Text.Wrap
+                                        color: aiTip.Material.foreground
+                                    }
+                                }
                                 Accessible.name: resultLabel.modelData.ai === true
                                                  ? qsTr("AI read line %1 as %2").arg(resultLabel.line + 1).arg(resultLabel.modelData.aiLine)
                                                  : resultLabel.aiText
@@ -1403,6 +1515,8 @@ Item {
             color: page.exportFailed ? theme.error : theme.muted
             font.pixelSize: Math.round(theme.fontSize * 1.0)
             text: page.exportNote
+            // Audit R02: a file name is shown as it is, never as markup.
+            textFormat: Text.PlainText
             Accessible.name: text
         }
 
@@ -1437,6 +1551,9 @@ Item {
                 anchors.rightMargin: 8
                 height: infoBar.lineHeight
                 verticalAlignment: Text.AlignVCenter
+                // Audit R01: messages may hold the AI's answer or a server's
+                // words; they are text, never markup (no image is fetched).
+                textFormat: Text.PlainText
                 text: {
                     const l = infoBar.line
                     if (l.state === "error")
@@ -1486,8 +1603,13 @@ Item {
                     Accessible.name: qsTr("Replace the line with the AI's reading")
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                    // Audit R41: reached with F6 like the answers.
+                    tabStop: true
+                    readonly property bool questionKey: true
+                    function handleKey(event) { return page.questionKey(useAiLine, event) }
                     onClicked: {
                         const r = notepad.aiReplacement(notepad.cursorLine)
+                        editor.forceActiveFocus()
                         if (r.start !== undefined)
                             page.replaceText(r.start, r.end, r.text, r.cursor)
                     }
@@ -1508,16 +1630,27 @@ Item {
                     Accessible.name: qsTr("Ask the AI again about the line")
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Send the sentence to the AI once more, its numbers masked")
-                    onClicked: notepad.askAgain(notepad.cursorLine)
+                    tabStop: true
+                    readonly property bool questionKey: true
+                    function handleKey(event) { return page.questionKey(askAgain, event) }
+                    onClicked: {
+                        editor.forceActiveFocus()
+                        notepad.askAgain(notepad.cursorLine)
+                    }
                 }
 
                 // An answer that decided this line, and a way to take it
                 // back: an "always" one for every line, one given for this
                 // line (0.11.4) for this line. The question comes back.
                 Repeater {
+                    id: rememberedRepeater
                     model: infoBar.remembered
                     CalcKey {
+                        id: rememberedKey
                         required property var modelData
+                        tabStop: true
+                        readonly property bool questionKey: true
+                        function handleKey(event) { return page.questionKey(rememberedKey, event) }
                         command: (modelData.once ? "unanswer_" : "forget_") + modelData.key
                         kind: "flat"
                         text: modelData.label + "  ✕"
@@ -1526,6 +1659,8 @@ Item {
                         height: Math.round(theme.fontSize * 1.8)
                         Accessible.name: (modelData.once ? qsTr("Ask again: %1") : qsTr("Forget: %1")).arg(modelData.label)
                         onClicked: {
+                            // The click removes this button: the keyboard goes back first.
+                            editor.forceActiveFocus()
                             if (modelData.once)
                                 notepad.unanswer(notepad.cursorLine, modelData.key)
                             else
@@ -1549,6 +1684,8 @@ Item {
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         text: infoBar.ask ? qsTr("What does %1 mean?").arg(infoBar.ask.subject) : ""
+                        // The subject is part of the line as typed (R01).
+                        textFormat: Text.PlainText
                         color: theme.foreground
                         font.pixelSize: Math.round(theme.fontSize * 1.0)
                     }
@@ -1851,7 +1988,9 @@ Item {
                         anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         text: entry.kindName
-                        color: theme.muted
+                        // Audit R50: the grey reaches 4.5 : 1 only on the window's
+                        // and the list's ground, not on the selection's.
+                        color: entry.marked ? theme.foreground : theme.muted
                         font.pixelSize: Math.round(theme.fontSize * 0.85)
                     }
                     MouseArea {

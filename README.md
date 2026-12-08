@@ -79,6 +79,11 @@ keypad modes tell a reader where the keyboard is, popups take the keyboard
 and have names, toggles say whether they are on, and notepad questions and
 the "show as" menu work by keyboard (`F6`, `Menu` or `Shift+F10`). Tested
 through Qt's accessibility events, not yet with a real screen reader.
+Also said: a sheet switched to, a half-typed line as "so far", copying,
+saving and opening, and the template the arrows reach. Without a question,
+`F6` reaches the notepad's "AI ✓", "ask again" and "forget" buttons; the
+calculations listed under the keypads are reached with `F10` → "Go to the
+calculations" (`↑ ↓`, `Menu` for Copy/Delete, `Delete`, `Esc`).
 
 **Sheets in every mode** (since 0.12.0): Simple, Scientific, Programmer, Date
 calculation and Finance have tabs as the notepad has, each mode its own. A
