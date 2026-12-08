@@ -325,7 +325,9 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
             && tokens.at(k + 1).typed == QLatin1String(")")) {
             tokens.removeAt(k + 1);
             tokens.removeAt(k - 1);
-            --k;
+            // The word is now at k - 1: look at it again, so a second pair
+            // around it goes too ("((heute))").
+            k = qMax(0, k - 2);
         }
     }
 

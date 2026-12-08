@@ -28,7 +28,8 @@ class FinanceUiTests : public UiWindow {
         QCOMPARE(focusName(), QString("keyHandler"));
     }
 
-    QQuickItem *flick() const { return find("financeFlick"); }
+    // The page's Flickable; a missing one fails the test (see need()).
+    QQuickItem *flick() { return need("financeFlick"); }
 
     // Every visible control (key_*, field_*) of the page lies inside the
     // window and the page, has room, and no two overlap; no text of the page
@@ -178,7 +179,7 @@ private slots:
         QVERIFY(converterHeading->mapToScene(QPointF()).y() > financeY);
         QCOMPARE(financeEntry->property("text").toString(), QString("Finance"));
         click(financeEntry);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(mode(), QString("finance"));
         QCOMPARE(textOf("modeTitle"), QString("Finance"));
         // 0.11.3: the keyboard is in the first field of the calculation
@@ -204,7 +205,7 @@ private slots:
         QTRY_VERIFY(help->property("visible").toBool());
         press(Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_finance->inputs().value("loan.amount").toString(), QString("15000"));
         // Alt+5 works from a field too, and from Finance Alt+4 goes on.
         m_finance->setCalculation(Finance::Loan);
@@ -507,15 +508,15 @@ private slots:
         QCOMPARE(textOf("financeResult"), QString("16,288.95"));
         QCOMPARE(rows(), QStringList({"Interest earned = 6,288.95"}));
         QVERIFY(find("key_compounding"));
-        QCOMPARE(find("key_compounding")->property("displayText").toString(), QString("Yearly"));
-        QCOMPARE(find("key_fincalc")->property("displayText").toString(), QString("Compound interest"));
+        QCOMPARE(need("key_compounding")->property("displayText").toString(), QString("Yearly"));
+        QCOMPARE(need("key_fincalc")->property("displayText").toString(), QString("Compound interest"));
 
         fill(Finance::Savings, {{"savings.deposit", "100"}, {"savings.rate", "6"}, {"savings.years", "10"}});
-        QCOMPARE(find("key_fincalc")->property("displayText").toString(), QString("Savings plan"));
+        QCOMPARE(need("key_fincalc")->property("displayText").toString(), QString("Savings plan"));
         QVERIFY(!find("key_compounding"));
         QCOMPARE(textOf("financeResult"), QString("16,387.93"));
         QCOMPARE(rows(), QStringList({"Total deposited = 12,000.00", "Interest earned = 4,387.93"}));
-        QCOMPARE(find("field_savings_start")->property("placeholderText").toString(), QString("0"));
+        QCOMPARE(need("field_savings_start")->property("placeholderText").toString(), QString("0"));
 
         fill(Finance::Depreciation, {{"depreciation.cost", "12000"}, {"depreciation.residual", "2000"},
                                      {"depreciation.life", "5"}, {"depreciation.after", "3"}});
@@ -644,8 +645,12 @@ private slots:
         }
         // The compounding list open.
         fill(Finance::Compound, filled[0]);
-        click(find("key_compounding"));
-        QTRY_VERIFY(find("key_compounding")->property("popup").value<QObject *>()->property("opened").toBool());
+        QQuickItem *compounding = find("key_compounding");
+        QVERIFY(compounding);
+        QObject *list = compounding->property("popup").value<QObject *>();
+        QVERIFY(list);
+        click(compounding);
+        QTRY_VERIFY(list->property("opened").toBool());
         closePopups();
         // Largest values: 58 digits wrap, the page scrolls, Tab still shows
         // every field.
@@ -654,6 +659,7 @@ private slots:
         QVERIFY(m_finance->ok());
         settle();
         QQuickItem *result = find("financeResult");
+        QVERIFY(result);
         QVERIFY(result->property("lineCount").toInt() >= 2);
         const bool scrolls = flick()->property("interactive").toBool();
         checkGeometry(size + "largest savings", scrolls);
@@ -669,20 +675,20 @@ private slots:
         QQuickItem *f = flick();
         QVERIFY(f->property("interactive").toBool());
         const auto visible = [this, f](const char *name) {
-            QQuickItem *item = find(name);
+            QQuickItem *item = need(name);
             const QRectF r = item->mapRectToItem(f, QRectF(0, 0, item->width(), item->height()));
             return r.top() >= -0.5 && r.bottom() <= f->height() + 0.5;
         };
         f->setProperty("contentY", f->property("contentHeight").toReal() - f->height());
         settle();
         QVERIFY(!visible("key_fincalc"));
-        find("key_fincalc")->forceActiveFocus(Qt::TabFocusReason);
+        need("key_fincalc")->forceActiveFocus(Qt::TabFocusReason);
         settle();
         QVERIFY(visible("key_fincalc"));
         f->setProperty("contentY", 0);
         settle();
         if (!visible("key_compounding")) {
-            find("key_compounding")->forceActiveFocus(Qt::TabFocusReason);
+            need("key_compounding")->forceActiveFocus(Qt::TabFocusReason);
             settle();
             QVERIFY(visible("key_compounding"));
         }
@@ -880,12 +886,15 @@ private slots:
         QWheelEvent event(inside, m_window->mapToGlobal(inside), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier,
                           Qt::NoScrollPhase, false, Qt::MouseEventNotSynthesized, QPointingDevice::primaryPointingDevice());
         QCoreApplication::sendEvent(m_window, &event);
+        // 0.11.2: the bar shows while the wheel turns (to a scroll bar, a
+        // view moved by hand does not scroll), and lets go a moment later.
+        // Read before any event is processed: the 300 ms that it stays
+        // active run on the clock, and settle() may take longer than that
+        // on a busy machine.
+        QVERIFY(bar->property("active").toBool());
         settle();
         const qreal row = qRound(m_theme->fontSize() * 1.6);
         QCOMPARE(f->property("contentY").toReal(), row * 3);
-        // 0.11.2: the bar shows while the wheel turns (to a scroll bar, a
-        // view moved by hand does not scroll), and lets go a moment later.
-        QVERIFY(bar->property("active").toBool());
         QTRY_VERIFY(!bar->property("active").toBool());
         f->setProperty("contentY", 0);
         settle();

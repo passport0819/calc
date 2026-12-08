@@ -31,6 +31,10 @@ constexpr qint64 MaxAgeSeconds = 24 * 60 * 60;
 // Big enough for a slow connection, short enough that "Updating…" never
 // hangs around forever when the network silently drops packets.
 constexpr int TimeoutMs = 15000;
+// The transfer timeout above only counts silence: a source that sends a
+// byte now and then would keep "Updating…" forever. A download ends after
+// this long in all (audit R04).
+constexpr int TotalTimeoutMs = 60 * 1000;
 // A long-running calc still gets the next day's rates: checked hourly on
 // the wall clock, looked at once a minute (cheap: two times compared).
 constexpr qint64 CheckIntervalSeconds = 60 * 60;
@@ -140,6 +144,17 @@ QDateTime RateTable::now() {
 
 void RateTable::setNow(const QDateTime &time) {
     fixedNow() = time.isValid() ? time.toUTC() : QDateTime();
+}
+
+namespace {
+int &totalTimeout() {
+    static int milliseconds = TotalTimeoutMs;
+    return milliseconds;
+}
+} // namespace
+
+void RateTable::setTotalTimeout(int milliseconds) {
+    totalTimeout() = milliseconds < 0 ? TotalTimeoutMs : milliseconds;
 }
 
 bool RateTable::outdated(const QDate &rates, const QDate &today) {
@@ -389,10 +404,12 @@ void RateTable::refreshIfStale() {
     if (!m_started)
         return;
     // A source that failed is asked again by the hourly check (on the
-    // wall clock, see checkClock) or when Currency is opened, never in a loop.
+    // wall clock, see checkClock) or when Currency is opened, never in a loop;
+    // also when its rates are not old yet (a fetch asked for by hand that
+    // failed, audit R19), or it would say "offline" for up to a day.
     bool taken = false;
     for (Feed *feed : {&m_ecb, &m_market}) {
-        if (feed->reply || !stale(*feed))
+        if (feed->reply || (!stale(*feed) && !feed->failed))
             continue;
         // calc and its further windows share the cache: rates another
         // window fetched meanwhile are taken, not fetched again (release
@@ -445,6 +462,11 @@ void RateTable::fetch(Feed &feed) {
     // An endless or huge answer is cut off; it then counts as broken.
     connect(reply, &QNetworkReply::downloadProgress, this, [reply](qint64 received, qint64 total) {
         if (received > MaxAnswerBytes || total > MaxAnswerBytes)
+            reply->abort();
+    });
+    // Aborted, it counts as broken like any other failed answer.
+    QTimer::singleShot(totalTimeout(), reply, [reply] {
+        if (reply->isRunning())
             reply->abort();
     });
     connect(reply, &QNetworkReply::finished, this, [this, &feed, reply]() { onReply(feed, reply); });

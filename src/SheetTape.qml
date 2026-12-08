@@ -4,7 +4,8 @@ import QtQuick.Controls.Material
 
 // 0.12.0: the calculations of the sheet shown (a SheetList), oldest at the
 // top, the newest at the bottom and in view. A right-click on one offers
-// "Copy" and "Delete". Under them, what became of the last "Copy with
+// "Copy" and "Delete" (by keyboard: "Go to the calculations" in the bar's
+// menu, then the Menu key). Under them, what became of the last "Copy with
 // results" or "Save as …" of the bar above (SheetBar).
 Rectangle {
     id: tape
@@ -34,10 +35,108 @@ Rectangle {
     }
 
     function closePopups() {
-        if (!entryMenu.visible)
-            return false
-        entryMenu.close()
-        return true
+        if (entryMenu.visible) {
+            entryMenu.close()
+            return true
+        }
+        if (entryKeys.visible) {
+            entryKeys.close()
+            return true
+        }
+        return false
+    }
+
+    // Audit R36: the calculations by keyboard. "Go to the calculations" in
+    // the bar's menu (F10) puts the keyboard on the newest; ↑ ↓ (Home, End)
+    // choose, the Menu key or Shift+F10 opens its "Copy" and "Delete",
+    // Delete deletes it, Esc or Tab goes back. The keyboard is in a popup
+    // meanwhile (as PopupKeys does it), so the window leaves it there; it
+    // is named after the entry it is on. Every other key goes on to where
+    // typing goes, as before.
+    Connections {
+        target: tape.bar
+        function onEntriesRequested() { tape.openEntryKeys() }
+    }
+    function openEntryKeys() {
+        if (entryList.count === 0)
+            return
+        entryList.currentIndex = entryList.count - 1
+        entryKeys.open()
+        entryKeysItem.forceActiveFocus()
+    }
+    function entryMenuByKeyboard() {
+        const row = entryList.currentItem
+        if (!row)
+            return
+        entryMenu.index = entryList.currentIndex
+        entryMenu.popup(row, Math.round(row.width / 3), row.height)
+        entryMenu.currentIndex = 0
+    }
+    readonly property string currentEntryText: entryKeys.visible && tape.list && entryList.currentIndex >= 0
+                                                && entryList.currentIndex < entryList.count
+                                               ? tape.list.entryText(entryList.currentIndex) : ""
+    Popup {
+        id: entryKeys
+        objectName: "sheetEntryKeys"
+        // Nothing to see but the mark on the entry; it only holds the keyboard.
+        width: 0
+        height: 0
+        padding: 0
+        modal: false
+        dim: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Item {}
+        onClosed: if (!entryMenu.visible && ApplicationWindow.window && ApplicationWindow.window.restoreKeyFocus)
+                      Qt.callLater(ApplicationWindow.window.restoreKeyFocus)
+        // Keys the list does not use go on to where typing goes.
+        contentItem: Item {
+            Keys.forwardTo: ApplicationWindow.window && ApplicationWindow.window.typingTarget
+                            ? [ApplicationWindow.window.typingTarget] : []
+            Item {
+                id: entryKeysItem
+                objectName: "sheetEntryKeysFocus"
+                focus: true
+                Accessible.role: Accessible.ListItem
+                Accessible.name: tape.currentEntryText === "" ? ""
+                                 : qsTr("Calculation %1 of %2: %3").arg(entryList.currentIndex + 1)
+                                       .arg(entryList.count).arg(tape.currentEntryText)
+                Accessible.focusable: true
+                Keys.onPressed: (event) => {
+                    const plain = event.modifiers === Qt.NoModifier || event.modifiers === Qt.KeypadModifier
+                    if (plain && event.key === Qt.Key_Up) {
+                        entryList.currentIndex = Math.max(0, entryList.currentIndex - 1)
+                    } else if (plain && event.key === Qt.Key_Down) {
+                        entryList.currentIndex = Math.min(entryList.count - 1, entryList.currentIndex + 1)
+                    } else if (plain && event.key === Qt.Key_Home) {
+                        entryList.currentIndex = 0
+                    } else if (plain && event.key === Qt.Key_End) {
+                        entryList.currentIndex = entryList.count - 1
+                    } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                        tape.entryMenuByKeyboard()
+                    } else if (plain && event.key === Qt.Key_Delete) {
+                        // The list is built anew: the place is kept by hand.
+                        const at = entryList.currentIndex
+                        tape.list.removeEntry(at)
+                        if (entryList.count === 0)
+                            entryKeys.close()
+                        else
+                            entryList.currentIndex = Math.min(at, entryList.count - 1)
+                    } else if (event.key === Qt.Key_Escape || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+                        entryKeys.close()
+                    } else {
+                        return
+                    }
+                    entryList.positionViewAtIndex(entryList.currentIndex, ListView.Contain)
+                    event.accepted = true
+                }
+            }
+        }
+        // The list changed under it (another sheet): the keyboard goes back.
+        Connections {
+            target: tape.list
+            function onSheetsChanged() { if (entryKeys.visible) entryKeys.close() }
+        }
     }
 
     readonly property string status: bar ? bar.exportNote : ""
@@ -53,7 +152,8 @@ Rectangle {
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         FastWheel { view: entryList; row: tape.rowHeight }
         // The newest stays in view whenever the list changes.
-        onCountChanged: Qt.callLater(entryList.positionViewAtEnd)
+        // (Not while the keyboard is on an entry: that one stays in view.)
+        onCountChanged: if (!entryKeys.visible) Qt.callLater(entryList.positionViewAtEnd)
         Component.onCompleted: Qt.callLater(entryList.positionViewAtEnd)
         onHeightChanged: Qt.callLater(entryList.positionViewAtEnd)
 
@@ -64,6 +164,17 @@ Rectangle {
             objectName: "sheetEntry_" + index
             width: ListView.view.width
             height: tape.stacked ? Math.ceil(expressionLabel.height + resultLabel.height) + 6 : tape.rowHeight
+
+            // Audit R36: the frame of the entry the keyboard is on.
+            Rectangle {
+                objectName: "sheetEntryRing"
+                visible: entryKeys.visible && row.ListView.isCurrentItem
+                anchors.fill: parent
+                color: "transparent"
+                radius: Math.min(4, theme.radius)
+                border.width: Math.max(2, theme.borderWidth)
+                border.color: theme.accent
+            }
 
             Label {
                 id: expressionLabel
@@ -109,6 +220,10 @@ Rectangle {
                 onTapped: (eventPoint) => {
                     entryMenu.index = row.index
                     entryMenu.popup(row, eventPoint.position)
+                    // Audit R45: on its first entry, so the keyboard (and a
+                    // screen reader) is inside the named list, not on the
+                    // nameless popup.
+                    entryMenu.currentIndex = 0
                 }
             }
             Accessible.role: Accessible.ListItem
@@ -126,6 +241,8 @@ Rectangle {
             leftPadding: 6
             verticalAlignment: Text.AlignVCenter
             text: tape.status
+            // Audit R02: a file name is shown as it is, never as markup.
+            textFormat: Text.PlainText
             color: tape.bar && tape.bar.exportFailed ? theme.error : theme.muted
             font.pixelSize: Math.round(theme.fontSize * 0.95)
             elide: Text.ElideRight
@@ -154,6 +271,11 @@ Rectangle {
         property int index: -1
         padding: 4
         Material.roundedScale: theme.radius
+        // Audit R45: named, as the other menus are (MenuList).
+        title: qsTr("Calculation")
+        contentItem: MenuList { menu: entryMenu }
+        // Opened from the keyboard on an entry: the keyboard goes back there.
+        onClosed: if (entryKeys.visible) entryKeysItem.forceActiveFocus()
         background: Rectangle {
             implicitWidth: Math.round(theme.fontSize * 10)
             color: theme.surface
@@ -172,7 +294,16 @@ Rectangle {
         MenuItem {
             objectName: "sheetEntryDelete"
             text: qsTr("Delete")
-            onTriggered: tape.list.removeEntry(entryMenu.index)
+            onTriggered: {
+                const at = entryList.currentIndex
+                tape.list.removeEntry(entryMenu.index)
+                if (entryKeys.visible) {
+                    if (entryList.count === 0)
+                        entryKeys.close()
+                    else
+                        entryList.currentIndex = Math.min(at, entryList.count - 1)
+                }
+            }
         }
     }
 }

@@ -110,6 +110,10 @@ public:
     // the tests fix it (setNow) to stand for a suspend. Invalid: real time.
     static QDateTime now();
     static void setNow(const QDateTime &time);
+    // The longest a download may take in all (audit R04), however slowly
+    // its bytes keep coming; the tests shorten it. A negative value: the
+    // default, a minute.
+    static void setTotalTimeout(int milliseconds);
 
 signals:
     void ratesChanged();

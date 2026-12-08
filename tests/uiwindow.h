@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include <QtTest>
 
 #include <QDir>
@@ -68,6 +70,9 @@ protected:
     QQmlApplicationEngine *m_engine = nullptr;
     QObject *m_root = nullptr;
     QQuickWindow *m_window = nullptr;
+    // need()'s stand-in for a missing item, and the last one it reported.
+    QQuickItem *m_missing = nullptr;
+    QString m_lastMissing;
 
     static inline QStringList s_warnings;
     static inline QtMessageHandler s_previous = nullptr;
@@ -75,7 +80,7 @@ protected:
     static void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message) {
         if (type == QtWarningMsg || type == QtCriticalMsg || type == QtFatalMsg)
             s_warnings << message;
-        if (s_previous)
+        if (s_previous && s_previous != messageHandler)
             s_previous(type, context, message);
     }
 
@@ -139,7 +144,12 @@ protected:
     // test's folder.
     void buildWindow() {
         s_warnings.clear();
-        s_previous = qInstallMessageHandler(messageHandler);
+        // A window that failed half way and was not closed left this handler
+        // installed: it must never become its own "previous" (that would call
+        // itself without end on the next message).
+        const QtMessageHandler previous = qInstallMessageHandler(messageHandler);
+        if (previous != messageHandler)
+            s_previous = previous;
 
         // The style may be set only before the first window of the process
         // loads; the class that runs first sets it.
@@ -224,19 +234,24 @@ protected:
         m_window = nullptr;
         delete m_engine;
         m_engine = nullptr;
+        delete m_missing;
+        m_missing = nullptr;
         QCoreApplication::processEvents();
-        delete m_session;
-        delete m_sheets;
-        delete m_keepOnTop;
-        delete m_notepad;
-        delete m_finance;
-        delete m_datecalc;
-        delete m_converter;
-        delete m_programmer;
-        delete m_calc;
-        delete m_theme;
-        QCoreApplication::removeTranslator(m_translator);
-        delete m_translator;
+        // Each pointer is cleared, so closing a window that was built only
+        // half way (or closing twice) never deletes anything twice.
+        delete std::exchange(m_session, nullptr);
+        delete std::exchange(m_sheets, nullptr);
+        delete std::exchange(m_keepOnTop, nullptr);
+        delete std::exchange(m_notepad, nullptr);
+        delete std::exchange(m_finance, nullptr);
+        delete std::exchange(m_datecalc, nullptr);
+        delete std::exchange(m_converter, nullptr);
+        delete std::exchange(m_programmer, nullptr);
+        delete std::exchange(m_calc, nullptr);
+        delete std::exchange(m_theme, nullptr);
+        if (m_translator)
+            QCoreApplication::removeTranslator(m_translator);
+        delete std::exchange(m_translator, nullptr);
         qInstallMessageHandler(s_previous);
     }
 
@@ -284,6 +299,27 @@ protected:
             if (item->objectName() == name && item->isVisible())
                 return item;
         return nullptr;
+    }
+
+    // find() for an item the test uses right away ("need(x)->property(...)").
+    // All test classes run in one process: a missing item fails the test
+    // with its name instead of crashing the whole run on a null pointer.
+    // The stand-in returned then is an empty item that is never shown, so
+    // the checks that follow fail as well instead of passing.
+    QQuickItem *need(const QString &name) {
+        if (QQuickItem *item = find(name))
+            return item;
+        // Once per test, data row and name, also when asked for in a QTRY
+        // loop.
+        const QString key = QString::fromLatin1(QTest::currentTestFunction()) + '/'
+            + QString::fromLatin1(QTest::currentDataTag()) + '/' + name;
+        if (key != m_lastMissing) {
+            m_lastMissing = key;
+            QTest::qFail(qPrintable(QStringLiteral("no visible item \"%1\"").arg(name)), __FILE__, __LINE__);
+        }
+        if (!m_missing)
+            m_missing = new QQuickItem;
+        return m_missing;
     }
 
     QString textOf(const QString &name) const {
@@ -381,15 +417,18 @@ protected:
         return false;
     }
 
+    // How long a wait for a closed popup may take. The exit transitions run
+    // on the clock: with every test class at once on a busy machine they
+    // took 11 s once (triple run v0130, 02.12.2026), so every wait for
+    // !overlayBusy() uses this instead of QTRY's 5 s.
+    static constexpr int OverlayExitMs = 30000;
+
     // Closes every popup through the window, the way Escape does, and waits
-    // until their exit transitions are over. The transitions run on the
-    // clock: with every test class at once on a busy machine they took 11 s
-    // once (triple run v0130, 02.12.2026), so the wait is longer than
-    // QTRY's 5 s.
+    // until their exit transitions are over.
     void closePopups() {
         for (int i = 0; i < 5; ++i)
             QMetaObject::invokeMethod(root(), "closeTopPopup");
-        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         settle();
     }
 

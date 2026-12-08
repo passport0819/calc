@@ -40,7 +40,7 @@ namespace {
 
 // The one place that names calc's version: "calc --version" prints it and
 // Qt hands it on (QCoreApplication::applicationVersion()).
-constexpr char Version[] = "0.15.0";
+constexpr char Version[] = "0.16.0";
 
 // Termination signals end calc the way closing its window does, so the
 // session is written and the lock released (logout, pkill, Ctrl+C, a closed
@@ -180,6 +180,9 @@ int main(int argc, char *argv[]) {
         qInfo("calc: already running (process %lld), bringing it to the front", other);
         return 0;
     }
+    // No other calc runs, but this one may have found the lock taken as it
+    // started (the one before still closing): it takes it now, so it saves.
+    session.retakeLock();
 
     session.attachNotepad(&notepad);
     session.attachSheets(&sheets);

@@ -93,16 +93,27 @@ private:
     void refreshRounding();
 
     QString m_directory;
+    // What a theme leaves out: also after a live switch from a theme that
+    // set it, as after a restart (audit R20).
+    static constexpr QRgb DefaultBackground = 0x0e0e10, DefaultSurface = 0x1a1a1e, DefaultForeground = 0xffffff,
+                          DefaultMuted = 0x8a8a8a, DefaultAccent = 0xffd60a, DefaultSelection = 0x333333,
+                          DefaultError = 0xff6b6b, DefaultControl = 0xffffff, DefaultBorder = 0xffffff;
+    static constexpr qreal DefaultNormalFill = 0.04, DefaultNormalBorder = 0.4, DefaultHoverFill = 0.08,
+                           DefaultHoverBorder = 0.25, DefaultPressedFill = 0.22, DefaultSelectedFill = 0.18;
+    static constexpr int DefaultBorderWidth = 1, DefaultFontSize = 12;
+
     bool m_dark = true;
-    QColor m_background{"#0e0e10"}, m_surface{"#1a1a1e"}, m_foreground{"#ffffff"}, m_muted{"#8a8a8a"};
+    QColor m_background{DefaultBackground}, m_surface{DefaultSurface}, m_foreground{DefaultForeground},
+        m_muted{DefaultMuted};
     // The theme's own grey; m_muted is it made readable (G216).
-    QColor m_themeMuted{"#8a8a8a"};
-    QColor m_accent{"#FFD60A"}, m_selection{"#333333"}, m_error{"#ff6b6b"};
-    QColor m_controlColor{"#ffffff"}, m_borderColor{"#ffffff"};
-    qreal m_normalFill = 0.04, m_normalBorder = 0.4, m_hoverFill = 0.08, m_hoverBorder = 0.25;
-    qreal m_pressedFill = 0.22, m_selectedFill = 0.18;
-    int m_borderWidth = 1;
-    int m_fontSize = 12;
+    QColor m_themeMuted{DefaultMuted};
+    QColor m_accent{DefaultAccent}, m_selection{DefaultSelection}, m_error{DefaultError};
+    QColor m_controlColor{DefaultControl}, m_borderColor{DefaultBorder};
+    qreal m_normalFill = DefaultNormalFill, m_normalBorder = DefaultNormalBorder, m_hoverFill = DefaultHoverFill,
+          m_hoverBorder = DefaultHoverBorder;
+    qreal m_pressedFill = DefaultPressedFill, m_selectedFill = DefaultSelectedFill;
+    int m_borderWidth = DefaultBorderWidth;
+    int m_fontSize = DefaultFontSize;
 
     QFileSystemWatcher m_watcher;
     QTimer m_debounce;

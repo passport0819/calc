@@ -8,6 +8,7 @@
 #include <QJsonObject>
 #include <QLockFile>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -30,20 +31,24 @@ struct BundledRates {
                     QStringLiteral("/usr/share/qalculate"), RateTable::StartLater};
 };
 
+// Asks once and returns the answer. No answer at all is a failure of the
+// calling test by itself: Answer::status defaults to Failed, so a test that
+// expects Failed would otherwise pass although answered() never came.
 AiClient::Answer askOnce(AiClient &client, const QString &line) {
     AiClient::Answer answer;
     bool done = false;
-    QObject::connect(&client, &AiClient::answered, &client, [&](const QString &, const AiClient::Answer &a) {
-        answer = a;
-        done = true;
-    });
+    const QMetaObject::Connection connection =
+        QObject::connect(&client, &AiClient::answered, &client, [&](const QString &, const AiClient::Answer &a) {
+            answer = a;
+            done = true;
+        });
     client.ask(line);
-    QElapsedTimer clock;
-    clock.start();
-    while (!done && clock.elapsed() < 15000)
-        QTest::qWait(10);
-    if (!done)
+    QTest::qWaitFor([&] { return done; }, 15000);
+    QObject::disconnect(connection);
+    if (!done) {
         answer.detail = QStringLiteral("no answer within 15 s");
+        QTest::qFail("askOnce: no answered() within 15 s", __FILE__, __LINE__);
+    }
     return answer;
 }
 
@@ -1345,7 +1350,9 @@ private slots:
         Ai::Options o = client.options();
         o.providers.clear();
         client.setOptions(o);
-        QCOMPARE(askOnce(client, "N1").status, AiClient::Failed);
+        const AiClient::Answer refused = askOnce(client, "N1");
+        QCOMPARE(refused.status, AiClient::Failed);
+        QCOMPARE(refused.detail, QString("no allowed providers"));
         QCOMPARE(server.requests, 0);
     }
 
@@ -1437,11 +1444,9 @@ private slots:
             QCOMPARE(askOnce(client, "N1").status, AiClient::Timeout);
         }
         {
-            QTcpServer closed;
-            closed.listen(QHostAddress::LocalHost);
-            const quint16 port = closed.serverPort();
-            closed.close(); // nobody listens there now
-            AiClient client(QUrl(QStringLiteral("http://127.0.0.1:%1/x").arg(port)));
+            const ClosedPort closed; // nobody listens there, nobody can
+            QVERIFY(closed.port());
+            AiClient client(QUrl(QStringLiteral("http://127.0.0.1:%1/x").arg(closed.port())));
             client.setKey("k");
             QCOMPARE(askOnce(client, "N1").status, AiClient::Offline);
         }
@@ -1597,7 +1602,13 @@ private slots:
     // Without it, the first line read in this process finds no currency
     // ("No exchange rate for “Euro”") and is not one the AI may mend (CEN-6).
     void initTestCase() { Qalc::instance(); }
-    void init() { QFile::remove(m_dir.filePath("ai-cache.json")); }
+    // settings.json is shared by the tests of this class: a test that
+    // failed half way (the AI left switched off, an answer remembered) must
+    // not decide how the next one runs.
+    void init() {
+        QFile::remove(m_dir.filePath("ai-cache.json"));
+        QFile::remove(m_dir.filePath("settings.json"));
+    }
 
     void nothingGoesOutWhileTyping() {
         Setup s(m_dir.path(), 200, says("N2 * N1%"));
@@ -1749,11 +1760,9 @@ private slots:
             QCOMPARE(s.line(0)["state"].toString(), QString("error"));
         }
         {
-            QTcpServer closed;
-            closed.listen(QHostAddress::LocalHost);
-            const quint16 port = closed.serverPort();
-            closed.close();
-            AiClient client(QUrl(QStringLiteral("http://127.0.0.1:%1/x").arg(port)));
+            const ClosedPort closed;
+            QVERIFY(closed.port());
+            AiClient client(QUrl(QStringLiteral("http://127.0.0.1:%1/x").arg(closed.port())));
             Notepad pad(m_dir.filePath("settings.json"));
             pad.setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
             pad.setAi(&client);
@@ -2684,13 +2693,14 @@ private slots:
 
     void switchedOffNothingGoesOut() {
         Setup s(m_dir.path(), 200, says("N2 * N1%"));
+        // settings.json is shared by the tests; init() removes it as well.
+        const auto switchBackOn = qScopeGuard([&s] { s.pad.setAiEnabled(true); });
         s.pad.setAiEnabled(false);
         s.pad.setText("19 Prozent Mehrwertsteuer auf 240\n");
         s.pad.setCursorLine(1);
         QTest::qWait(300);
         QCOMPARE(s.server.requests, 0);
         QCOMPARE(s.line(0)["state"].toString(), QString("error"));
-        s.pad.setAiEnabled(true); // settings.json is shared by the tests
     }
 
     // 0.12.1 (F-019): two windows (calc and "calc --new-window") share the
@@ -2755,6 +2765,8 @@ private slots:
         Notepad scratch(settings);
         const int wait = Notepad::settingsLockWait();
         Notepad::setSettingsLockWait(0);
+        // Put back also when a check below fails: the wait is global.
+        auto restoreWait = qScopeGuard([wait] { Notepad::setSettingsLockWait(wait); });
         {
             // The other window is in the middle of its save.
             QLockFile other(settings + ".lock");
@@ -2764,6 +2776,7 @@ private slots:
             QVERIFY(!scratch.settingsSaved());
             QVERIFY(!fileSays().value("freetext").toObject().value("always").toObject().contains("comma3"));
         }
+        restoreWait.dismiss();
         Notepad::setSettingsLockWait(wait);
         scratch.setText("1.000 + 1");
         scratch.answer(0, "dot3", "thousands", true);

@@ -322,6 +322,9 @@ struct Token {
     bool multiplied = false;
     // A number whose thousands were grouped with spaces ("10 000").
     bool grouped = false;
+    // A swallowed word whose text joins the word after it, not the one
+    // before ("Grad" in "1 000 Grad Celsius" joins "Celsius").
+    bool joinsNext = false;
     // The colon of a clock time ("1:30 h"), read as the hours or minutes
     // before it, where "/" may go on after the time ("4:30 min/km").
     bool clockRate = false;
@@ -477,6 +480,10 @@ QString readNumber(const QString &typed, const QMap<QString, QString> &choices, 
 
     auto groupsOfThree = [](const QStringList &parts) {
         if (parts.first().isEmpty() || parts.first().size() > 3)
+            return false;
+        // "0.000.001", "0,123.45": no group of thousands starts with 0
+        // (as NumberText::plain has it).
+        if (parts.size() > 1 && parts.first().startsWith(QLatin1Char('0')))
             return false;
         for (int i = 1; i < parts.size(); ++i)
             if (parts.at(i).size() != 3)
@@ -1118,9 +1125,11 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                    && (next == QLatin1String("celsius") || next == QLatin1String("fahrenheit")
                        || next == QLatin1String("kelvin"))) {
             // "100 Grad Celsius", "100 degrees Fahrenheit", "100 Grad
-            // Kelvin": the scale alone.
+            // Kelvin": the scale alone. "Grad" belongs to the scale, so a
+            // number before it stays a number ("1 000 Grad Celsius").
             t.kind = Kind::Operator;
             t.english.clear();
+            t.joinsNext = true;
         } else if ((t.kind == Kind::Postfix && (t.english == QLatin1String("%") || t.english == QStringLiteral("‰")))
                    && (next == QLatin1String("von") || next == QLatin1String("vom") || next == QLatin1String("of"))) {
             // "19 % von 340": the share of 340; "0,5 Promille von 1000" too.
@@ -1142,6 +1151,17 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
     for (int i = tokens.size() - 1; i >= 0; --i) {
         if (tokens.at(i).space || tokens.at(i).kind != Kind::Operator || !tokens.at(i).english.isEmpty())
             continue;
+        const int after = tokens.at(i).joinsNext ? nextSolid(tokens, i + 1) : -1;
+        if (after >= 0) {
+            QString text;
+            for (int j = i; j < after; ++j)
+                if (!tokens.at(j).invisible)
+                    text += tokens.at(j).text;
+            tokens[after].text.prepend(text);
+            tokens[after].at = tokens.at(i).at;
+            tokens.erase(tokens.begin() + i, tokens.begin() + after);
+            continue;
+        }
         const int p = previousSolid(tokens, i - 1);
         if (p < 0) {
             tokens.removeAt(i);
@@ -1774,6 +1794,16 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 && (t.kind == Kind::Number || t.kind == Kind::Value || t.kind == Kind::Open || t.kind == Kind::Prefix
                     || t.kind == Kind::Function))
                 bad = tokens.at(previous).text;
+            // '%' or '‰' with no value before it ("5 + %", "(%) * 3", "200 €
+            // − % von 200 €" after the 15 was deleted, "% von 340" at the
+            // start of a line, "√%", "sqrt %"): libqalculate would read it as
+            // 0.01 or 0.001.
+            if (t.kind == Kind::Postfix
+                && (t.english == QLatin1String("%") || t.english == QStringLiteral("‰"))
+                && (previous < 0 || tokens.at(previous).kind == Kind::Operator
+                    || tokens.at(previous).kind == Kind::Open || tokens.at(previous).kind == Kind::Prefix
+                    || tokens.at(previous).kind == Kind::Function))
+                bad = t.text;
             // A number right after a power or factorial: libqalculate would
             // make "7²3" 7^23. Nobody means that.
             if (previous >= 0 && t.kind == Kind::Number && tokens.at(previous).kind == Kind::Postfix

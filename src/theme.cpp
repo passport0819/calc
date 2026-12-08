@@ -183,44 +183,53 @@ void Theme::reload() {
     const QString shell = readFile(m_directory + "/theme/shell.toml");
 
     bool any = false;
-    auto color = [&](QColor &target, const QString &toml, const QString &section, const QStringList &keys) {
+    // A key the theme does not set (or sets to nothing readable) is the
+    // default, not what the theme before set (audit R20).
+    auto color = [&](QColor &target, const QString &toml, const QString &section, const QStringList &keys,
+                     QRgb fallback) {
+        QColor value(fallback);
         for (const QString &key : keys) {
             const QColor c(readValue(toml, section, key));
             if (c.isValid()) {
-                if (c != target) { target = c; any = true; }
-                return;
+                value = c;
+                break;
             }
         }
+        if (value != target) { target = value; any = true; }
     };
-    auto number = [&](qreal &target, const QString &section, const QString &key) {
+    // Only finite numbers within [low, high] (audit R21: "inf" or "1e12"
+    // gave INT_MIN as font size and border width); any other is the default.
+    auto number = [&](const QString &section, const QString &key, qreal fallback, qreal low, qreal high) {
         bool ok = false;
         const qreal v = readValue(shell, section, key).toDouble(&ok);
-        if (ok && v != target) { target = v; any = true; }
+        return ok && std::isfinite(v) && v >= low && v <= high ? v : fallback;
+    };
+    auto assign = [&](qreal &target, qreal value) {
+        if (value != target) { target = value; any = true; }
     };
 
     const QString mode = readValue(colors, {}, "mode");
     const bool dark = mode != "light";
     if (dark != m_dark) { m_dark = dark; any = true; }
-    color(m_background, colors, {}, {"background"});
-    color(m_surface, colors, {}, {"lighter_background", "selection"});
-    color(m_foreground, colors, {}, {"foreground"});
-    color(m_themeMuted, colors, {}, {"muted", "dark_foreground"});
-    color(m_accent, colors, {}, {"accent"});
-    color(m_selection, colors, {}, {"selection"});
-    color(m_error, colors, {}, {"red", "color1"});
-    color(m_controlColor, shell, "controls", {"normal-color"});
-    color(m_borderColor, shell, "controls", {"normal-border"});
-    number(m_normalFill, "controls", "normal-fill-alpha");
-    number(m_normalBorder, "controls", "normal-border-alpha");
-    number(m_hoverFill, "controls", "hover-cursor-fill-alpha");
-    number(m_hoverBorder, "controls", "hover-cursor-border-alpha");
-    number(m_pressedFill, "controls", "pressed-fill-alpha");
-    number(m_selectedFill, "controls", "selected-fill-alpha");
-    qreal width = m_borderWidth, size = m_fontSize;
-    number(width, "controls", "normal-border-width");
-    number(size, "font", "base-size");
-    if (int(width) != m_borderWidth) { m_borderWidth = int(width); any = true; }
-    if (int(size) != m_fontSize && size >= 6) { m_fontSize = int(size); any = true; }
+    color(m_background, colors, {}, {"background"}, DefaultBackground);
+    color(m_surface, colors, {}, {"lighter_background", "selection"}, DefaultSurface);
+    color(m_foreground, colors, {}, {"foreground"}, DefaultForeground);
+    color(m_themeMuted, colors, {}, {"muted", "dark_foreground"}, DefaultMuted);
+    color(m_accent, colors, {}, {"accent"}, DefaultAccent);
+    color(m_selection, colors, {}, {"selection"}, DefaultSelection);
+    color(m_error, colors, {}, {"red", "color1"}, DefaultError);
+    color(m_controlColor, shell, "controls", {"normal-color"}, DefaultControl);
+    color(m_borderColor, shell, "controls", {"normal-border"}, DefaultBorder);
+    assign(m_normalFill, number("controls", "normal-fill-alpha", DefaultNormalFill, 0, 1));
+    assign(m_normalBorder, number("controls", "normal-border-alpha", DefaultNormalBorder, 0, 1));
+    assign(m_hoverFill, number("controls", "hover-cursor-fill-alpha", DefaultHoverFill, 0, 1));
+    assign(m_hoverBorder, number("controls", "hover-cursor-border-alpha", DefaultHoverBorder, 0, 1));
+    assign(m_pressedFill, number("controls", "pressed-fill-alpha", DefaultPressedFill, 0, 1));
+    assign(m_selectedFill, number("controls", "selected-fill-alpha", DefaultSelectedFill, 0, 1));
+    const int width = int(number("controls", "normal-border-width", DefaultBorderWidth, 0, 8));
+    const int size = int(number("font", "base-size", DefaultFontSize, 6, 72));
+    if (width != m_borderWidth) { m_borderWidth = width; any = true; }
+    if (size != m_fontSize) { m_fontSize = size; any = true; }
 
     // G216: grey text stands on the window and on menus and lists.
     const QColor muted = readable(m_themeMuted, {m_background, m_surface}, m_foreground, m_dark);

@@ -77,8 +77,16 @@ current Omarchy theme and following theme changes live.
 Enter, or once a notepad line or a Finance or Date value has settled), the
 keypad modes tell a reader where the keyboard is, popups take the keyboard
 and have names, toggles say whether they are on, and notepad questions and
-the "show as" menu work by keyboard (`F6`, `Menu` or `Shift+F10`). Tested
+the "show as" menu work by keyboard (`F6`, `Menu` or `Shift+F10`), and so do
+the history and memory lists (`Ctrl+Shift+H`, `Ctrl+Shift+M`) and the
+navigation pane (`Alt+0`). The converter says its result once it settles, a
+failed save is said. Tested
 through Qt's accessibility events, not yet with a real screen reader.
+Also said: a sheet switched to, a half-typed line as "so far", copying,
+saving and opening, and the template the arrows reach. Without a question,
+`F6` reaches the notepad's "AI ✓", "ask again" and "forget" buttons; the
+calculations listed under the keypads are reached with `F10` → "Go to the
+calculations" (`↑ ↓`, `Menu` for Copy/Delete, `Delete`, `Esc`).
 
 **Sheets in every mode** (since 0.12.0): Simple, Scientific, Programmer, Date
 calculation and Finance have tabs as the notepad has, each mode its own. A
@@ -197,7 +205,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.15.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.16.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -221,8 +229,13 @@ are open they have the keyboard.
 | `R` `@` `Q` | 1/x, square root, square (Simple, Scientific) |
 | `Ctrl+M` `Ctrl+P` `Ctrl+Q` `Ctrl+R` `Ctrl+L` | MS, M+, M−, MR, MC (Simple, Scientific, Programmer) |
 | `Ctrl+H` | History (Standard, Simple, Scientific) |
+| `Ctrl+Shift+H` | History with the keyboard in it: `↑` `↓` choose, `Enter` puts the entry back, `Delete` deletes it, `Esc` goes back; other keys still reach the number in Simple and Scientific, while in Standard a typed character goes back into the notepad's text (from the side pane; the narrow window's history sheet takes no typing) (Standard, Simple, Scientific) |
+| `Ctrl+Shift+M` | Memory with the keyboard in it: `↑` `↓` choose, `Enter` recalls, `Delete` clears, `Ctrl+P`/`Ctrl+Q` add to and subtract from the value chosen (Standard, Simple, Scientific, Programmer) |
+| `Alt+0` | The navigation pane (Converter, AI for sentences, Keep on top), from every mode; again closes it |
 | `Ctrl+O` | Open a text or Markdown file as a new sheet (Standard) |
 | `F10` | The `⋯` menu of the sheet or list, without a mouse |
+| `F10`, "Go to the calculations" | The keyboard on the calculation list under the keypad: `↑` `↓` `Home` `End` choose, `Menu` or `Shift+F10` opens Copy/Delete, `Delete` deletes, `Esc` or `Tab` closes |
+| `F6` | In the notepad: to the answers of a question, or with no question open to the info bar's buttons (Use AI line, ask again, remembered answers); `Esc` or `F6` goes back |
 | `F`, `Shift+F` | The number as a fraction and back, its prime factors (Scientific) |
 | `Ctrl+Shift+D` | Clear the history (Simple, Scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Simple, Scientific, Programmer, Converter) |
@@ -232,9 +245,15 @@ are open they have the keyboard.
 | `Ctrl+Shift+T` | Bring back the sheet closed last, while calc is open (every mode but the converter) |
 | `Ctrl+Enter`, `Enter` | Add the calculation shown to the list (Date calculation, Finance, Converter; `Enter` where no field or list takes it) |
 | `Ctrl+Shift+Backspace` | Clear the fields of the calculation shown (Finance) |
-| `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
+| `F1` or `?` | All shortcuts (`?` is typed in the notepad); the arrows, `PgUp`/`PgDn`, `Home`/`End` scroll the list |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |
+| Programmer: `Tab`, `Shift+Tab` | To the menu button, the two keypad keys, "Bit shift" (Space or Enter opens it; arrows choose the shift mode, Enter picks) and the bits (arrows choose a bit, Space or Enter toggles it) |
+| `F6` | Switch the field you type into (Converter) |
+| `PgUp`, `PgDn` | Scroll the page, e.g. to the end of a long plan (Finance) |
+| `Ctrl+Shift+C` | Copy the plan year by year for a spreadsheet (Finance) |
+| `Alt+T`, `Alt+Shift+T`, `Shift+M` | tanh, atanh, →deg (Scientific) |
+| `Tab` to "Update rates" | Fetch new exchange rates (Converter, Currency) |
 
 `Q` is x², as on Windows; close the window with `Super+W`.
 

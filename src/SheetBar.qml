@@ -30,6 +30,11 @@ Item {
     property string exportNote: ""
     property bool exportFailed: false
 
+    // Audit R36: "Go to the calculations" in the menu; the list under the
+    // bar (SheetTape) takes the keyboard once the menu has closed.
+    signal entriesRequested()
+    property bool entriesWanted: false
+
     implicitHeight: Math.round(theme.fontSize * 2.2)
 
     readonly property bool tabs: list !== null && list.tabs
@@ -85,27 +90,42 @@ Item {
         copyToClipboard(list.exportText("text"))
         exportFailed = false
         exportNote = qsTr("Copied with results")
+        say(exportNote)
+    }
+
+    // 0.15.0's polite announcement of the window (Main.qml). Audit R37:
+    // what became of copying or saving is said, not only shown; R38: so is
+    // the sheet switched to.
+    function say(text) {
+        const win = ApplicationWindow.window
+        if (win && typeof win.announce === "function")
+            win.announce(text)
+    }
+    function sayCurrentSheet() {
+        if (tabs)
+            say(qsTr("Sheet %1 of %2: %3").arg(list.currentSheet + 1).arg(list.sheets.length)
+                                          .arg(list.sheets[list.currentSheet] || ""))
     }
 
     // The tab keys of the window (Ctrl+T, Ctrl+W, Ctrl+Shift+T,
     // Ctrl+PgUp/PgDn) come here, as they go to the notepad in Standard.
     function addSheet() {
-        if (tabs)
-            list.addSheet()
+        if (tabs && list.addSheet() >= 0)
+            sayCurrentSheet()
     }
     function switchSheet(index) {
-        if (tabs)
-            list.switchSheet(index)
+        if (tabs && list.switchSheet(index))
+            sayCurrentSheet()
     }
     // step 1: the next sheet, -1: the one before; round at the ends.
     function stepSheet(step) {
         const count = tabs ? list.sheets.length : 0
-        if (count > 1)
-            list.switchSheet((list.currentSheet + step + count) % count)
+        if (count > 1 && list.switchSheet((list.currentSheet + step + count) % count))
+            sayCurrentSheet()
     }
     function reopenSheet() {
-        if (tabs)
-            list.reopenSheet()
+        if (tabs && list.reopenSheet() >= 0)
+            sayCurrentSheet()
     }
     function renameSheet(index) {
         if (!tabs || index < 0 || index >= list.sheets.length)
@@ -121,7 +141,8 @@ Item {
             return
         sheetMenu.close()
         if (list.sheetIsEmpty(index)) {
-            list.closeSheet(index)
+            if (list.closeSheet(index))
+                sayCurrentSheet()
             return
         }
         sheetCloseConfirm.index = index
@@ -158,6 +179,7 @@ Item {
         exportFailed = error !== ""
         const text = target.toString()
         exportNote = exportFailed ? error : qsTr("Saved as %1").arg(decodeURIComponent(text.substring(text.lastIndexOf("/") + 1)))
+        say(exportNote)
     }
     // The name "Save as …" suggests: the sheet's title (or the list's
     // name), without the characters a file name cannot have.
@@ -258,8 +280,21 @@ Item {
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData
                     Accessible.selected: current
-                    ToolTip.visible: hovered && tabLabel.truncated
-                    ToolTip.text: modelData
+                    // Audit R13: the whole title on hover, as typed: the
+                    // style's tooltip would take "<b>" in it for markup.
+                    ToolTip {
+                        id: tabTip
+                        visible: sheetTab.hovered && tabLabel.truncated
+                        text: sheetTab.modelData
+                        contentItem: Label {
+                            objectName: "sheetTabTip"
+                            text: tabTip.text
+                            textFormat: Text.PlainText
+                            font: tabTip.font
+                            wrapMode: Text.Wrap
+                            color: tabTip.Material.foreground
+                        }
+                    }
                     contentItem: Label {
                         id: tabLabel
                         text: sheetTab.modelData
@@ -383,6 +418,10 @@ Item {
                 titleField.forceActiveFocus()
             else if (sheetCloseConfirm.visible)
                 sheetCloseConfirm.contentItem.forceActiveFocus()
+            else if (bar.entriesWanted) {
+                bar.entriesWanted = false
+                bar.entriesRequested()
+            }
         }
         background: Rectangle {
             implicitWidth: Math.round(theme.fontSize * 14)
@@ -451,6 +490,14 @@ Item {
             enabled: bar.list !== null && bar.list.entries.length > 0
             onTriggered: bar.list.clearEntries()
         }
+        // Audit R36: the calculations of the list by keyboard (SheetTape).
+        // Last, so the entries above keep their places.
+        MenuItem {
+            objectName: "sheetMenuEntries"
+            text: qsTr("Go to the calculations")
+            enabled: bar.list !== null && bar.list.entries.length > 0
+            onTriggered: bar.entriesWanted = true
+        }
     }
 
     FileDialog {
@@ -509,6 +556,8 @@ Item {
             TextField {
                 id: titleField
                 objectName: "sheetRenameField"
+                // Audit R40: what the field is for.
+                Accessible.name: qsTr("Rename sheet")
                 width: parent.width
                 maximumLength: 40
                 selectByMouse: true
@@ -576,6 +625,11 @@ Item {
 
         contentItem: Column {
             spacing: 8
+            // Audit R40: what has the keyboard is the question, named
+            // with it, so a screen reader reads it out.
+            Accessible.role: Accessible.Dialog
+            Accessible.name: replaceQuestion.text
+            Accessible.focusable: true
             // Enter is the question's "Replace"; not an Enter still held
             // down from the file dialog.
             focus: true
@@ -586,6 +640,7 @@ Item {
                 }
             }
             Label {
+                id: replaceQuestion
                 objectName: "replaceQuestion"
                 width: parent.width
                 textFormat: Text.PlainText
@@ -644,11 +699,16 @@ Item {
         function closeIt() {
             const index = sheetCloseConfirm.index
             sheetCloseConfirm.close()
-            bar.list.closeSheet(index)
+            if (bar.list.closeSheet(index))
+                bar.sayCurrentSheet()
         }
 
         contentItem: Column {
             spacing: 8
+            // Audit R40: named with the question, as above.
+            Accessible.role: Accessible.Dialog
+            Accessible.name: sheetCloseQuestion.text
+            Accessible.focusable: true
             // Enter is the question's "Close sheet"; not a key held down.
             focus: true
             Keys.onPressed: event => {
@@ -658,6 +718,7 @@ Item {
                 }
             }
             Label {
+                id: sheetCloseQuestion
                 objectName: "sheetCloseQuestion"
                 width: parent.width
                 // A title is text, never formatting.

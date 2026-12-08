@@ -10,6 +10,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "envguard.h"
 #include "testregistry.h"
 #include "theme.h"
 
@@ -233,25 +234,47 @@ private slots:
     }
 
     void eventSocketPathFollowsHyprland() {
-        const QByteArray instance = qgetenv("HYPRLAND_INSTANCE_SIGNATURE"), runtime = qgetenv("XDG_RUNTIME_DIR");
-        const bool hadInstance = qEnvironmentVariableIsSet("HYPRLAND_INSTANCE_SIGNATURE");
-        const bool hadRuntime = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR");
-        qputenv("HYPRLAND_INSTANCE_SIGNATURE", "abc_123");
-        qputenv("XDG_RUNTIME_DIR", "/run/user/4242");
+        // The guards put both variables back also when a check fails.
+        EnvGuard instance("HYPRLAND_INSTANCE_SIGNATURE", "abc_123");
+        EnvGuard runtime("XDG_RUNTIME_DIR", "/run/user/4242");
         QCOMPARE(Theme::hyprlandEventSocket(), QString("/run/user/4242/hypr/abc_123/.socket2.sock"));
         qputenv("XDG_RUNTIME_DIR", "");
         QCOMPARE(Theme::hyprlandEventSocket(),
                  QString("/run/user/%1/hypr/abc_123/.socket2.sock").arg(getuid()));
         qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
         QCOMPARE(Theme::hyprlandEventSocket(), QString());
-        if (hadInstance) qputenv("HYPRLAND_INSTANCE_SIGNATURE", instance); else qunsetenv("HYPRLAND_INSTANCE_SIGNATURE");
-        if (hadRuntime) qputenv("XDG_RUNTIME_DIR", runtime); else qunsetenv("XDG_RUNTIME_DIR");
     }
 
+    // The path the app takes (Theme() with no directory and no test hooks):
+    // without Hyprland, hyprctl is never started and the corners stay sharp.
+    // A hyprctl on PATH leaves a mark when it runs and answers 7.
     void withoutHyprlandNothingIsAsked() {
-        // No hyprctl and no socket: the corners stay as the fallback.
-        Theme theme(themeDirectory());
+        QTemporaryDir bin, home, runtime;
+        QVERIFY(bin.isValid() && home.isValid() && runtime.isValid());
+        const QString mark = bin.filePath("asked");
+        {
+            QFile script(bin.filePath("hyprctl"));
+            QVERIFY(script.open(QIODevice::WriteOnly));
+            script.write("#!/bin/sh\ntouch '" + mark.toLocal8Bit() + "'\necho '{\"int\": 7}'\n");
+            script.close();
+            QVERIFY(script.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+        }
+        EnvGuard path("PATH", bin.path().toLocal8Bit() + ':' + qgetenv("PATH"));
+        EnvGuard homeDir("HOME", home.path().toLocal8Bit());
+        EnvGuard runtimeDir("XDG_RUNTIME_DIR", runtime.path().toLocal8Bit());
+        {
+            // The same setup under Hyprland does ask, so the check below
+            // can fail.
+            EnvGuard instance("HYPRLAND_INSTANCE_SIGNATURE", "calc_test");
+            Theme theme;
+            QTRY_COMPARE_WITH_TIMEOUT(theme.radius(), 7, 5000);
+            QVERIFY(QFile::exists(mark));
+        }
+        QVERIFY(QFile::remove(mark));
+        EnvGuard instance("HYPRLAND_INSTANCE_SIGNATURE", {}, true);
+        Theme theme;
         QTest::qWait(300);
+        QVERIFY(!QFile::exists(mark));
         QCOMPARE(theme.radius(), 0);
     }
 };

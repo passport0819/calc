@@ -44,6 +44,76 @@ Item {
     readonly property real rowHeight: Math.round(theme.fontSize * 2.5)
     readonly property bool rotating: programmer.shiftMode === "rotate" || programmer.shiftMode === "rotatecarry"
 
+    // Audit R23: the shift modes, in the flyout's order.
+    readonly property var shiftModes: [
+        {mode: "arithmetic", t: qsTr("Arithmetic shift")},
+        {mode: "logical", t: qsTr("Logical shift")},
+        {mode: "rotate", t: qsTr("Rotate circular shift")},
+        {mode: "rotatecarry", t: qsTr("Rotate through carry circular shift")}
+    ]
+    readonly property int shiftModeIndex: {
+        for (let i = 0; i < shiftModes.length; ++i)
+            if (shiftModes[i].mode === programmer.shiftMode)
+                return i
+        return 0
+    }
+    // The entry of the open shift flyout the arrows have reached.
+    property int markedShift: 0
+
+    // Audit R23: the keys of the open shift flyout. The arrows move between
+    // the modes, Space or Enter picks the marked one, Tab and Shift+Tab
+    // close it and go on from its button; true when the key was for it.
+    // Only the unmodified keys are its own: Shift+Enter still evaluates and
+    // other modified keys go on to the window's key handler.
+    function shiftFlyoutKey(event) {
+        const key = event.key
+        if (key === Qt.Key_Tab || key === Qt.Key_Backtab) {
+            shiftFlyout.close()
+            shiftButton.nextItemInFocusChain(key === Qt.Key_Tab).forceActiveFocus(Qt.TabFocusReason)
+            return true
+        }
+        if ((event.modifiers & ~Qt.KeypadModifier) !== Qt.NoModifier)
+            return false
+        if (key === Qt.Key_Down || key === Qt.Key_Right) {
+            markedShift = Math.min(shiftModes.length - 1, markedShift + 1)
+            return true
+        }
+        if (key === Qt.Key_Up || key === Qt.Key_Left) {
+            markedShift = Math.max(0, markedShift - 1)
+            return true
+        }
+        if (key === Qt.Key_Home || key === Qt.Key_End) {
+            markedShift = key === Qt.Key_Home ? 0 : shiftModes.length - 1
+            return true
+        }
+        if (key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space) {
+            if (!event.isAutoRepeat) {
+                programmer.shiftMode = shiftModes[markedShift].mode
+                shiftFlyout.close()
+            }
+            return true
+        }
+        return false
+    }
+
+    // Where the open shift flyout hands its keys (PopupKeys): first to
+    // shiftFlyoutKey, then, as before, to the window's key handler, so
+    // digits and Esc still do what they did.
+    Item {
+        id: shiftFlyoutKeys
+        readonly property var window: ApplicationWindow.window
+        Keys.forwardTo: window?.typingTarget ? [shiftFlyoutChooser, window.typingTarget] : [shiftFlyoutChooser]
+    }
+    Item {
+        id: shiftFlyoutChooser
+        Keys.onPressed: (event) => { event.accepted = page.shiftFlyoutKey(event) }
+    }
+    // Each time it opens, the flyout starts on the mode chosen.
+    Connections {
+        target: shiftFlyout
+        function onAboutToShow() { page.markedShift = page.shiftModeIndex }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 4
@@ -166,6 +236,11 @@ Item {
                 kind: "flat"
                 active: !page.bitPad
                 toggle: true
+                // Audit R23: a Tab stop; Space or Enter presses it. Keys it
+                // does not use go up to the window's key handler by
+                // themselves (not first, where Enter would be "=").
+                tabStop: true
+                Keys.forwardTo: []
                 Accessible.role: Accessible.RadioButton
                 width: toolbar.cell
                 height: parent.height
@@ -186,6 +261,8 @@ Item {
                 kind: "flat"
                 active: page.bitPad
                 toggle: true
+                tabStop: true
+                Keys.forwardTo: []
                 Accessible.role: Accessible.RadioButton
                 x: toolbar.cell
                 width: toolbar.cell
@@ -267,7 +344,11 @@ Item {
                 width: parent.width / 2
                 height: parent.height
                 enabled: !programmer.error
-                Accessible.name: qsTr("Bit shift")
+                // Audit R23: a Tab stop that says the mode chosen; Space or
+                // Enter opens the flyout, where the arrows choose.
+                tabStop: true
+                Keys.forwardTo: []
+                Accessible.name: qsTr("Bit shift, %1").arg(page.shiftModes[page.shiftModeIndex].t)
                 onClicked: shiftFlyout.toggle()
             }
         }
@@ -365,18 +446,21 @@ Item {
         name: qsTr("Bit shift")
         anchorItem: shiftButton
         preferredWidth: theme.fontSize * 24
+        keyTarget: shiftFlyoutKeys
+        // A screen reader hears the mode the arrows have reached.
+        keysName: page.markedShift === page.shiftModeIndex
+                  ? qsTr("%1, %2, chosen").arg(name).arg(page.shiftModes[page.markedShift].t)
+                  : qsTr("%1, %2").arg(name).arg(page.shiftModes[page.markedShift].t)
 
         contentItem: Column {
             spacing: 2
             Repeater {
-                model: [
-                    {mode: "arithmetic", t: qsTr("Arithmetic shift")},
-                    {mode: "logical", t: qsTr("Logical shift")},
-                    {mode: "rotate", t: qsTr("Rotate circular shift")},
-                    {mode: "rotatecarry", t: qsTr("Rotate through carry circular shift")}
-                ]
+                model: page.shiftModes
                 CalcKey {
                     required property var modelData
+                    required property int index
+                    // The entry the arrows have reached, while the keyboard is in the flyout.
+                    ring: shiftFlyout.keysHere && page.markedShift === index
                     readonly property bool chosen: programmer.shiftMode === modelData.mode
                     command: "shift_" + modelData.mode
                     // A radio mark in front, filled for the chosen mode.

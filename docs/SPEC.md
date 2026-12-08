@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.15.0.
+This spec describes calc 0.16.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -255,9 +255,9 @@ as main-row keys. Both Return and Enter mean `=`.
   signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.13.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.16.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.13.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.16.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -330,7 +330,8 @@ A line is read in this order (`Notepad::evaluateLine`):
 
 States: `empty`, `note` (text without a number: no result, no error), `ok`,
 `partial` (the line ends with an operator, "to"/"in", "√" or an open
-parenthesis: the complete part is calculated and shown pale), `question`,
+parenthesis: the complete part is calculated and shown pale, in the
+theme's readable grey `theme.muted`, audit R49), `question`,
 `error` (the reason shows under the notepad; the result column shows ⚠ on the
 other lines).
 
@@ -625,6 +626,9 @@ fit.
   geteilt durch, hoch, pro (division), "im Quadrat"/"zum Quadrat", "²", "³",
   "Wurzel (aus|von)", "Quadratwurzel", "Kubikwurzel", "19 % von 340"
   (share), "340 + 19 %" (libqalculate's percent increase), ":" and "÷".
+  A "%" or "‰" with no value before it is not understood (since 0.16.0):
+  "5 + %", "(%) * 3", and at the start of a line "% von 340",
+  "Prozent von 50", "‰ von 1000", "% of 50".
   English words (since 0.7.0): "divided by", "multiplied by", "times",
   "squared", "cubed", "to the power of", "square root of", "cube root of",
   "mod"/"modulo". The remainder of mod has the sign of the divisor, like
@@ -1219,6 +1223,12 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   Programmer, with six rows of keys: one per 250, 1 to 4; Finance and the converter: one per 220, 1 to 3; Date: the room
   left under the result). A right-click on a calculation: "Copy" (the line
   "2 + 3 = 5") and "Delete".
+  By keyboard (audit R36): the "⋯" menu (F10) has "Go to the
+  calculations" last; it puts the keyboard on the newest entry, framed in
+  the accent, named "Calculation 3 of 3: 9 + 1 = 10". ↑ ↓ Home End choose,
+  the Menu key or Shift+F10 opens its "Copy"/"Delete" menu (named
+  "Calculation"), Delete deletes it, Esc or Tab gives the keyboard back to
+  where typing goes; every other key goes on there as before.
 - What comes in: Simple, Scientific and Programmer take every calculation
   that is complete where Windows completes a history line
   (`calculationDone` of the engines; "=" and a finished run of functions):
@@ -2000,9 +2010,37 @@ view above it, so typing and pasting still reach it there. There is no
 Q-to-quit (Q is x² in Windows); Omarchy closes windows with Super+W.
 Since 0.8.0 the navigation pane, once open, takes the arrow keys, Enter
 and Space (Enter alone, before an arrow, changes nothing).
+Alt+0 (audit R31) opens the navigation pane from every mode, at the current
+entry, and closes it again (not behind the help or a dialog; it closes the
+history sheet first). Chosen beside Alt+1 … Alt+6; no engine uses Alt.
+Ctrl+Shift+H and Ctrl+Shift+M (audit R22) open the history (Standard, Simple,
+Scientific) or the memory list (also Programmer) as Ctrl+H and M▾ do, with the
+keyboard in it on the newest entry: ↑ ↓, PgUp/PgDn (five), Home/End choose;
+Enter or Space puts the history entry back (in Standard into the notepad) or
+recalls the memory value, and the keyboard goes back; Delete deletes the
+history entry or clears the memory value; Ctrl+R, Ctrl+P, Ctrl+Q, Ctrl+L act
+on the memory value chosen instead of the newest; Esc closes the sheet or
+leaves the side pane's list without clearing the number. Every other key
+still reaches the number (the list hands its keys to the key handler first);
+in Standard a typed character goes back into the notepad's text, not to the
+number, and only from the side pane's list: the narrow window's history sheet
+covers the notepad and takes no typing. Ctrl+Shift+M
+was an undocumented second MS in Simple and Scientific before.
+While the help is open, ↑ ↓, PgUp/PgDn, Home and End scroll it (R28).
+The question before closing an unsaved window (R34): the keyboard starts on
+"Keep open"; Tab and Shift+Tab reach "Close anyway"; Enter or Space press
+the answer with the keyboard, Esc keeps the window; nothing typed reaches the
+number behind it. It also keeps the keyboard over the AI settings, and Esc
+answers it first (R12).
+F6 in the notepad with no question open (audit, package C) moves the keyboard
+to the info bar's buttons ("Use AI line", "ask again", the remembered-answer
+buttons); Esc or F6 goes back to the text. The sheet menu (F10) ends with "Go
+to the calculations": it puts the keyboard on the calculation list under the
+keypads, where ↑ ↓ Home End choose, the Menu key or Shift+F10 opens Copy and
+Delete, Delete deletes, and Esc or Tab closes it.
 
-Tab stops (since 0.8.0, Converter and Date calculation only; Finance too,
-see "Finance"): Tab and
+Tab stops (since 0.8.0, Converter and Date calculation; Finance too,
+see "Finance"; Programmer since 0.16.0, see below): Tab and
 Shift+Tab reach the menu button (it opens the navigation pane at the
 current entry), the converter's unit lists, and on the date page the date
 fields, the calculation choice, Add/Subtract and the Years/Months/Days
@@ -2014,6 +2052,17 @@ calendar; open: the arrows move a day or a week, PgUp/PgDn a month
 (Shift: a year), Home/End to the first or last day of the month, Space or
 Enter picks. Add/Subtract: ← and → choose. A click on a unit list never
 gives it the keyboard.
+Since the audit of 07.12.2026 (R23) Programmer has Tab stops too: the menu
+button, "Full keypad", "Bit toggling keypad", "Bit shift" and, while shown,
+the bits as one stop. Space or Enter presses a key (Enter there is no "=";
+the stops hand the keys they do not use up to the key handler, not first).
+"Bit shift" opens its flyout, where ↑ ↓ (also ← →, Home, End) move between
+the four modes, Space or Enter picks the one reached, Esc closes it with
+nothing chosen and Tab closes it and goes on. On the bits ← is the next bit
+up, → the next down, ↑ sixteen bits up, ↓ sixteen down (as they are laid
+out; never past bit 0 or the word size); Space or Enter toggles the bit
+reached, which has the accent frame. The converter's "Update rates"
+(Currency) is a stop too (R44); Space or Enter fetches.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
@@ -2033,10 +2082,13 @@ not matter; symbols by the character typed):
   Ctrl+Y → `root`, `#` → `cube`, `B` → `cuberoot`, `!` → `fact`, `|` →
   `abs`, `[` → `floor`, `]` → `ceil`, `F` → `frac` (the fraction view),
   Shift+F → `primes` (0.13.0).
+- Alt+T → `tanh`, Alt+Shift+T → `atanh`, Shift+M → `degrees` (→deg;
+  audit R35: Ctrl+T and Ctrl+Shift+T are the sheet keys). Page shortcuts of
+  ScientificPage, while the keyboard is on the key handler.
 - `S` `O` `T` → sin cos tan, `U` `I` `J` → sec csc cot; Shift for the
   inverse, Ctrl for the hyperbolic, Ctrl+Shift for the inverse hyperbolic.
   Since 0.12.0 Ctrl+T and Ctrl+Shift+T are the window's sheet keys, so
-  tanh and atanh come from the trigonometry key only.
+  tanh and atanh come from the trigonometry key or Alt+T / Alt+Shift+T.
 - `L` → `log`, Shift+L → `logy`, `N` → `ln`, Ctrl+N → `exp` (eˣ), `G` →
   `pow2`, Ctrl+G → `pow10`, `P` → `pi`, Shift+E → `e` (`E` alone does
   nothing), `X` → `EE`, `V` → `F-E`, `M` → `dms`.
@@ -2061,7 +2113,13 @@ the last digit, Delete or Esc clears the entry (Esc first closes an open
 unit list), F9 negates in Temperature only. Any key with Ctrl, Alt or Meta
 goes to the window: Ctrl+C copies the field typed into, Ctrl+Shift+C (since
 0.8.0) the converted value, Ctrl+V pastes. Tab and Shift+Tab: see "Tab
-stops" above.
+stops" above. F6 (audit R25) switches the field typed into, wherever the
+keyboard is on the page (not while a unit list is open), and announces
+"Typing in <unit>".
+
+Finance (audit R26, R27): PgUp and PgDn scroll the page by a screenful,
+from a field too, never past its ends; Ctrl+Shift+C copies the plan year by
+year (what "Copy plan" copies) while a plan is shown.
 
 ## Screen readers (0.15.0)
 
@@ -2110,6 +2168,58 @@ tests switch accessibility on the way a reader does and record Qt's events
   top. It uses the button's own `checkable`/`checked`, because Qt writes
   those over any `Accessible.checked` when a reader starts listening. The
   day of a date field and the chosen unit in a unit list are `selected`.
+- **Audit of 07.12.2026, package C**:
+  - A half-typed line is said as "Line 1 so far 1,200", not as a result
+    (R47). A line is said again when its sentence repeats for another
+    calculation (another sheet, the line typed anew; R48).
+  - A sheet switched to (Ctrl+T, Ctrl+PgUp/PgDn, a tab, Ctrl+W,
+    Ctrl+Shift+T) is said: "Sheet 2 of 3: Rent", in the notepad and under
+    the keypads; the notepad's description names its sheet (R38).
+  - "Copied with results", "Saved as …", "Opened …" and why saving or
+    opening failed are said (R37); so is what became of Save and Remove in
+    "AI for sentences", whose dialog is named and whose key field is
+    labelled by the line above it, "OpenRouter key: …" (Qt gives a
+    password field no name of its own; R24). A keyring refusing to remove the key says so
+    there; an old message is gone when the dialog opens again (R11).
+  - "Insert template": the template the arrows reach is said with its
+    place ("<title>, 2 of 9"), after typing once the list has settled
+    (0.7 s), and "No template matches" when none does (R39).
+  - The questions before closing a sheet or replacing a file are what has
+    the keyboard, named with the question; the rename field is named
+    "Rename sheet" (R40).
+  - F6 without a question goes to the buttons of the info bar ("AI ✓",
+    "ask again", a remembered answer's "✕"); ← → Tab move, Enter or Space
+    uses one, Esc or F6 goes back to the text (R41).
+  - The entries of the list under the keypads by keyboard: see "Sheets in
+    every mode" (R36); their menu is named "Calculation" (R45).
+  - Text from the AI, a server or a file name is shown as text, never as
+    markup: the reading under the notepad, the status lines, the tooltips
+    of tabs and AI notes (R01, R02, R13). The kind on the marked
+    suggestion is in the text colour (R50).
+- **Audit 07.12.2026, package D**: Programmer says "Display is …" only for a
+  line closed by "=" (its expression ends with "="; the engine also finishes
+  a line after a unary operation or ")" once the next number starts, and on
+  CE) (R29). The converter says "5 Meters is 16.404 Feet", from the field
+  typed into, once it has settled for 0.7 s, only when new (R30). A failed
+  save is said with what it means; the title bar note reads "saving failed"
+  and carries that text as its description (R32). The navigation pane names
+  Keep on top with its state ("Navigation, Keep on top, off") and the mode in
+  use as current, and says "Keep on top on/off" once switched (R33). The
+  history and memory lists with the keyboard (Ctrl+Shift+H, Ctrl+Shift+M) are
+  a list named after the entry chosen ("History, 1 of 2: " and the entry);
+  `Main.restoreKeyFocus` lets the keyboard stay there (`listKeys`) (R22).
+  The question before closing is a dialog named by its text (R34). The
+  number's menu ("Number") and a history entry's menu ("History entry") are
+  named through `MenuList` (R45). The side pane's open tab is `selected`
+  (R46).
+- **What the arrows reach is said** (audit R42, R23): the open unit list is
+  named with the entry reached ("Input unit, Centimeter"); the open
+  "Bit shift" flyout with the mode reached ("Bit shift, Logical shift", and
+  ", chosen" for the mode in use); the bits with the bit and its state
+  ("Bit 5, set"). The "Bit shift" key says the mode in use.
+- **The converter's fields by role** (audit R43): the field typed into is
+  "Input value …" and checked, the other "Output value …"; the unit lists
+  are "Input unit" and "Output unit" the same way, wherever they are.
 
 ## Look (UI agent)
 
@@ -2170,7 +2280,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.13.0"). "Everywhere" names F10 since 0.12.1;
+(Qt's application version, "Calc 0.16.0"). "Everywhere" names F10 since 0.12.1;
 Standard names Ctrl+O, dates and `calc --eval`/`--quick`, Scientific F / Shift+F
 since 0.13.0.
 

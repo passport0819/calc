@@ -28,7 +28,16 @@ Popup {
         // Another calc window may have switched the AI on or off (0.12.1).
         notepad.syncAiSwitch()
         keyField.text = ""
+        // Audit R11: a message from an earlier try is not about now.
+        keyState.text = ""
         keyField.forceActiveFocus()
+    }
+    // Audit R24, R37: what became of Save and Remove is said too, not only
+    // shown (the keyboard stays in the key field).
+    function say(text) {
+        const win = ApplicationWindow.window
+        if (text !== "" && win && typeof win.announce === "function")
+            win.announce(text)
     }
     onClosed: keyField.text = ""
 
@@ -41,6 +50,10 @@ Popup {
 
     contentItem: ColumnLayout {
         spacing: 10
+        // Audit R24: the dialog's name, read out with the key field that
+        // has the keyboard (Qt takes no Accessible.name on a Popup).
+        Accessible.role: Accessible.Dialog
+        Accessible.name: qsTr("AI for sentences")
 
         Label {
             text: qsTr("AI for sentences")
@@ -93,6 +106,7 @@ Popup {
         }
 
         Label {
+            id: keyLabel
             objectName: "aiKeyState"
             Layout.fillWidth: true
             color: notepad.aiHasKey ? theme.foreground : theme.error
@@ -106,6 +120,11 @@ Popup {
             TextField {
                 id: keyField
                 objectName: "aiKeyField"
+                // Audit R24: the placeholder is only a description, and Qt
+                // gives a password field no name at all (QQuickAccessibleAttached::name
+                // returns nothing for one, Qt 6.12): the label above it,
+                // "OpenRouter key: …", labels it instead.
+                Accessible.labelledBy: keyLabel
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
@@ -131,11 +150,14 @@ Popup {
             }
             Button {
                 id: saveButton
+                objectName: "aiKeySave"
                 text: qsTr("Save")
                 enabled: keyField.text.trim().length > 0
                 onClicked: {
-                    keyState.text = notepad.setAiKey(keyField.text) ? "" : qsTr("The keyring did not accept the key.")
+                    const saved = notepad.setAiKey(keyField.text)
+                    keyState.text = saved ? "" : qsTr("The keyring did not accept the key.")
                     keyField.text = ""
+                    dialog.say(saved ? qsTr("Key saved in the keyring") : keyState.text)
                 }
             }
         }
@@ -144,15 +166,22 @@ Popup {
             Layout.fillWidth: true
             Label {
                 id: keyState
+                objectName: "aiKeyMessage"
                 Layout.fillWidth: true
                 color: theme.error
                 wrapMode: Text.WordWrap
             }
             Button {
+                objectName: "aiKeyRemove"
                 text: qsTr("Remove key")
                 flat: true
                 visible: notepad.aiHasKey
-                onClicked: notepad.removeAiKey()
+                // Audit R11: a keyring that refuses says so; the key stays.
+                onClicked: {
+                    const removed = notepad.removeAiKey()
+                    keyState.text = removed ? "" : qsTr("The keyring did not remove the key.")
+                    dialog.say(removed ? qsTr("Key removed from the keyring") : keyState.text)
+                }
             }
             Button {
                 text: qsTr("Close")

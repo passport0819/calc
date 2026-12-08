@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest>
 
@@ -162,9 +163,14 @@ private slots:
     void timeLimitIsPutBack() {
         QTemporaryDir state;
         QVERIFY(state.isValid());
-        Qalc::setTimeLimit(Qalc::TimeoutMs);
+        // A limit that is neither the default nor QuickEval's own, so
+        // "put back" cannot be confused with "reset to the default".
+        const auto reset = qScopeGuard([] { Qalc::setTimeLimit(Qalc::TimeoutMs); });
+        constexpr int before = 1234;
+        static_assert(before != Qalc::TimeoutMs);
+        Qalc::setTimeLimit(before);
         QuickEval::evaluate("2 + 3", state.path());
-        QCOMPARE(Qalc::currentTimeLimit(), Qalc::TimeoutMs);
+        QCOMPARE(Qalc::currentTimeLimit(), before);
     }
 };
 
