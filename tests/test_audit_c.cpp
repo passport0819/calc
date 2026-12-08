@@ -5,45 +5,15 @@
 #include <QScopeGuard>
 
 #include "testregistry.h"
-#include "uiwindow.h"
+#include "accessiblewindow.h"
 
 // Audit of 07.12.2026, package C (the notepad's UI, the sheet list under the
 // keypads and the AI settings). Each test is named after the finding it
 // proves fixed (R01 …). Like ScreenReaderUiTests, it switches accessibility
 // on the way a screen reader does and records what Qt hands to one.
-class AuditCUiTests : public UiWindow {
+class AuditCUiTests : public AccessibleUiWindow {
     Q_OBJECT
 
-    struct Event {
-        QAccessible::Event type;
-        QString message;
-    };
-    static inline QList<Event> s_events;
-    static inline QAccessible::UpdateHandler s_previousHandler = nullptr;
-
-    static void updateHandler(QAccessibleEvent *event) {
-        Event e{event->type(), QString()};
-        if (event->type() == QAccessible::Announcement)
-            e.message = static_cast<QAccessibleAnnouncementEvent *>(event)->message();
-        s_events << e;
-    }
-    static QStringList announcements() {
-        QStringList out;
-        for (const Event &e : std::as_const(s_events))
-            if (e.type == QAccessible::Announcement)
-                out << e.message;
-        return out;
-    }
-    static QString joined() { return announcements().join(" | "); }
-
-    QString nameOf(QQuickItem *item) const {
-        QAccessibleInterface *i = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
-        return i ? i->text(QAccessible::Name) : QStringLiteral("<no interface>");
-    }
-    QString descriptionOf(QQuickItem *item) const {
-        QAccessibleInterface *i = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
-        return i ? i->text(QAccessible::Description) : QStringLiteral("<no interface>");
-    }
     // What a screen reader reads out when the keyboard lands: the name of
     // what has it and of what it lies in, up to the popup.
     QString focusReadOut() const {
@@ -110,20 +80,8 @@ class AuditCUiTests : public UiWindow {
     }
 
 private slots:
-    void initTestCase() {
-        openWindow("simple");
-        if (QTest::currentTestFailed())
-            return;
-        s_previousHandler = QAccessible::installUpdateHandler(updateHandler);
-        QAccessible::setActive(true);
-        QVERIFY(QAccessible::isActive());
-    }
-
-    void cleanupTestCase() {
-        closeWindow();
-        QAccessible::installUpdateHandler(s_previousHandler);
-        QAccessible::setActive(false);
-    }
+    void initTestCase() { openAccessibleWindow("simple"); }
+    void cleanupTestCase() { closeAccessibleWindow(); }
 
     void init() {
         startTest();

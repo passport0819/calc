@@ -3,7 +3,7 @@
 #include <QAccessible>
 
 #include "testregistry.h"
-#include "uiwindow.h"
+#include "accessiblewindow.h"
 
 // Audit of 07.12.2026, package D: the window, the history and memory lists
 // and the help, with the keyboard alone and with a screen reader. Like
@@ -25,40 +25,9 @@
 //  - R34: "Close anyway" is reached with Tab, the question is read out;
 //  - R45: the number's menu and a history entry's menu have names;
 //  - R46: the side pane's open tab is selected for a screen reader.
-class AuditDUiTests : public UiWindow {
+class AuditDUiTests : public AccessibleUiWindow {
     Q_OBJECT
 
-    struct Event {
-        QAccessible::Event type;
-        QString message;
-    };
-    static inline QList<Event> s_events;
-    static inline QAccessible::UpdateHandler s_previousHandler = nullptr;
-
-    static void updateHandler(QAccessibleEvent *event) {
-        Event e{event->type(), QString()};
-        if (event->type() == QAccessible::Announcement)
-            e.message = static_cast<QAccessibleAnnouncementEvent *>(event)->message();
-        s_events << e;
-    }
-
-    static QStringList announcements() {
-        QStringList out;
-        for (const Event &e : std::as_const(s_events))
-            if (e.type == QAccessible::Announcement)
-                out << e.message;
-        return out;
-    }
-    static QString joined() { return announcements().join(" | "); }
-
-    QString nameOf(QQuickItem *item) const {
-        QAccessibleInterface *i = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
-        return i ? i->text(QAccessible::Name) : QStringLiteral("<no interface>");
-    }
-    QString descriptionOf(QQuickItem *item) const {
-        QAccessibleInterface *i = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
-        return i ? i->text(QAccessible::Description) : QStringLiteral("<no interface>");
-    }
     QString focusAccessibleName() const { return nameOf(m_window->activeFocusItem()); }
     // What a screen reader reads with the keyboard's item: its name and the
     // names of what it lies in.
@@ -104,30 +73,10 @@ class AuditDUiTests : public UiWindow {
     }
 
 private slots:
-    void initTestCase() {
-        openWindow("simple");
-        if (QTest::currentTestFailed())
-            return;
-        s_previousHandler = QAccessible::installUpdateHandler(updateHandler);
-        QAccessible::setActive(true);
-        QVERIFY(QAccessible::isActive());
-    }
+    void initTestCase() { openAccessibleWindow("simple"); }
+    void cleanupTestCase() { closeAccessibleWindow(); }
 
-    void cleanupTestCase() {
-        closeWindow();
-        QAccessible::installUpdateHandler(s_previousHandler);
-        QAccessible::setActive(false);
-    }
-
-    void init() {
-        startTest();
-        setMode("simple");
-        m_calc->press("C");
-        m_calc->clearHistory();
-        m_calc->memoryAction("MC", -1);
-        settle();
-        s_events.clear();
-    }
+    void init() { startInClearedSimple(); }
 
     // A test that failed between breakSaving() and repairSaving() must not
     // leave the session unsaveable for every test after it.

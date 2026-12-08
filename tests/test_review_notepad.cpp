@@ -3,43 +3,14 @@
 #include <QAccessible>
 
 #include "testregistry.h"
-#include "uiwindow.h"
+#include "accessiblewindow.h"
 
 // Review of PR #9 (release 0.16.0) by the automated reviewer: the findings
 // about the notepad's speech, the template picker and the history and
 // memory lists that were confirmed. Each test is named after what it proves.
-class ReviewNotepadUiTests : public UiWindow {
+class ReviewNotepadUiTests : public AccessibleUiWindow {
     Q_OBJECT
 
-    struct Event {
-        QAccessible::Event type;
-        QString message;
-    };
-    static inline QList<Event> s_events;
-    static inline QAccessible::UpdateHandler s_previousHandler = nullptr;
-
-    static void updateHandler(QAccessibleEvent *event) {
-        Event e{event->type(), QString()};
-        if (event->type() == QAccessible::Announcement)
-            e.message = static_cast<QAccessibleAnnouncementEvent *>(event)->message();
-        s_events << e;
-    }
-    static QString joined() {
-        QStringList out;
-        for (const Event &e : std::as_const(s_events))
-            if (e.type == QAccessible::Announcement)
-                out << e.message;
-        return out.join(" | ");
-    }
-
-    QString nameOf(QQuickItem *item) const {
-        QAccessibleInterface *i = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
-        return i ? i->text(QAccessible::Name) : QStringLiteral("<no interface>");
-    }
-    QString descriptionOf(QQuickItem *item) const {
-        QAccessibleInterface *i = item ? QAccessible::queryAccessibleInterface(item) : nullptr;
-        return i ? i->text(QAccessible::Description) : QStringLiteral("<no interface>");
-    }
     QString focusName() const {
         QQuickItem *focus = m_window->activeFocusItem();
         return focus ? focus->objectName() : QString();
@@ -60,30 +31,10 @@ class ReviewNotepadUiTests : public UiWindow {
     void speakNow() { QVERIFY(QMetaObject::invokeMethod(standardPage(), "speakTypedLine")); }
 
 private slots:
-    void initTestCase() {
-        openWindow("simple");
-        if (QTest::currentTestFailed())
-            return;
-        s_previousHandler = QAccessible::installUpdateHandler(updateHandler);
-        QAccessible::setActive(true);
-        QVERIFY(QAccessible::isActive());
-    }
+    void initTestCase() { openAccessibleWindow("simple"); }
+    void cleanupTestCase() { closeAccessibleWindow(); }
 
-    void cleanupTestCase() {
-        closeWindow();
-        QAccessible::installUpdateHandler(s_previousHandler);
-        QAccessible::setActive(false);
-    }
-
-    void init() {
-        startTest();
-        setMode("simple");
-        m_calc->press("C");
-        m_calc->clearHistory();
-        m_calc->memoryAction("MC", -1);
-        settle();
-        s_events.clear();
-    }
+    void init() { startInClearedSimple(); }
 
     void cleanup() { endTest(); }
 
