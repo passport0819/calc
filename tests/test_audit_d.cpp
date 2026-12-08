@@ -396,7 +396,7 @@ private slots:
             QTRY_VERIFY2(focusAccessibleName().contains(m.entry) && focusAccessibleName().contains("current"),
                          qPrintable(QString(m.mode) + ": " + focusAccessibleName()));
             press(Qt::Key_0, Qt::AltModifier);
-            QTRY_VERIFY2(!shown("navigation"), m.mode);
+            QTRY_VERIFY2_WITH_TIMEOUT(!shown("navigation"), m.mode, OverlayExitMs);
             QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
             QCOMPARE(mode(), QString(m.mode));
         }

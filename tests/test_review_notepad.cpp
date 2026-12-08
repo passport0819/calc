@@ -46,6 +46,9 @@ class ReviewNotepadUiTests : public UiWindow {
     }
     QQuickItem *standardPage() const { return find("standardPage"); }
     QQuickItem *editor() const { return find("notepad"); }
+    // For a use right away: a missing notepad fails the test instead of
+    // crashing the whole run.
+    QQuickItem *notepadItem() { return need("notepad"); }
     void clearNotepad() {
         while (m_notepad->sheets().size() > 1)
             QVERIFY(m_notepad->closeSheet(int(m_notepad->sheets().size()) - 1));
@@ -93,7 +96,7 @@ private slots:
         QTRY_VERIFY2(joined().contains("Line 1 is 4"), qPrintable(joined()));
         speakNow();
         // The line emptied and settled: nothing to say.
-        editor()->setProperty("text", "");
+        notepadItem()->setProperty("text", "");
         settle();
         speakNow();
         s_events.clear();
@@ -171,7 +174,7 @@ private slots:
         QTRY_COMPARE(focusName(), QString("historyKeys"));
         type("7");
         QTRY_COMPARE(focusName(), QString("notepad"));
-        QCOMPARE(editor()->property("text").toString(), QString("7"));
+        QCOMPARE(notepadItem()->property("text").toString(), QString("7"));
         clearNotepad();
         resize(400, 640);
         settle();
@@ -179,7 +182,7 @@ private slots:
         QTRY_COMPARE(focusName(), QString("historyKeys"));
         type("7");
         QCOMPARE(focusName(), QString("historyKeys"));
-        QCOMPARE(editor()->property("text").toString(), QString());
+        QCOMPARE(notepadItem()->property("text").toString(), QString());
         press(Qt::Key_Escape);
         QTRY_COMPARE(focusName(), QString("notepad"));
         clearNotepad();
