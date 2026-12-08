@@ -331,13 +331,18 @@ private slots:
 
     void titleIsTheFileName() {
         writeBytes(m_dir.filePath("Trip budget.v2.md"), "2 + 3\n");
-        writeBytes(m_dir.filePath(".md"), "2 + 3\n");
+        writeBytes(m_dir.filePath(".md"), "2 + 3\n4 + 4\n");
         Notepad pad(settings());
         QCOMPARE(pad.openFile(url("Trip budget.v2.md")), QString());
+        QSignalSpy switched(&pad, &Notepad::sheetSwitched);
         QCOMPARE(pad.openFile(url(".md")), QString());
         QCOMPARE(pad.sheets(), QStringList({"Sheet 1", "Trip budget.v2", "Sheet 2"}));
-        // The cursor at the end, ready to go on.
-        QCOMPARE(pad.cursorLine(), 0);
+        // The cursor at the end, ready to go on: on the last line of a file
+        // with two, at the last character.
+        QCOMPARE(pad.text(), QString("2 + 3\n4 + 4"));
+        QCOMPARE(pad.cursorLine(), 1);
+        QCOMPARE(switched.count(), 1);
+        QCOMPARE(switched.last().at(0).toInt(), int(pad.text().size()));
     }
 
     // Too large, not UTF-8, not text, not there: a short note, nothing opened.

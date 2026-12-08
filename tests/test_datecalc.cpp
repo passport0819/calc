@@ -14,6 +14,11 @@ class DateCalcTests : public QObject {
 private:
     static QDate d(int year, int month, int day) { return QDate(year, month, day); }
 
+    // DateCalc reads the clock itself, so a test that reads it again may
+    // land on the next day at midnight: the date before and the date after
+    // are both right.
+    static bool isToday(QDate date, QDate before, QDate after) { return date == before || date == after; }
+
 private slots:
     // ---- Engine: DateCalculationEngine.TryGetDateDifference ----
 
@@ -257,7 +262,9 @@ private slots:
 
     void todayIsTheLocalDate() {
         DateCalc calc;
-        QCOMPARE(calc.today(), QDate::currentDate());
+        const QDate before = QDate::currentDate();
+        const QDate today = calc.today();
+        QVERIFY2(isToday(today, before, QDate::currentDate()), qPrintable(today.toString(Qt::ISODate)));
         QVERIFY(calc.inRange(calc.today()));
         QVERIFY(!calc.inRange(d(1600, 12, 31)));
         QVERIFY(calc.inRange(d(1601, 1, 1)));
@@ -268,10 +275,11 @@ private slots:
     // ---- Stateful model (what the QML page binds to) ----
 
     void modelStartsOnToday() {
+        const QDate before = QDate::currentDate();
         DateCalc calc;
-        const QDate now = QDate::currentDate();
+        const QDate now = calc.fromDate();
+        QVERIFY2(isToday(now, before, QDate::currentDate()), qPrintable(now.toString(Qt::ISODate)));
         QVERIFY(calc.differenceMode());
-        QCOMPARE(calc.fromDate(), now);
         QCOMPARE(calc.toDate(), now);
         QCOMPARE(calc.startDate(), now);
         QCOMPARE(calc.differenceText(), QString("Same dates"));
@@ -308,10 +316,15 @@ private slots:
         QCOMPARE(fromChanged.count(), 1);
         QCOMPARE(changed.count(), afterInput);
 
-        // A different input with the same result emits no differenceChanged.
+        // Swapping the dates passes through "Same dates" (from = to =
+        // March 1), so each step emits once: one differenceChanged per
+        // changed result, none more.
         calc.setFromDate(d(2026, 3, 1));
+        QCOMPARE(calc.differenceText(), QString("Same dates"));
+        QCOMPARE(changed.count(), afterInput + 1);
         calc.setToDate(d(2026, 1, 31));
         QCOMPARE(calc.differenceText(), QString("1 month, 1 day"));
+        QCOMPARE(changed.count(), afterInput + 2);
 
         // Out-of-range dates are ignored.
         calc.setFromDate(d(1500, 1, 1));
@@ -379,9 +392,11 @@ private slots:
         calc.setFromDate(d(2020, 5, 5));
         calc.setStartDate(d(2020, 5, 5));
         calc.setYears(3);
+        const QDate before = QDate::currentDate();
         calc.reset();
-        QCOMPARE(calc.fromDate(), QDate::currentDate());
-        QCOMPARE(calc.startDate(), QDate::currentDate());
+        const QDate after = QDate::currentDate();
+        QVERIFY2(isToday(calc.fromDate(), before, after), qPrintable(calc.fromDate().toString(Qt::ISODate)));
+        QCOMPARE(calc.startDate(), calc.fromDate());
         QCOMPARE(calc.years(), 0);
         QCOMPARE(calc.differenceText(), QString("Same dates"));
     }

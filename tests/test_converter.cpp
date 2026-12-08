@@ -10,6 +10,7 @@
 #include <QTemporaryDir>
 
 #include "converter.h"
+#include "envguard.h"
 #include "ratetable.h"
 #include "real.h"
 #include "testregistry.h"
@@ -1222,10 +1223,12 @@ private slots:
     void defaultCacheLocation() {
         // $XDG_STATE_HOME/calc, else ~/.local/state/calc. Both point into temp
         // dirs here so the real cache is never read.
-        const QByteArray oldState = qgetenv("XDG_STATE_HOME");
-        const QByteArray oldHome = qgetenv("HOME");
+        // The guards put both variables back also when a check below fails
+        // and returns early; they are declared after the temp dirs, so the
+        // variables are restored before the dirs are removed.
         QTemporaryDir state, home;
-        qputenv("XDG_STATE_HOME", state.path().toUtf8());
+        EnvGuard keepHome("HOME", home.path().toUtf8());
+        EnvGuard keepState("XDG_STATE_HOME", state.path().toUtf8());
         {
             Converter c({}, QUrl::fromLocalFile(state.filePath("unreachable.json")),
                         QUrl::fromLocalFile(state.filePath("unreachable-market.json")), QString());
@@ -1234,7 +1237,6 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!c.ratesLoading(), 5000);
         }
         qunsetenv("XDG_STATE_HOME");
-        qputenv("HOME", home.path().toUtf8());
         {
             // A fresh cache under ~/.local/state/calc means no fetch, so the
             // default URL can be checked without touching the network.
@@ -1248,11 +1250,6 @@ private slots:
                      QUrl("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/eur.json"));
             QCOMPARE(c.units(Converter::Currency).size(), 8);
         }
-        qputenv("HOME", oldHome);
-        if (oldState.isEmpty())
-            qunsetenv("XDG_STATE_HOME");
-        else
-            qputenv("XDG_STATE_HOME", oldState);
     }
 
     // 0.12.1 (F-010): from 1e30 on an amount is shown in e-notation; the

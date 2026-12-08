@@ -166,11 +166,19 @@ private slots:
     void announcesSettledResultInFinanceAndDate() {
         setMode("finance");
         s_events.clear();
+        // Four keys, four different results ("1", "10", "100", "1000"):
+        // without the wait for the result to settle each would be said.
         type("1000");
         QTRY_COMPARE(announcements().size(), 1);
         const QString said = announcements().constFirst();
-        QVERIFY2(said.contains(m_finance->property("mainLabel").toString()), qPrintable(said));
-        settle();
+        // The whole text: the label and the value, or why there is none.
+        const QString label = m_finance->property("mainLabel").toString();
+        const QString value = m_finance->property("ok").toBool() ? m_finance->property("mainValue").toString()
+                                                                  : m_finance->property("reason").toString();
+        QVERIFY(!label.isEmpty() && !value.isEmpty());
+        QCOMPARE(said, label + " " + value);
+        // Nothing more once the 700 ms wait of the page is long over.
+        QTest::qWait(1000);
         QCOMPARE(announcements().size(), 1);
         QVERIFY(allPolite());
 
@@ -201,9 +209,15 @@ private slots:
         QTRY_VERIFY2(joined().contains("5"), qPrintable(joined()));
         QCOMPARE(announcements().size(), 1);
         QVERIFY(allPolite());
-        // Enter: the line just finished is not said again.
+        // Enter: the line just finished is not said again. The page's
+        // speech timer runs once more after the new line; it has run when
+        // speechPending is false again, and it said nothing.
+        QObject *page = root()->findChild<QObject *>("standardPage");
+        QVERIFY(page);
+        s_events.clear();
         press(Qt::Key_Return);
-        settle();
+        QTRY_VERIFY(!page->property("speechPending").toBool());
+        QVERIFY2(announcements().isEmpty(), qPrintable(joined()));
         s_events.clear();
         type("31.02.2026 - heute");
         QTRY_VERIFY2(joined().contains(m_notepad->current().value("message").toString())
@@ -348,7 +362,7 @@ private slots:
         press(Qt::Key_F1);
         checkFocusInPopup("help", "Keyboard shortcuts");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(focusName(), QString("keyHandler"));
 
         click(find("key_nav"));
@@ -356,7 +370,7 @@ private slots:
         // The arrows still choose in it, Enter takes the choice.
         press(Qt::Key_Down);
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(mode(), QString("scientific"));
         QCOMPARE(focusName(), QString("keyHandler"));
 
@@ -366,7 +380,7 @@ private slots:
         type("7");
         QCOMPARE(display(), QString("7"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(focusName(), QString("keyHandler"));
 
         click(find("key_func"));
@@ -398,7 +412,7 @@ private slots:
         press(Qt::Key_Right);
         QVERIFY2(focusAccessibleName() != before, qPrintable(focusAccessibleName()));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(focusName(), QString("key_from"));
 
         // The unit list of the converter.
@@ -410,11 +424,50 @@ private slots:
         press(Qt::Key_Space);
         checkFocusInPopup("unit list", "Input unit");
         const int was = unit->property("highlightedIndex").toInt();
+        const QString unitBefore = focusAccessibleName();
         press(Qt::Key_Down);
         QCOMPARE(unit->property("highlightedIndex").toInt(), was + 1);
+        // As in the calendar: the entry reached is what the reader hears.
+        // Known gap (audit of 07.12.2026, R42); remove the mark with the fix.
+        QEXPECT_FAIL("", "R42: the unit list does not name the entry the arrows reach", Continue);
+        QVERIFY2(focusAccessibleName() != unitBefore, qPrintable(focusAccessibleName()));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(focusName(), QString("key_unit0"));
+    }
+
+    // Gap 4, the dialogs: the template list, the rename field, the
+    // questions before closing a sheet, replacing a file and closing with
+    // nothing saved take the keyboard, and what has it there has a name.
+    void dialogsTakeTheKeyboard() {
+        setMode("standard");
+        QObject *page = root()->findChild<QObject *>("standardPage");
+        QVERIFY(page);
+        // Known gaps of 0.15.0 (audit of 07.12.2026, R34 and R40): what has
+        // the keyboard in these dialogs has no name yet. Marked as expected
+        // failures, so the test turns red (XPASS) the moment the fix lands
+        // and the mark must go.
+        const QHash<QString, const char *> knownNameless{
+            {"sheetRename", "R40: the rename field has no accessible name"},
+            {"sheetCloseConfirm", "R40: the question before closing a sheet has no accessible name"},
+            {"replaceConfirm", "R40: the question before replacing a file has no accessible name"},
+            {"unsavedClose", "R34: the focus item of the dialog has no role and no name"},
+        };
+        const QList<QPair<QObject *, QString>> dialogs{
+            {page, "templatePicker"}, {page, "sheetRename"}, {page, "sheetCloseConfirm"},
+            {page, "replaceConfirm"}, {root(), "unsavedClose"}};
+        for (const auto &[parent, name] : dialogs) {
+            QObject *dialog = parent->findChild<QObject *>(name);
+            QVERIFY2(dialog, qPrintable(name));
+            QVERIFY(QMetaObject::invokeMethod(dialog, "open"));
+            QTRY_VERIFY2(focusLayer(), qPrintable(name + ": the keyboard stayed outside, on " + focusName()));
+            const QString said = focusAccessibleName();
+            if (knownNameless.contains(name))
+                QEXPECT_FAIL("", knownNameless.value(name), Continue);
+            QVERIFY2(!said.isEmpty() && said != "<no interface>",
+                     qPrintable(QString("%1: the keyboard is on %2, named \"%3\"").arg(name, focusName(), said)));
+            closePopups();
+        }
     }
 
     // Gap 6: an error line and a question line are read with their text.

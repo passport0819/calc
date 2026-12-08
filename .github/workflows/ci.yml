@@ -22,9 +22,17 @@ jobs:
     container: archlinux@sha256:375a401bb3c6376b37f40b6dfa25067db37ec78d0b7af67ae6315f43a0184a9d
     steps:
       - name: Install build dependencies
+        # The image leaves out glibc's locale sources (NoExtract in
+        # pacman.conf); glibc is installed again with them so de_DE.UTF-8 can
+        # be generated for the session test that saves under a decimal comma.
         run: |
+          sed -i '/^NoExtract/d' /etc/pacman.conf
           pacman -Syu --noconfirm --needed base-devel git qt6-base qt6-declarative \
             libqalculate libsecret mpfr gmp dbus ttf-dejavu
+          pacman -S --noconfirm glibc
+          echo 'de_DE.UTF-8 UTF-8' >> /etc/locale.gen
+          locale-gen
+          locale -a | grep -qx 'de_DE.utf8'
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false

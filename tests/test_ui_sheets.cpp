@@ -1,8 +1,10 @@
 #include <QtTest>
 
 #include <QClipboard>
+#include <QFileInfo>
 #include <QFontMetricsF>
 #include <QGuiApplication>
+#include <QScopeGuard>
 
 #include "testregistry.h"
 #include "uiwindow.h"
@@ -118,7 +120,7 @@ private slots:
             press(Qt::Key_A, Qt::ControlModifier);
             type("Trip");
             press(Qt::Key_Return);
-            QTRY_VERIFY(!overlayBusy());
+            QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
             QCOMPARE(list->sheets().at(0), QString("Trip"));
 
             // A sheet with a calculation asks before it closes.
@@ -128,7 +130,7 @@ private slots:
             QTRY_VERIFY(find("sheetCloseQuestion"));
             QVERIFY2(textOf("sheetCloseQuestion").contains("Trip"), qPrintable(textOf("sheetCloseQuestion")));
             press(Qt::Key_Return);
-            QTRY_VERIFY(!overlayBusy());
+            QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
             QCOMPARE(list->sheets(), QStringList({"Sheet 2", "Sheet 3"}));
             // An empty one closes at once.
             press(Qt::Key_W, Qt::ControlModifier);
@@ -170,7 +172,7 @@ private slots:
         press(Qt::Key_A, Qt::ControlModifier);
         type("Shopping");
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(listOf("simple")->sheets(), QStringList{"Shopping"});
         QCOMPARE(display(), QString("5"));
         QCOMPARE(listOf("simple")->entries().size(), 1);
@@ -183,7 +185,7 @@ private slots:
         QTRY_VERIFY(find("sheetCloseQuestion"));
         QTRY_VERIFY(!find("sheetMenuClose"));
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(listOf("simple")->sheets(), QStringList{"Shopping"});
         QCOMPARE(listOf("simple")->entries().size(), 1);
         QCOMPARE(focusName(), QString("keyHandler"));
@@ -237,7 +239,7 @@ private slots:
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuCopy"));
         click(find("sheetMenuCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("2 + 3  5\n5 × 4  20\n"));
         QCOMPARE(textOf("sheetTapeStatus"), QString("Copied with results"));
 
@@ -260,7 +262,7 @@ private slots:
                                           Q_ARG(QVariant, 0)));
         QTRY_VERIFY(find("replaceQuestion"));
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY(csv.open(QIODevice::ReadOnly));
         QVERIFY(QString::fromUtf8(csv.readAll()).endsWith("1 + 1,2\r\n"));
 
@@ -287,17 +289,17 @@ private slots:
                                           Q_ARG(QVariant, 0)));
         settle();
         QVERIFY2(textOf("sheetTapeStatus").startsWith("Could not save"), qPrintable(textOf("sheetTapeStatus")));
-        QCOMPARE(find("sheetTapeStatus")->property("color").value<QColor>(), m_theme->error());
+        QCOMPARE(need("sheetTapeStatus")->property("color").value<QColor>(), m_theme->error());
         // The right-click menu of an entry copies or deletes it.
         rightClick(find("sheetEntry_0"));
         QTRY_VERIFY(find("sheetEntryCopy"));
         click(find("sheetEntryCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("9 − 1 = 8"));
         rightClick(find("sheetEntry_0"));
         QTRY_VERIFY(find("sheetEntryDelete"));
         click(find("sheetEntryDelete"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY(listOf("simple")->entries().isEmpty());
     }
 
@@ -352,12 +354,12 @@ private slots:
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuPlans"));
         click(find("sheetMenuPlans"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY(listOf("finance")->withPlans());
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuCopy"));
         click(find("sheetMenuCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         const QString copied = QGuiApplication::clipboard()->text();
         QVERIFY2(copied.contains("1. Loan payment") && copied.contains("Balance") && copied.contains("6,000.00"),
                  qPrintable(copied));
@@ -402,12 +404,12 @@ private slots:
         QVERIFY(!find("sheetMenuRename"));
         QVERIFY(!find("sheetMenuSaveAll"));
         click(find("sheetMenuCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY2(QGuiApplication::clipboard()->text().startsWith("5 km   "), qPrintable(QGuiApplication::clipboard()->text()));
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuClear"));
         click(find("sheetMenuClear"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY(listOf("converter")->entries().isEmpty());
     }
 
@@ -492,32 +494,32 @@ private slots:
         clickKey("sheetadd");
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuSaveAll"));
-        QVERIFY(find("sheetMenuSaveAll")->isVisible());
-        QVERIFY(!find("sheetMenuSaveAll")->property("enabled").toBool());
+        QVERIFY(need("sheetMenuSaveAll")->isVisible());
+        QVERIFY(!need("sheetMenuSaveAll")->property("enabled").toBool());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         clickKeys({"2", "+", "3", "="});
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuSaveAll"));
-        QVERIFY(find("sheetMenuSaveAll")->property("enabled").toBool());
+        QVERIFY(need("sheetMenuSaveAll")->property("enabled").toBool());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         // The notepad: two sheets, nothing written in them.
         setMode("standard");
         m_notepad->addSheet();
         settle();
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuSaveAll"));
-        QVERIFY(!find("sheetMenuSaveAll")->property("enabled").toBool());
+        QVERIFY(!need("sheetMenuSaveAll")->property("enabled").toBool());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         m_notepad->setText("2 + 3");
         settle();
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuSaveAll"));
-        QVERIFY(find("sheetMenuSaveAll")->property("enabled").toBool());
+        QVERIFY(need("sheetMenuSaveAll")->property("enabled").toBool());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 
     // 0.12.1 (F-015): behind the history sheet of a narrow window the
@@ -540,7 +542,7 @@ private slots:
         QCOMPARE(display(), QString("5"));
         QCOMPARE(listOf("scientific")->sheets().size(), 1);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 
     // 0.12.1 (F-015): F10 opens the "⋯" menu, so copying, saving and
@@ -551,7 +553,7 @@ private slots:
             press(Qt::Key_F10);
             QTRY_VERIFY2(find("sheetMenuCopy"), qPrintable(mode));
             press(Qt::Key_Escape);
-            QTRY_VERIFY2(!overlayBusy(), qPrintable(mode));
+            QTRY_VERIFY2_WITH_TIMEOUT(!overlayBusy(), qPrintable(mode), OverlayExitMs);
         }
         // Into the rename field with the keyboard alone.
         setMode("simple");
@@ -562,7 +564,7 @@ private slots:
         press(Qt::Key_Return);
         QTRY_VERIFY(find("sheetRenameField"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 
     // 0.12.1 (F-021): when the session cannot be written (a full or
@@ -572,7 +574,15 @@ private slots:
         QVERIFY(m_session->flush());
         settle();
         QVERIFY(!find("saveFailedNote"));
-        QFile::setPermissions(state, QFileDevice::ReadOwner | QFileDevice::ExeOwner);
+        QVERIFY(QFile::setPermissions(state, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        // Writable again also when a check below fails, so the folder can be
+        // removed and the next test saves as usual.
+        const auto writable = qScopeGuard([&state] {
+            QFile::setPermissions(state, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+        });
+        // root ignores file permissions: the save would not fail.
+        if (QFileInfo(state).isWritable())
+            QSKIP("the folder stays writable (root ignores file permissions)");
         clickKeys({"2", "+", "3", "="});
         QVERIFY(!m_session->flush());
         settle();
@@ -592,7 +602,7 @@ private slots:
         QVERIFY(m_window->isVisible());
         QVERIFY(find("key_closeUnsavedYes"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY(m_window->isVisible());
         // Space is back: the next save clears the note, closing would not ask.
         QFile::setPermissions(state, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);

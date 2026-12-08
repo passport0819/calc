@@ -369,17 +369,17 @@ private slots:
         press(Qt::Key_2);
         press(Qt::Key_Plus);
         press(Qt::Key_3);
-        QVERIFY(!find("expression")->property("text").toString().isEmpty());
+        QVERIFY(!need("expression")->property("text").toString().isEmpty());
         press(Qt::Key_Escape);
         QCOMPARE(display(), QString("0"));
-        QCOMPARE(find("expression")->property("text").toString(), QString());
+        QCOMPARE(need("expression")->property("text").toString(), QString());
     }
 
     void altTwoSwitchesToScientific() {
         press(Qt::Key_2, Qt::AltModifier);
         QCOMPARE(mode(), QString("scientific"));
         QVERIFY(m_calc->scientific());
-        QCOMPARE(find("modeTitle")->property("text").toString(), QString("Scientific"));
+        QCOMPARE(need("modeTitle")->property("text").toString(), QString("Scientific"));
         // Precedence by click.
         clickKey("2");
         clickKey("+");
@@ -396,7 +396,7 @@ private slots:
         QCOMPARE(display(), QString("20"));
         // The "(" key shows how many brackets are open.
         clickKey("(");
-        QCOMPARE(find("key_(")->property("text").toString(), QString("(₁"));
+        QCOMPARE(need("key_(")->property("text").toString(), QString("(₁"));
         // With 20 on the display the clear key is CE; once that is cleared
         // it is C.
         clickKey("CE");
@@ -434,10 +434,10 @@ private slots:
         settle();
         QVERIFY(find("key_C"));
         QVERIFY(!find("key_CE"));
-        QCOMPARE(find("key_C")->property("text").toString(), QString("C"));
+        QCOMPARE(need("key_C")->property("text").toString(), QString("C"));
         clickKey("5");
         QVERIFY(!find("key_C"));
-        QCOMPARE(find("key_CE")->property("text").toString(), QString("CE"));
+        QCOMPARE(need("key_CE")->property("text").toString(), QString("CE"));
         clickKey("+");
         clickKey("3");
         clickKey("7");
@@ -528,7 +528,7 @@ private slots:
         QCOMPARE(mode(), QString("programmer"));
         clickKey("radixHEX");
         QCOMPARE(m_programmer->radix(), 16);
-        QVERIFY(find("key_hexA")->isEnabled());
+        QVERIFY(need("key_hexA")->isEnabled());
         press(Qt::Key_F);
         press(Qt::Key_F);
         QCOMPARE(display(), QString("FF"));
@@ -537,8 +537,8 @@ private slots:
         QCOMPARE(display(), QString("FFA"));
         clickKey("radixDEC");
         QCOMPARE(m_programmer->radix(), 10);
-        QVERIFY(!find("key_hexA")->isEnabled());
-        QVERIFY(!find("key_.")->isEnabled());
+        QVERIFY(!need("key_hexA")->isEnabled());
+        QVERIFY(!need("key_.")->isEnabled());
         QCOMPARE(display(), QString("4,090"));
         // Word size and the bit pad.
         clickKey("wordsize");
@@ -548,7 +548,7 @@ private slots:
         QVERIFY(!find("key_7"));
         clickKey("bit0");
         QCOMPARE(m_programmer->dec(), QString("4,091"));
-        QVERIFY(!find("key_bit40")->isEnabled());
+        QVERIFY(!need("key_bit40")->isEnabled());
         press(Qt::Key_Escape);
         QCOMPARE(display(), QString("0"));
         clickKey("fullpad");
@@ -565,7 +565,7 @@ private slots:
         clickKey("bitshift");
         clickKey("shift_rotate");
         QCOMPARE(m_programmer->shiftMode(), QString("rotate"));
-        QCOMPARE(find("key_lsh")->property("text").toString(), QString("RoL"));
+        QCOMPARE(need("key_lsh")->property("text").toString(), QString("RoL"));
         clickKey("bitshift");
         clickKey("shift_arithmetic");
         clickKey("wordsize");
@@ -577,7 +577,7 @@ private slots:
 
     void converterTypingUpdatesOtherField() {
         setMode("converter", Converter::Length);
-        QCOMPARE(find("modeTitle")->property("text").toString(), QString("Length"));
+        QCOMPARE(need("modeTitle")->property("text").toString(), QString("Length"));
         m_converter->setActiveField(0);
         m_converter->press("CE");
         settle();
@@ -600,7 +600,7 @@ private slots:
         QCOMPARE(m_converter->fromValue(), QString("125"));
         QCOMPARE(m_converter->toValue(), QString("317.5"));
         // The unit picker shows the converter's unit.
-        QCOMPARE(find("key_unit0")->property("currentIndex").toInt(), inch);
+        QCOMPARE(need("key_unit0")->property("currentIndex").toInt(), inch);
         // Clicking the lower field makes it the one the keypad types into.
         clickKey("field1");
         QCOMPARE(m_converter->activeField(), 1);
@@ -613,9 +613,9 @@ private slots:
         QCOMPARE(m_converter->toValue(), QString("25.4"));
         QCOMPARE(m_converter->fromValue(), QString("10"));
         // ± only where negative values make sense.
-        QVERIFY(!find("key_negate")->isEnabled());
+        QVERIFY(!need("key_negate")->isEnabled());
         setMode("converter", Converter::Temperature);
-        QVERIFY(find("key_negate")->isEnabled());
+        QVERIFY(need("key_negate")->isEnabled());
         // Currency shows the rate line and the date of the rates.
         setMode("converter", Converter::Currency);
         QVERIFY(find("key_updaterates"));
@@ -640,7 +640,7 @@ private slots:
         QVERIFY(older);
         click(older);
         QCOMPARE(display(), QString("8"));
-        QCOMPARE(find("expression")->property("text").toString(), QString("5 + 3 ="));
+        QCOMPARE(need("expression")->property("text").toString(), QString("5 + 3 ="));
         press(Qt::Key_Return); // repeats + 3
         QCOMPARE(display(), QString("11"));
 
@@ -665,7 +665,7 @@ private slots:
     void memoryListAndItemButtons() {
         m_calc->memoryAction("MC", -1);
         settle();
-        QVERIFY(!find("key_MR")->isEnabled());
+        QVERIFY(!need("key_MR")->isEnabled());
         press(Qt::Key_6);
         clickKey("MS");
         press(Qt::Key_Escape);
@@ -745,14 +745,14 @@ private slots:
         m_datecalc->setFromDate(QDate(2026, 3, 10));
         m_datecalc->setToDate(QDate(2026, 3, 10));
         settle();
-        QCOMPARE(find("differenceText")->property("text").toString(), QString("Same dates"));
+        QCOMPARE(need("differenceText")->property("text").toString(), QString("Same dates"));
         clickKey("from");
         QQuickItem *day = find("day_2026_3_20");
         QVERIFY(day);
         click(day);
         QCOMPARE(m_datecalc->fromDate(), QDate(2026, 3, 20));
         QTRY_VERIFY(!find("day_2026_3_20"));
-        QCOMPARE(find("differenceText")->property("text").toString(), QString("1 week, 3 days"));
+        QCOMPARE(need("differenceText")->property("text").toString(), QString("1 week, 3 days"));
         // Month navigation.
         clickKey("to");
         click(find("calendar_next"));
@@ -771,7 +771,7 @@ private slots:
         clickKey("subtract");
         QVERIFY(m_datecalc->subtract());
         clickKey("add");
-        QCOMPARE(find("resultText")->property("text").toString(), m_datecalc->resultText());
+        QCOMPARE(need("resultText")->property("text").toString(), m_datecalc->resultText());
         QVERIFY(!m_datecalc->resultText().isEmpty());
         // Keys still reach the window: Alt+1 goes back.
         press(Qt::Key_1, Qt::AltModifier);
@@ -810,17 +810,17 @@ private slots:
         click(find("calendar_title"));
         QCOMPARE(title(), QString("2020 – 2039"));
         QVERIFY(!find("day_2027_10_1"));
-        QVERIFY(find("year_2027")->property("active").toBool());
+        QVERIFY(need("year_2027")->property("active").toBool());
         click(find("calendar_previous"));
         QCOMPARE(title(), QString("2000 – 2019"));
         // A hundred years at a time, stopping at the first page.
         for (int i = 0; i < 5; ++i)
             click(find("calendar_previous_year"));
         QCOMPARE(title(), QString("1600 – 1619"));
-        QVERIFY(!find("calendar_previous_year")->isEnabled());
-        QVERIFY(!find("calendar_previous")->isEnabled());
-        QVERIFY(!find("year_1600")->isEnabled());
-        QVERIFY(find("year_1601")->isEnabled());
+        QVERIFY(!need("calendar_previous_year")->isEnabled());
+        QVERIFY(!need("calendar_previous")->isEnabled());
+        QVERIFY(!need("year_1600")->isEnabled());
+        QVERIFY(need("year_1601")->isEnabled());
         click(find("year_1601"));
         QCOMPARE(title(), QString("October 1601"));
         click(find("day_1601_10_3"));
@@ -834,8 +834,8 @@ private slots:
         QCOMPARE(title(), QString("June 1601"));
         click(find("calendar_previous_year"));
         QCOMPARE(title(), QString("January 1601"));
-        QVERIFY(!find("calendar_previous_year")->isEnabled());
-        QVERIFY(!find("calendar_previous")->isEnabled());
+        QVERIFY(!need("calendar_previous_year")->isEnabled());
+        QVERIFY(!need("calendar_previous")->isEnabled());
         press(Qt::Key_Escape);
         QTRY_VERIFY(!find("calendar_title"));
 
@@ -846,12 +846,12 @@ private slots:
         QCOMPARE(title(), QString("June 9999"));
         click(find("calendar_next_year"));
         QCOMPARE(title(), QString("December 9999"));
-        QVERIFY(!find("calendar_next_year")->isEnabled());
-        QVERIFY(!find("calendar_next")->isEnabled());
+        QVERIFY(!need("calendar_next_year")->isEnabled());
+        QVERIFY(!need("calendar_next")->isEnabled());
         click(find("calendar_title"));
         QCOMPARE(title(), QString("9980 – 9999"));
-        QVERIFY(!find("calendar_next")->isEnabled());
-        QVERIFY(find("year_9999")->isEnabled());
+        QVERIFY(!need("calendar_next")->isEnabled());
+        QVERIFY(need("year_9999")->isEnabled());
         click(find("year_9990"));
         QCOMPARE(title(), QString("December 9990"));
         click(find("day_9990_12_24"));
@@ -943,7 +943,7 @@ private slots:
             clickKey("from");
             const QString cell = QString("day_%1_%2_%3").arg(date.year()).arg(date.month()).arg(date.day());
             QCOMPARE(selectedDays(), QStringList{cell});
-            QVERIFY2(find(cell)->isEnabled(), qPrintable(cell + " is disabled"));
+            QVERIFY2(need(cell)->isEnabled(), qPrintable(cell + " is disabled"));
             // The calendar opens on the model's month: the first of it is shown.
             QVERIFY(find(QString("day_%1_%2_1").arg(date.year()).arg(date.month())));
             closePopups();
@@ -955,12 +955,12 @@ private slots:
         QQuickItem *before = find("day_1600_12_31");
         QVERIFY(before);
         QVERIFY(!before->isEnabled());
-        QVERIFY(!find("calendar_previous")->isEnabled());
+        QVERIFY(!need("calendar_previous")->isEnabled());
         closePopups();
         m_datecalc->setFromDate(QDate(9999, 12, 31));
         settle();
         clickKey("from");
-        QVERIFY(!find("calendar_next")->isEnabled());
+        QVERIFY(!need("calendar_next")->isEnabled());
         click(find("day_9999_12_30"));
         QCOMPARE(m_datecalc->fromDate(), QDate(9999, 12, 30));
         closePopups();
@@ -1051,8 +1051,8 @@ private slots:
         QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier,
                            sine->mapToScene(QPointF(sine->width() / 2, sine->height() / 2)).toPoint());
         settle();
-        QVERIFY2(!find("expression")->property("text").toString().contains("(sin"),
-                 qPrintable(find("expression")->property("text").toString()));
+        QVERIFY2(!need("expression")->property("text").toString().contains("(sin"),
+                 qPrintable(need("expression")->property("text").toString()));
         closePopups();
         m_calc->press("C");
 
@@ -1064,8 +1064,8 @@ private slots:
         QTest::mouseDClick(m_window, Qt::LeftButton, Qt::NoModifier,
                            notKey->mapToScene(QPointF(notKey->width() / 2, notKey->height() / 2)).toPoint());
         settle();
-        QVERIFY2(!find("expression")->property("text").toString().contains("NOT(NOT"),
-                 qPrintable(find("expression")->property("text").toString()));
+        QVERIFY2(!need("expression")->property("text").toString().contains("NOT(NOT"),
+                 qPrintable(need("expression")->property("text").toString()));
         closePopups();
         m_programmer->press("C");
 
@@ -1186,7 +1186,7 @@ private slots:
         checkGeometry(size + "standard notepad, question");
         press(Qt::Key_Up);
         press(Qt::Key_Up);
-        QVERIFY(find("readAs")->property("text").toString().contains("divide by zero"));
+        QVERIFY(need("readAs")->property("text").toString().contains("divide by zero"));
         checkGeometry(size + "standard notepad, error");
         clickKey("C");
 
@@ -1275,15 +1275,15 @@ private slots:
         press(Qt::Key_Return);
         type("Miete * 12");
         QCOMPARE(resultOf(1), QString("10,200"));
-        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: Miete × 12"));
+        QCOMPARE(need("readAs")->property("text").toString(), QString("read as: Miete × 12"));
         press(Qt::Key_Return);
         type("5 kg in");
         QCOMPARE(resultOf(2), QString("5 kg"));
-        QVERIFY(find("result_2")->opacity() < 0.6); // pale: still being typed
+        QVERIFY(need("result_2")->opacity() < 0.6); // pale: still being typed
         type(" lb");
         QCOMPARE(resultOf(2), QString("11.02311310924388 lb"));
-        QCOMPARE(find("result_2")->opacity(), 1.0);
-        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: 5 kilogram → pound"));
+        QCOMPARE(need("result_2")->opacity(), 1.0);
+        QCOMPARE(need("readAs")->property("text").toString(), QString("read as: 5 kilogram → pound"));
         // A change in the first line changes the second at once.
         press(Qt::Key_Up);
         press(Qt::Key_Up);
@@ -1301,7 +1301,7 @@ private slots:
         press(Qt::Key_Return);
         type("3 Brot");
         QCOMPARE(resultOf(3), QString());
-        QCOMPARE(find("readAs")->property("text").toString(), QString("not understood: “Brot”"));
+        QCOMPARE(need("readAs")->property("text").toString(), QString("not understood: “Brot”"));
         QCOMPARE(focusName(), QString("notepad"));
     }
 
@@ -1313,14 +1313,14 @@ private slots:
         type("100 € in $");
         QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
         QVERIFY2(resultOf(0).contains("· Nov 11"), qPrintable(resultOf(0)));
-        QCOMPARE(find("readAs")->property("text").toString(),
+        QCOMPARE(need("readAs")->property("text").toString(),
                  QString("read as: 100 euro → dollar · ECB rates of Nov 11, 2026"));
         QCOMPARE(m_notepad->lines().at(0).toMap().value("rates").toString(),
                  QString("ECB rates of Nov 11, 2026"));
         press(Qt::Key_Return);
         type("10 AFN in KWD");
         QVERIFY2(resultOf(1).contains("· Nov 12"), qPrintable(resultOf(1)));
-        QVERIFY(find("readAs")->property("text").toString().endsWith("market rates of Nov 12, 2026"));
+        QVERIFY(need("readAs")->property("text").toString().endsWith("market rates of Nov 12, 2026"));
         press(Qt::Key_Return);
         type("100 DEM in €");
         QVERIFY2(resultOf(2).contains("· fixed"), qPrintable(resultOf(2)));
@@ -1343,7 +1343,7 @@ private slots:
         QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
         QVERIFY2(resultOf(0).contains("· offline"), qPrintable(resultOf(0)));
         QVERIFY2(!resultOf(0).contains("Nov 11"), qPrintable(resultOf(0)));
-        QCOMPARE(find("readAs")->property("text").toString(),
+        QCOMPARE(need("readAs")->property("text").toString(),
                  QString("read as: 100 euro → dollar · ECB rates of Nov 11, 2026 · offline"));
         press(Qt::Key_Return);
         type("100 DEM in €");
@@ -1375,7 +1375,7 @@ private slots:
         settle();
         QVERIFY2(resultOf(0).startsWith("108 $"), qPrintable(resultOf(0)));
         QVERIFY2(resultOf(0).contains("· outdated"), qPrintable(resultOf(0)));
-        QCOMPARE(find("readAs")->property("text").toString(),
+        QCOMPARE(need("readAs")->property("text").toString(),
                  QString("read as: 100 euro → dollar · ECB rates of Nov 11, 2026 · outdated"));
         setMode("converter", Converter::Currency);
         setUnits("EUR", "USD");
@@ -1403,7 +1403,7 @@ private slots:
         QTRY_VERIFY(find("sheetMenuCopy"));
         QVERIFY(find("sheetMenuSave"));
         click(find("sheetMenuCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("Rent = 850  850\nRent * 12   10,200\n"));
         QQuickItem *note = find("exportNote");
         QVERIFY(note);
@@ -1418,7 +1418,7 @@ private slots:
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuCopy"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120"));
         QTRY_COMPARE(focusName(), QString("notepad"));
         resize(320, 500);
@@ -1455,13 +1455,13 @@ private slots:
         QVERIFY(miles);
         QCOMPARE(miles->property("modelData").toMap().value("result").toString(), QString("3.10685596118667 mi"));
         click(miles);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("5 km in mi\n0,75\nhallo"));
         QVERIFY2(resultOf(0).startsWith("3.10685596118667 mi"), qPrintable(resultOf(0)));
         // The keyboard is back in the notepad, the cursor behind what was
         // written, and one Ctrl+Z takes it away again.
         QTRY_COMPARE(focusName(), QString("notepad"));
-        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 10);
+        QCOMPARE(need("notepad")->property("cursorPosition").toInt(), 10);
         press(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(notepadText(), QString("5 km\n0,75\nhallo"));
 
@@ -1472,7 +1472,7 @@ private slots:
         QQuickItem *fraction = resultMenuEntry("Fraction");
         QVERIFY(fraction);
         click(fraction);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("5 km\n0,75 as fraction\nhallo"));
         QCOMPARE(resultOf(1), QString("3/4"));
         QGuiApplication::clipboard()->setText("before");
@@ -1481,7 +1481,7 @@ private slots:
         // Back to the plain number is offered where a way to show it is typed.
         QVERIFY(resultMenuEntry("Decimal"));
         click(find("resultMenuCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(QGuiApplication::clipboard()->text(), QString("3/4"));
         QCOMPARE(notepadText(), QString("5 km\n0,75 as fraction\nhallo"));
 
@@ -1490,7 +1490,7 @@ private slots:
         rightClick(find("result_0"));
         QTRY_VERIFY(find("resultMenuCopy"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("5 km\n0,75 as fraction\nhallo"));
         QTRY_COMPARE(focusName(), QString("notepad"));
         rightClick(find("result_2"));
@@ -1586,7 +1586,7 @@ private slots:
                                           Q_ARG(QVariant, 2)));
         settle();
         QTRY_VERIFY(find("replaceBox"));
-        QVERIFY(find("replaceQuestion")->property("text").toString().contains("Budget 1.5.csv"));
+        QVERIFY(need("replaceQuestion")->property("text").toString().contains("Budget 1.5.csv"));
         clickKey("replaceKeep");
         QTRY_VERIFY(!find("replaceBox"));
         QVERIFY(dotted.open(QIODevice::ReadOnly));
@@ -1615,8 +1615,8 @@ private slots:
                                           Q_ARG(QVariant, 2)));
         settle();
         QTRY_VERIFY(find("replaceBox"));
-        QCOMPARE(find("replaceQuestion")->property("text").toString(), QString("“<b>x.csv” is there already. Replace it?"));
-        QCOMPARE(find("replaceQuestion")->property("textFormat").toInt(), int(Qt::PlainText));
+        QCOMPARE(need("replaceQuestion")->property("text").toString(), QString("“<b>x.csv” is there already. Replace it?"));
+        QCOMPARE(need("replaceQuestion")->property("textFormat").toInt(), int(Qt::PlainText));
         press(Qt::Key_Escape);
         QTRY_VERIFY(!find("replaceBox"));
         {
@@ -1803,7 +1803,7 @@ private slots:
         settle();
         QQuickItem *history = find("historyList");
         QVERIFY(history);
-        measure(history, find("history_0")->height(), "history");
+        measure(history, need("history_0")->height(), "history");
         if (QTest::currentTestFailed())
             return;
         press(Qt::Key_Escape);
@@ -1821,7 +1821,7 @@ private slots:
         settle();
         QQuickItem *memory = find("memoryList");
         QVERIFY(memory);
-        measure(memory, find("memory_0")->height(), "memory");
+        measure(memory, need("memory_0")->height(), "memory");
         if (QTest::currentTestFailed())
             return;
         press(Qt::Key_Escape);
@@ -1897,24 +1897,24 @@ private slots:
         QTRY_VERIFY(find("resultMenuCopy"));
         QVERIFY(resultMenuEntry("mi"));
         click(resultMenuEntry("mi"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("5 km in mi"));
         press(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(notepadText(), QString("5 km"));
         QCOMPARE(resultOf(0), QString("5 km"));
         // The cursor is back where it was before the choice.
-        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 4);
+        QCOMPARE(need("notepad")->property("cursorPosition").toInt(), 4);
 
         // A choice that replaces another: back in one step.
         rightClick(find("result_0"));
         QTRY_VERIFY(find("resultMenuCopy"));
         click(resultMenuEntry("mi"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         rightClick(find("result_0"));
         QTRY_VERIFY(find("resultMenuCopy"));
         QVERIFY(resultMenuEntry("m"));
         click(resultMenuEntry("m"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("5 km in m"));
         press(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(notepadText(), QString("5 km in mi"));
@@ -1929,7 +1929,7 @@ private slots:
         QCOMPARE(notepadText(), QString("5 km\n5 Kilometer"));
         press(Qt::Key_Z, Qt::ControlModifier);
         QCOMPARE(notepadText(), QString("5 km\n5 Kilom"));
-        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 12);
+        QCOMPARE(need("notepad")->property("cursorPosition").toInt(), 12);
         press(Qt::Key_Escape);
 
         // A key that rewrites part of the line.
@@ -1969,7 +1969,7 @@ private slots:
         // The history sheet: open, close, type.
         clickKey("history");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         type("1");
         QCOMPARE(notepadText(), QString("2 + 341"));
         QCOMPARE(focusName(), QString("notepad"));
@@ -2013,7 +2013,7 @@ private slots:
         QTRY_VERIFY(!find("helpContent"));
         clickKey("nav");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         type("0");
         QCOMPARE(notepadText(), QString("1 + 10\n2 + 2\n3 + 3"));
         clickKey("history");
@@ -2023,15 +2023,15 @@ private slots:
         press(Qt::Key_Return);
         QCOMPARE(notepadText(), QString("1 + 10\n2 + 2\n3 + 3"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
 
-        const qreal before = find("notepad")->property("rightPadding").toReal();
+        const qreal before = need("notepad")->property("rightPadding").toReal();
         press(Qt::Key_Return);
         type("2^200");
         settle();
         // Since 0.6.3 the column is a fixed third (columnStaysWhileTyping):
         // a long result is written smaller, the text does not rewrap.
-        QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
+        QCOMPARE(need("notepad")->property("rightPadding").toReal(), before);
         QQuickItem *big = find("result_3");
         QVERIFY(big);
         QVERIFY2(big->property("paintedWidth").toReal() <= big->width() + 0.5,
@@ -2039,7 +2039,7 @@ private slots:
         for (int i = 0; i < 5; ++i)
             press(Qt::Key_Backspace);
         settle();
-        QCOMPARE(find("notepad")->property("rightPadding").toReal(), before);
+        QCOMPARE(need("notepad")->property("rightPadding").toReal(), before);
     }
 
     // G157: a list of suggestions under the cursor while a word is typed.
@@ -2170,12 +2170,12 @@ private slots:
         QCOMPARE(notepadText(), QString("Einkaufen mit Mi\n5 + 3 # Mi\n5 Kilometer\n"));
         type("7 + 5 Kilom");
         QTRY_VERIFY(find("suggestion_1"));
-        QCOMPARE(find("suggestion_1")->property("text").toString(), QString("kilometers"));
+        QCOMPARE(need("suggestion_1")->property("text").toString(), QString("kilometers"));
         click(find("suggestion_1"));
         QCOMPARE(notepadText(), QString("Einkaufen mit Mi\n5 + 3 # Mi\n5 Kilometer\n7 + 5 kilometers"));
         QVERIFY(!find("suggestions"));
         QCOMPARE(focusName(), QString("notepad"));
-        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), int(notepadText().size()));
+        QCOMPARE(need("notepad")->property("cursorPosition").toInt(), int(notepadText().size()));
         clickKey("C");
     }
 
@@ -2199,7 +2199,7 @@ private slots:
         QTRY_VERIFY(find("sheetMenuCopy"));
         QVERIFY(!find("suggestions"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY(!find("suggestions"));
 
         type("e");
@@ -2394,7 +2394,7 @@ private slots:
             QVERIFY(entry && entry->objectName().startsWith("resultMenuEntry_"));
             QVERIFY2(entry->height() >= item->property("contentHeight").toReal(), qPrintable(text));
             if (lines == 1)
-                QCOMPARE(entry->height(), find("resultMenuCopy")->height());
+                QCOMPARE(entry->height(), need("resultMenuCopy")->height());
             // Never smaller than 0.7 of the menu's size.
             const int asked = item->property("font").value<QFont>().pixelSize();
             const int shown = item->property("fontInfo").value<QJSValue>().property("pixelSize").toInt();
@@ -2424,7 +2424,7 @@ private slots:
         QTRY_VERIFY(find("resultMenuCopy"));
         QVERIFY(resultMenuEntry("mm"));
         click(resultMenuEntry("mm"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("1,000 m in mm"));
         QCOMPARE(resultOf(0), QString("1,000,000 mm"));
         QVERIFY(!find("key_answer_thousands"));
@@ -2460,7 +2460,7 @@ private slots:
         QVERIFY(!resultMenuEntry("Decimal"));
         QVERIFY(resultMenuEntry("mm"));
         click(resultMenuEntry("mm"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(resultOf(0), QString("127 mm"));
         QVERIFY(!find("key_answer_inches"));
         QCOMPARE(notepadText(), QString("5 in in mm"));
@@ -2470,18 +2470,18 @@ private slots:
         type("1/2/2026");
         QCOMPARE(resultOf(1), QString("?"));
         QVERIFY(find("key_answer_calculation"));
-        QCOMPARE(find("key_answer_calculation")->property("text").toString(), QString("1 ÷ 2 ÷ 2026"));
-        QCOMPARE(find("key_answer_date")->property("text").toString(), QString("a date"));
+        QCOMPARE(need("key_answer_calculation")->property("text").toString(), QString("1 ÷ 2 ÷ 2026"));
+        QCOMPARE(need("key_answer_date")->property("text").toString(), QString("a date"));
         checkGeometry("320x500 date question");
         clickKey("answer_date");
         // A date is shown as the Date mode shows one (since 0.13.0).
         QCOMPARE(resultOf(1), QString("Sunday, February 1, 2026"));
-        QCOMPARE(find("readAs")->property("text").toString(), QString("read as: 2026-02-01"));
+        QCOMPARE(need("readAs")->property("text").toString(), QString("read as: 2026-02-01"));
         checkGeometry("320x500 date result");
         press(Qt::Key_Return);
         type("2026-02-01");
         QCOMPARE(resultOf(2), QString("?"));
-        QCOMPARE(find("key_answer_calculation")->property("text").toString(), QString("2026 − 02 − 01"));
+        QCOMPARE(need("key_answer_calculation")->property("text").toString(), QString("2026 − 02 − 01"));
         clickKey("answer_calculation");
         QCOMPARE(resultOf(2), QString("2,023"));
         QVERIFY(!QFile::exists(m_notepad->settingsPath()));
@@ -2507,7 +2507,7 @@ private slots:
         press(Qt::Key_End);
         press(Qt::Key_Return);
         type("5 kg");
-        QVERIFY(!find("key_MS")->isEnabled());
+        QVERIFY(!need("key_MS")->isEnabled());
         // History: a click puts the entry's result at the cursor.
         setMode("scientific");
         m_calc->clearHistory();
@@ -2595,15 +2595,15 @@ private slots:
         press(Qt::Key_End, Qt::ControlModifier);
         clickKey("history");
         QTRY_VERIFY(find("history_1"));
-        QVERIFY(find("history_1")->isEnabled());
+        QVERIFY(need("history_1")->isEnabled());
         click(find("history_1"));
         QTRY_VERIFY(!find("history_1"));
         QVERIFY2(notepadText().endsWith("18.5 L"), qPrintable(notepadText()));
         setMode("scientific");
         clickKey("history");
         QTRY_VERIFY(find("history_1"));
-        QVERIFY(!find("history_1")->isEnabled());
-        QVERIFY(find("history_0")->isEnabled());
+        QVERIFY(!need("history_1")->isEnabled());
+        QVERIFY(need("history_0")->isEnabled());
         press(Qt::Key_Escape);
         QTRY_VERIFY(!find("history_1"));
         // Saved and taken back: the entry keeps its kind.
@@ -2628,6 +2628,12 @@ private slots:
         FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        // The notepad lives for the whole run and keeps a plain pointer: let
+        // go of this test's client also when a check below fails.
+        auto detach = qScopeGuard([&] {
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        });
         m_notepad->setAi(&client);
         m_calc->clearHistory();
         freshNotepad();
@@ -2686,7 +2692,7 @@ private slots:
         QCOMPARE(m_notepad->currentSheet(), 0);
         QCOMPARE(notepadText(), QString("Rent = 850\nRent * 12"));
         QCOMPARE(resultOf(1), QString("10,200"));
-        QCOMPARE(find("notepad")->property("cursorPosition").toInt(), 20);
+        QCOMPARE(need("notepad")->property("cursorPosition").toInt(), 20);
         type("0");
         QCOMPARE(notepadText(), QString("Rent = 850\nRent * 120"));
         QCOMPARE(resultOf(1), QString("102,000"));
@@ -2761,7 +2767,7 @@ private slots:
         press(Qt::Key_T, Qt::ControlModifier);
         QCOMPARE(m_notepad->sheets().size(), 1);
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets(), QStringList({"Holiday"}));
         QCOMPARE(sheetTab(0)->property("text").toString(), QString("Holiday"));
         QTRY_COMPARE(focusName(), QString("notepad"));
@@ -2771,13 +2777,13 @@ private slots:
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuRename"));
         QVERIFY(find("sheetMenuClose"));
-        QVERIFY(!find("sheetMenuClose")->isEnabled());
+        QVERIFY(!need("sheetMenuClose")->isEnabled());
         click(find("sheetMenuRename"));
         QTRY_VERIFY(find("sheetRenameField"));
         QTRY_COMPARE(focusName(), QString("sheetRenameField"));
         type("Other");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets(), QStringList({"Holiday"}));
         QTRY_COMPARE(focusName(), QString("notepad"));
         // The window's Escape closes it too.
@@ -2807,12 +2813,12 @@ private slots:
         QCOMPARE(m_notepad->currentSheet(), 0);
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuClose"));
-        QVERIFY(find("sheetMenuClose")->isEnabled());
+        QVERIFY(need("sheetMenuClose")->isEnabled());
         click(find("sheetMenuClose"));
         QTRY_VERIFY(find("sheetCloseBox"));
         QVERIFY(find("sheetCloseQuestion"));
-        QVERIFY2(find("sheetCloseQuestion")->property("text").toString().contains("Holiday"),
-                 qPrintable(find("sheetCloseQuestion")->property("text").toString()));
+        QVERIFY2(need("sheetCloseQuestion")->property("text").toString().contains("Holiday"),
+                 qPrintable(need("sheetCloseQuestion")->property("text").toString()));
         type("9");
         QCOMPARE(notepadText(), QString("1 + 10"));
         // The window's shortcuts are off behind it.
@@ -2821,7 +2827,7 @@ private slots:
         press(Qt::Key_PageDown, Qt::ControlModifier);
         QCOMPARE(m_notepad->currentSheet(), 0);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets().size(), 2);
         QTRY_COMPARE(focusName(), QString("notepad"));
         // F-004 (review of 0.10.2): Ctrl+W with the sheet menu open closes
@@ -2832,17 +2838,17 @@ private slots:
         QTRY_VERIFY(find("sheetCloseBox"));
         QTRY_VERIFY(!root()->findChild<QObject *>("sheetMenu")->property("visible").toBool());
         clickKey("sheetCloseKeep");
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets().size(), 2);
         press(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(find("sheetCloseBox"));
         clickKey("sheetCloseKeep");
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets().size(), 2);
         press(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(find("sheetCloseBox"));
         clickKey("sheetCloseYes");
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1"}));
         QCOMPARE(notepadText(), QString("2 + 2"));
         QTRY_COMPARE(focusName(), QString("notepad"));
@@ -2864,9 +2870,9 @@ private slots:
         QVERIFY(QQmlProperty::read(menuKey, "ToolTip.text", qmlContext(menuKey)).toString().contains("reopen a closed one"));
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuReopen"));
-        QCOMPARE(find("sheetMenuReopen")->isEnabled(), m_notepad->canReopenSheet());
+        QCOMPARE(need("sheetMenuReopen")->isEnabled(), m_notepad->canReopenSheet());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         press(Qt::Key_W, Qt::ControlModifier);
         QTRY_VERIFY(find("sheetCloseBox"));
         // 0.11.2: Enter is the question's "Close sheet"; a key held down
@@ -2879,23 +2885,23 @@ private slots:
             QCOMPARE(m_notepad->sheets().size(), 2);
         }
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets(), QStringList({"Sheet 1"}));
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuReopen"));
-        QVERIFY(find("sheetMenuReopen")->isEnabled());
+        QVERIFY(need("sheetMenuReopen")->isEnabled());
         click(find("sheetMenuReopen"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_notepad->sheets(), QStringList({"Holiday", "Sheet 1"}));
         QCOMPARE(notepadText(), QString("1 + 100"));
         QTRY_COMPARE(focusName(), QString("notepad"));
         // With two sheets the menu saves them all, as Markdown.
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuSaveAll"));
-        QVERIFY(find("sheetMenuSaveAll")->isEnabled());
+        QVERIFY(need("sheetMenuSaveAll")->isEnabled());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
-        QObject *dialog = find("standardPage")->findChild<QObject *>("saveDialog");
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
+        QObject *dialog = need("standardPage")->findChild<QObject *>("saveDialog");
         QVERIFY(dialog);
         dialog->setProperty("allSheets", true);
         QVariant target;
@@ -3012,7 +3018,7 @@ private slots:
         while (m_notepad->sheets().size() < Notepad::MaxSheets)
             m_notepad->addSheet();
         settle();
-        QVERIFY(!find("key_sheetadd")->isEnabled());
+        QVERIFY(!need("key_sheetadd")->isEnabled());
         press(Qt::Key_T, Qt::ControlModifier);
         QCOMPARE(m_notepad->sheets().size(), 20);
         checkGeometry("twenty sheets at 320 px");
@@ -3025,6 +3031,12 @@ private slots:
         FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        // The notepad lives for the whole run and keeps a plain pointer: let
+        // go of this test's client also when a check below fails.
+        auto detach = qScopeGuard([&] {
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        });
         m_notepad->setAi(&client);
         oneSheetAgain();
         m_calc->clearHistory();
@@ -3074,7 +3086,7 @@ private slots:
         freshNotepad();
         type("19 Prozent Mehrwertsteuer auf 240");
         QCOMPARE(server.requests, 0);
-        QVERIFY(find("readAs")->property("text").toString().contains("leave the line to ask the AI"));
+        QVERIFY(need("readAs")->property("text").toString().contains("leave the line to ask the AI"));
         press(Qt::Key_Return);
         QTRY_VERIFY2(resultOf(0) == QString("45.6"), qPrintable(m_notepad->lines().value(0).toMap().value("message").toString()));
         QCOMPARE(server.requests, 1);
@@ -3091,7 +3103,7 @@ private slots:
         QVERIFY2(noteBox.right() <= resultBox.left() + 0.5, "the note must not cover the result");
         QVERIFY(note->property("font").value<QFont>().pixelSize() < result->property("font").value<QFont>().pixelSize());
         press(Qt::Key_Up);
-        QTRY_VERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
+        QTRY_VERIFY(need("readAs")->property("text").toString().startsWith("AI read as:"));
         QQuickItem *use = find("useAiLine");
         QVERIFY(use);
         click(use);
@@ -3102,8 +3114,8 @@ private slots:
         // The settings: a hidden key field.
         QMetaObject::invokeMethod(dialog, "open");
         QTRY_VERIFY(find("aiKeyField"));
-        QCOMPARE(find("aiKeyField")->property("echoMode").toInt(), 2); // TextInput.Password
-        QCOMPARE(find("aiKeyState")->property("text").toString(), QString("OpenRouter key: saved in the keyring"));
+        QCOMPARE(need("aiKeyField")->property("echoMode").toInt(), 2); // TextInput.Password
+        QCOMPARE(need("aiKeyState")->property("text").toString(), QString("OpenRouter key: saved in the keyring"));
         // Enter in the empty field must not remove the saved key.
         QStringList stored;
         m_notepad->setKeyStore([] { return QString("k"); }, [&](const QString &k) { stored << k; return true; });
@@ -3123,7 +3135,7 @@ private slots:
         QCOMPARE(stored, QStringList{"sk-test"});
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 
     // A rejected answer: the info bar has a button "ask again" beside the
@@ -3150,10 +3162,10 @@ private slots:
         QVERIFY(!find("askAgain")); // the cursor is in another line
         press(Qt::Key_Up);
         QTRY_VERIFY(find("askAgain"));
-        QVERIFY(find("readAs")->property("text").toString().contains("the AI's reading did not work"));
+        QVERIFY(need("readAs")->property("text").toString().contains("the AI's reading did not work"));
         QVERIFY(!find("useAiLine"));
         const auto scene = [](QQuickItem *item) { return item->mapRectToScene(QRectF(0, 0, item->width(), item->height())); };
-        QCOMPARE(find("askAgain")->property("text").toString(), QString("ask again"));
+        QCOMPARE(need("askAgain")->property("text").toString(), QString("ask again"));
         QVERIFY(!scene(find("askAgain")).intersects(scene(find("readAs"))));
         QVERIFY(scene(find("infoBar")).contains(scene(find("askAgain"))));
         checkGeometry("a rejected answer with ask again");
@@ -3175,7 +3187,7 @@ private slots:
         QCOMPARE(server.requests, 3);
         QTRY_VERIFY(!find("askAgain"));
         QVERIFY(find("useAiLine"));
-        QVERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
+        QVERIFY(need("readAs")->property("text").toString().startsWith("AI read as:"));
     }
 
     // 0.6.2: what the AI made of a line widens the result column to a
@@ -3185,6 +3197,12 @@ private slots:
         FakeServer server(200, completion(R"({"understood": true, "expression": "N1 * N3 * N2% + N3 * N2% + N3 * N2% + N3 * N2%"})"));
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        // The notepad lives for the whole run and keeps a plain pointer: let
+        // go of this test's client also when a check below fails.
+        auto detach = qScopeGuard([&] {
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        });
         m_notepad->setAi(&client);
         resize(400, 640);
         freshNotepad();
@@ -3201,7 +3219,7 @@ private slots:
         QVERIFY(note->property("truncated").toBool());
         QVERIFY(note->property("paintedWidth").toReal() > 0);
         // The editor's text stops before the column.
-        QVERIFY(find("notepad")->property("rightPadding").toReal() <= flick->width() / 3 + 13);
+        QVERIFY(need("notepad")->property("rightPadding").toReal() <= flick->width() / 3 + 13);
         // A long number is written smaller instead (0.6.3: the column is fixed).
         press(Qt::Key_Return);
         type("123456789012345678 * 3");
@@ -3318,6 +3336,12 @@ private slots:
         FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        // The notepad lives for the whole run and keeps a plain pointer: let
+        // go of this test's client also when a check below fails.
+        auto detach = qScopeGuard([&] {
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        });
         m_notepad->setAi(&client);
         freshNotepad();
         type("Miete = 850");
@@ -3356,6 +3380,12 @@ private slots:
         FakeServer server(200, completion(R"({"understood": true, "expression": "N2 * N1%"})"));
         AiClient client(server.url());
         m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+        // The notepad lives for the whole run and keeps a plain pointer: let
+        // go of this test's client also when a check below fails.
+        auto detach = qScopeGuard([&] {
+            m_notepad->setAi(nullptr);
+            QFile::remove(m_notepad->aiCachePath());
+        });
         m_notepad->setAi(&client);
         freshNotepad();
         type("Trinkgeld 10 Prozent auf 47 Euro"); // a wording the pad has not cached
@@ -3420,9 +3450,9 @@ private slots:
         QCOMPARE(display(), QString("3"));
         press(Qt::Key_Escape);
         QTRY_VERIFY(!find("aiKeyField"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("3")); // Esc closed the dialog, it did not press C
-        QCOMPARE(find("expression")->property("text").toString(), QString("12 +"));
+        QCOMPARE(need("expression")->property("text").toString(), QString("12 +"));
         press(Qt::Key_4);
         QCOMPARE(display(), QString("34"));
 
@@ -3438,7 +3468,7 @@ private slots:
         QCOMPARE(notepadText(), QString("1 + 1"));
         press(Qt::Key_Escape);
         QTRY_VERIFY(!find("aiKeyField"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("1 + 1"));
         QVERIFY(!m_notepad->text().contains("sk-or-test"));
         type("0");
@@ -3557,7 +3587,7 @@ private slots:
         QFile::remove(m_notepad->settingsPath());
         type("5 kg in lb");
         QVERIFY(!find("key_forget_dot3"));
-        QCOMPARE(find("infoBar")->height(), qreal(qRound(m_theme->fontSize() * 2.2)));
+        QCOMPARE(need("infoBar")->height(), qreal(qRound(m_theme->fontSize() * 2.2)));
         clickKey("C");
     }
 
@@ -3587,7 +3617,7 @@ private slots:
         QTRY_VERIFY2(resultOf(1) == QString("285"), qPrintable(resultOf(1)));
         QCOMPARE(server.requests, 1);
         press(Qt::Key_Up);
-        QTRY_VERIFY(find("readAs")->property("text").toString().startsWith("AI read as:"));
+        QTRY_VERIFY(need("readAs")->property("text").toString().startsWith("AI read as:"));
         QQuickItem *use = find("useAiLine");
         QQuickItem *forget = find("key_forget_dot3");
         QVERIFY(use);
@@ -3635,7 +3665,7 @@ private slots:
         QCOMPARE(m_calc->history().size(), 1);
         QCOMPARE(m_calc->history().value(0).toMap().value("expression").toString(), QString("2 × 4 ="));
         QCOMPARE(display(), QString("9")); // nothing recalled
-        QCOMPARE(find("expression")->property("text").toString(), QString(""));
+        QCOMPARE(need("expression")->property("text").toString(), QString(""));
 
         // Right-click, then "Delete".
         QQuickItem *entry = find("history_0");
@@ -3645,7 +3675,7 @@ private slots:
         settle();
         QCOMPARE(m_calc->history().size(), 1); // the menu alone deletes nothing
         click(find("historyMenuDelete"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_calc->history().size(), 0);
         QCOMPARE(display(), QString("9"));
         press(Qt::Key_1);
@@ -3658,7 +3688,7 @@ private slots:
         QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(entry));
         QTRY_VERIFY(find("historyMenuDelete"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_calc->history().size(), 1);
         QCOMPARE(display(), QString("92"));
 
@@ -3682,7 +3712,7 @@ private slots:
         QVERIFY(find("history_0")); // the sheet is still open
         QCOMPARE(notepadText(), QString("7,4 L / 100 km * 250 km\n2 + 2\n"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
 
         // Scientific cannot recall "18.5 L", but can delete it.
         setMode("scientific");
@@ -3695,7 +3725,7 @@ private slots:
         clickKey("historydelete_0");
         QCOMPARE(m_calc->history().size(), 0);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         press(Qt::Key_5);
         QCOMPARE(display(), QString("5"));
         setMode("standard");
@@ -3735,7 +3765,7 @@ private slots:
         const int left = int(m_calc->history().size());
         QVERIFY2(left == 1 || left == 2, qPrintable(QString::number(left)));
         QCOMPARE(display(), QString("9")); // nothing recalled
-        QCOMPARE(find("expression")->property("text").toString(), QString(""));
+        QCOMPARE(need("expression")->property("text").toString(), QString(""));
         // Control: a click on the entry itself still recalls it.
         entry = find("history_0");
         QVERIFY(entry);
@@ -3829,7 +3859,7 @@ private slots:
                  qPrintable(QString("contentY %1, height %2, content ends at %3").arg(y).arg(list->height()).arg(bottom)));
         QVERIFY(find("history_16"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         m_calc->clearHistory();
     }
 
@@ -3861,7 +3891,7 @@ private slots:
         // An entry comes in while the menu is open.
         m_calc->addNotepadEntry("4 + 4", "8", "8");
         QTRY_VERIFY(!find("historyMenuDelete"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(expressions(), (QStringList{"4 + 4", "3 + 3", "2 + 2", "1 + 1"}));
         // Even if "Delete" fired now, it would not take what lies at the
         // remembered place now ("3 + 3").
@@ -3875,7 +3905,7 @@ private slots:
         QTest::mouseClick(m_window, Qt::RightButton, Qt::NoModifier, centre(entry));
         QTRY_VERIFY(find("historyMenuDelete"));
         click(find("historyMenuDelete"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(expressions(), (QStringList{"4 + 4", "3 + 3", "1 + 1"}));
         m_calc->clearHistory();
         resize(400, 640);
@@ -3966,7 +3996,7 @@ private slots:
         closeDialog.dismiss();
         QMetaObject::invokeMethod(dialog, "close");
         QTRY_VERIFY(!find("aiKeyField"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         // Closed, Alt+1 switches the mode again.
         press(Qt::Key_1, Qt::AltModifier);
         QCOMPARE(mode(), QString("standard"));
@@ -3980,9 +4010,9 @@ private slots:
         QVERIFY(dialog);
         QMetaObject::invokeMethod(dialog, "open");
         QTRY_VERIFY(find("aiPrivacy"));
-        const QString text = find("aiPrivacy")->property("text").toString();
+        const QString text = need("aiPrivacy")->property("text").toString();
         QMetaObject::invokeMethod(dialog, "close");
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QVERIFY2(text.contains("Every number, written in digits or as a word, is replaced by N1, N2"), qPrintable(text));
         QVERIFY2(text.contains("m2, m3 or CO2") && text.contains("go as typed"), qPrintable(text));
         QVERIFY2(text.contains("other digits calc cannot replace is not sent"), qPrintable(text));
@@ -4117,7 +4147,7 @@ private slots:
             press(Qt::Key_F1);
             QTRY_VERIFY2(find("helpContent"), qPrintable(m));
             press(Qt::Key_Escape);
-            QTRY_VERIFY2(!overlayBusy(), qPrintable(m));
+            QTRY_VERIFY2_WITH_TIMEOUT(!overlayBusy(), qPrintable(m), OverlayExitMs);
         }
         // Converter: Esc clears the entry, F9 only for temperatures.
         setMode("converter", Converter::Length);
@@ -4152,14 +4182,14 @@ private slots:
         const QRectF line = version->mapRectToScene(QRectF(0, 0, version->width(), version->height()));
         QVERIFY2(box.adjusted(-0.5, -0.5, 0.5, 0.5).contains(line), "the version line must be reachable by scrolling");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         // Without a version (as in the tests) the line is not shown.
         QCoreApplication::setApplicationVersion(QString());
         press(Qt::Key_F1);
         QTRY_VERIFY(find("helpContent"));
         QVERIFY(!find("helpVersion"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 
     // Ctrl+C copies the typed number, Ctrl+Shift+C the converted value as
@@ -4267,7 +4297,7 @@ private slots:
         QTRY_VERIFY(find("helpContent"));
         press(Qt::Key_Down);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_converter->fromUnit(), inch + 2);
 
         // The category selector: Enter opens the navigation pane at the
@@ -4280,7 +4310,7 @@ private slots:
         press(Qt::Key_Down);
         press(Qt::Key_Up);
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_converter->category(), int(Converter::Length) + 1);
         QCOMPARE(focusName(), QString("key_nav"));
         type("9");
@@ -4291,7 +4321,7 @@ private slots:
         press(Qt::Key_Down);
         press(Qt::Key_5);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_converter->category(), int(Converter::Length) + 1);
         QCOMPARE(m_converter->fromValue(), QString("9"));
         // From the first category up to the calculators, over the heading.
@@ -4305,7 +4335,7 @@ private slots:
         press(Qt::Key_Up);
         press(Qt::Key_Up);
         press(Qt::Key_Space);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(mode(), QString("scientific"));
 
         // Scientific has no stops: the keyboard stays the calculator's.
@@ -4321,7 +4351,7 @@ private slots:
         press(Qt::Key_Return);
         QCOMPARE(mode(), QString("scientific"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("42"));
         QGuiApplication::clipboard()->clear();
         m_converter->setCategory(Converter::Length);
@@ -4354,7 +4384,7 @@ private slots:
             QVERIFY(ringOf(find("day_2026_3_31")));
             press(Qt::Key_Right);
             QVERIFY(ringOf(find("day_2026_4_1")));
-            QCOMPARE(find("calendar_title")->property("text").toString(), QString("April 2026"));
+            QCOMPARE(need("calendar_title")->property("text").toString(), QString("April 2026"));
             press(Qt::Key_Down);
             press(Qt::Key_Left);
             QVERIFY(ringOf(find("day_2026_4_7")));
@@ -4399,7 +4429,7 @@ private slots:
         press(Qt::Key_Right);
         press(Qt::Key_Down);
         press(Qt::Key_Return);
-        QCOMPARE(find("calendar_title")->property("text").toString(), QString("November 2031"));
+        QCOMPARE(need("calendar_title")->property("text").toString(), QString("November 2031"));
         press(Qt::Key_Return);
         QTRY_VERIFY(!find("calendar_title"));
         QCOMPARE(m_datecalc->toDate(), QDate(2031, 11, 18));
@@ -4442,7 +4472,7 @@ private slots:
         press(Qt::Key_Down);
         press(Qt::Key_Down);
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(m_datecalc->years(), 2);
         press(Qt::Key_Backtab, Qt::ShiftModifier);
         QCOMPARE(focusName(), QString("key_subtract"));
@@ -4474,9 +4504,9 @@ private slots:
             rightClick(on);
             QTRY_VERIFY(find("displayMenuCopy"));
             QVERIFY(find("displayMenuPaste"));
-            QVERIFY(find(entry)->isEnabled());
+            QVERIFY(need(entry)->isEnabled());
             click(find(entry));
-            QTRY_VERIFY(!overlayBusy());
+            QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         };
         QClipboard *clipboard = QGuiApplication::clipboard();
         // Scientific.
@@ -4497,7 +4527,7 @@ private slots:
         rightClick(find("display"));
         QTRY_VERIFY(find("displayMenuCopy"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("7"));
         type("8");
         QCOMPARE(display(), QString("78"));
@@ -4579,12 +4609,12 @@ private slots:
         QVERIFY(!m_keepOnTop->on());
         clickKey("nav");
         QTRY_VERIFY(find("nav_ontop"));
-        QTRY_VERIFY(find("nav_ontop")->mapToScene(QPointF(0, 0)).x() >= 0);
-        QCOMPARE(find("nav_ontop")->property("text").toString(), QString("Keep on top"));
-        QCOMPARE(find("ontopState")->property("text").toString(), QString("Off"));
+        QTRY_VERIFY(need("nav_ontop")->mapToScene(QPointF(0, 0)).x() >= 0);
+        QCOMPARE(need("nav_ontop")->property("text").toString(), QString("Keep on top"));
+        QCOMPARE(need("ontopState")->property("text").toString(), QString("Off"));
         click(find("nav_ontop"));
         QVERIFY(m_keepOnTop->on());
-        QCOMPARE(find("ontopState")->property("text").toString(), QString("On"));
+        QCOMPARE(need("ontopState")->property("text").toString(), QString("On"));
         QCOMPARE(m_commands.size(), 1);
         QCOMPARE(m_commands[0].value(0), QString("hyprctl"));
         click(find("nav_ontop"));
@@ -4702,7 +4732,7 @@ private slots:
         QCOMPARE(m_hyprReads.size(), 1);
         QCOMPARE(m_hyprReads[0], (QStringList{"hyprctl", "clients", "-j"}));
         QVERIFY(m_keepOnTop->on());
-        QCOMPARE(find("ontopState")->property("text").toString(), QString("On"));
+        QCOMPARE(need("ontopState")->property("text").toString(), QString("On"));
         // Only asked: nothing was dispatched.
         QVERIFY(m_commands.isEmpty());
         closePopups();
@@ -4984,6 +5014,12 @@ private slots:
             FakeServer server(200, completion(R"({"understood": true, "expression": "N2 EUR * N1%"})"));
             AiClient client(server.url());
             m_notepad->setKeyStore([] { return QString("k"); }, [](const QString &) { return true; });
+            // The notepad lives for the whole run and keeps a plain pointer: let
+            // go of this test's client also when a check below fails.
+            auto detach = qScopeGuard([&] {
+                m_notepad->setAi(nullptr);
+                QFile::remove(m_notepad->aiCachePath());
+            });
             m_notepad->setAi(&client);
             resize(760, 640);
             setMode("standard");
@@ -5008,10 +5044,10 @@ private slots:
             press(Qt::Key_Escape);
             press(Qt::Key_Return);
             QTRY_VERIFY(m_notepad->lines().value(3).toMap().value("aiNote").toString() == QString("AI: no calculation"));
-            QVERIFY(find("aiNote_1")->isVisible());
-            QVERIFY(find("aiNote_3")->isVisible());
-            QVERIFY(find("aiNote_4")->isVisible());
-            QCOMPARE(find("aiNote_4")->property("text").toString(), QString("not sent to the AI"));
+            QVERIFY(need("aiNote_1")->isVisible());
+            QVERIFY(need("aiNote_3")->isVisible());
+            QVERIFY(need("aiNote_4")->isVisible());
+            QCOMPARE(need("aiNote_4")->property("text").toString(), QString("not sent to the AI"));
             save("standard-ai-notes");
             resize(420, 640);
             save("standard-ai-notes-narrow");
@@ -5068,7 +5104,7 @@ private slots:
         content->setProperty("contentY", content->property("contentHeight").toReal() - content->height());
         save("help-narrow-end");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCoreApplication::setApplicationVersion(QString());
 
         // History with the delete button under the mouse, and its menu.
@@ -5085,7 +5121,7 @@ private slots:
         QTRY_VERIFY(find("historyMenuDelete"));
         save("history-menu");
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         m_calc->clearHistory();
         resize(400, 640);
     }
