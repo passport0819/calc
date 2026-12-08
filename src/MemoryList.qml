@@ -55,7 +55,7 @@ Item {
         Accessible.role: Accessible.List
         Accessible.name: value !== undefined ? qsTr("Memory, %1 of %2: %3").arg(chosen + 1).arg(list.count).arg(value)
                                              : qsTr("Memory, empty")
-        Accessible.description: qsTr("Up and Down choose, Enter recalls the value, Delete clears it, Ctrl+P and Ctrl+Q add to it and subtract from it, Esc goes back")
+        Accessible.description: qsTr("Up and Down choose, Enter or Ctrl+R recalls the value, Delete or Ctrl+L clears it, Ctrl+P and Ctrl+Q add to it and subtract from it, Esc goes back")
         Accessible.focusable: true
         // The window (Main.qml), typed loosely: its functions are its own.
         readonly property var window: ApplicationWindow.window

@@ -2022,7 +2022,9 @@ history entry or clears the memory value; Ctrl+R, Ctrl+P, Ctrl+Q, Ctrl+L act
 on the memory value chosen instead of the newest; Esc closes the sheet or
 leaves the side pane's list without clearing the number. Every other key
 still reaches the number (the list hands its keys to the key handler first);
-in Standard a typed character goes back into the notepad's text. Ctrl+Shift+M
+in Standard a typed character goes back into the notepad's text, not to the
+number, and only from the side pane's list: the narrow window's history sheet
+covers the notepad and takes no typing. Ctrl+Shift+M
 was an undocumented second MS in Simple and Scientific before.
 While the help is open, ↑ ↓, PgUp/PgDn, Home and End scroll it (R28).
 The question before closing an unsaved window (R34): the keyboard starts on
