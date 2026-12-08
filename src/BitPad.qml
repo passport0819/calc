@@ -13,6 +13,42 @@ Item {
     readonly property real keyHeight: Math.min(rowHeight * 0.62, bitWidth * 1.6)
     readonly property real labelHeight: rowHeight - keyHeight
 
+    // Audit R23: the pad is one Tab stop. The arrows move between the bits
+    // as they are laid out (← one bit up, ↑ sixteen bits up), Space or
+    // Enter toggles the bit reached; every other key goes up to the
+    // window's key handler, so digits still type. A screen reader hears
+    // the bit reached and whether it is set.
+    objectName: "bitGrid"
+    readonly property bool tabStop: true
+    activeFocusOnTab: true
+    property int cursor: 0
+    // The bit reached, never above the word size.
+    readonly property int bit: Math.max(0, Math.min(cursor, programmer.wordSize - 1))
+    readonly property bool bitSet: programmer.bits.length > bit && programmer.bits[bit] === true
+    Accessible.role: Accessible.Button
+    Accessible.name: qsTr("Bit %1, %2").arg(bit).arg(bitSet ? qsTr("set") : qsTr("clear"))
+    Accessible.description: qsTr("Arrows choose a bit, Space toggles it")
+    Accessible.focusable: true
+    Keys.onPressed: (event) => {
+        const step = {}
+        step[Qt.Key_Left] = 1
+        step[Qt.Key_Right] = -1
+        step[Qt.Key_Up] = 16
+        step[Qt.Key_Down] = -16
+        const move = step[event.key]
+        if (move !== undefined && (event.modifiers & ~Qt.KeypadModifier) === Qt.NoModifier) {
+            const to = pad.bit + move
+            if (to >= 0 && to < programmer.wordSize)
+                pad.cursor = to
+            event.accepted = true
+        } else if ((event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter)
+                   && (event.modifiers & ~Qt.KeypadModifier) === Qt.NoModifier) {
+            if (!event.isAutoRepeat && !programmer.error)
+                programmer.toggleBit(pad.bit)
+            event.accepted = true
+        }
+    }
+
     Repeater {
         model: 64
 
@@ -33,6 +69,8 @@ Item {
             width: pad.bitWidth
             height: pad.keyHeight
             enabled: index < programmer.wordSize && !programmer.error
+            // The bit the arrows have reached, while the pad has the keyboard.
+            ring: pad.activeFocus && pad.bit === index
             Accessible.name: qsTr("Bit %1, %2").arg(index).arg(set ? qsTr("set") : qsTr("clear"))
             onClicked: programmer.toggleBit(index)
         }

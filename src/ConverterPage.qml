@@ -25,6 +25,40 @@ Item {
         return wasOpen
     }
 
+    // Audit R25: whether the keyboard is on this page or on the window's
+    // key handler (not in an open list, the help or the navigation pane,
+    // which take the keyboard while open, nor behind a dialog).
+    // The window, as calc's own (its properties are Main.qml's).
+    readonly property var window: ApplicationWindow.window
+    readonly property bool keysHere: {
+        const w = page.window
+        const item = w ? w.activeFocusItem : null
+        if (!item || w.dialogOpen)
+            return false
+        if (item === w.typingTarget)
+            return true
+        for (let p = item; p; p = p.parent)
+            if (p === page)
+                return true
+        return false
+    }
+
+    // Audit R25: F6 switches the field typed into, wherever the keyboard
+    // is on the page, and says which unit is typed in now.
+    Shortcut {
+        sequence: "F6"
+        context: Qt.WindowShortcut
+        enabled: page.keysHere
+        onActivated: page.switchField()
+    }
+    // (Here and not in the Shortcut, whose ApplicationWindow has no window.)
+    function switchField() {
+        converter.activeField = 1 - converter.activeField
+        const picker = converter.activeField === 0 ? fromPicker : toPicker
+        if (page.window)
+            page.window.announce(qsTr("Typing in %1").arg(picker.displayText))
+    }
+
     component ValueField: CalcKey {
         id: field
         property int index
@@ -34,7 +68,11 @@ Item {
         kind: "flat"
         textAlignment: Text.AlignLeft
         textScale: activeField ? 3.0 : 2.4
-        Accessible.name: (index === 0 ? qsTr("Input value %1") : qsTr("Output value %1")).arg(text)
+        // Audit R43: named by role, not by place: the field typed into is
+        // the input, and it says so as a checked state too.
+        Accessible.name: (activeField ? qsTr("Input value %1") : qsTr("Output value %1")).arg(text)
+        toggle: true
+        on: activeField
         onClicked: converter.activeField = index
         signal menuRequested(point position)
         TapHandler {
@@ -96,7 +134,7 @@ Item {
                 converter.fromUnit = index
                 currentIndex = Qt.binding(() => converter.fromUnit)
             }
-            Accessible.name: qsTr("Input unit")
+            Accessible.name: converter.activeField === 0 ? qsTr("Input unit") : qsTr("Output unit")
         }
         ValueField {
             id: toField
@@ -118,7 +156,7 @@ Item {
                 converter.toUnit = index
                 currentIndex = Qt.binding(() => converter.toUnit)
             }
-            Accessible.name: qsTr("Output unit")
+            Accessible.name: converter.activeField === 1 ? qsTr("Input unit") : qsTr("Output unit")
         }
 
         // Windows's "About equal to" line, or for currencies the rate line.
@@ -182,8 +220,11 @@ Item {
                 anchors.right: parent.right
                 height: parent.height
                 width: Math.min(parent.width / 2, theme.fontSize * 9)
-                enabled: !converter.ratesLoading
-                onClicked: converter.refreshRates()
+                // Audit R44: a Tab stop; Space or Enter fetches. While the
+                // rates load it keeps the keyboard it has and does nothing.
+                tabStop: true
+                enabled: !converter.ratesLoading || activeFocus
+                onClicked: if (!converter.ratesLoading) converter.refreshRates()
             }
         }
 
