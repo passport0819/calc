@@ -111,7 +111,10 @@ ComboBox {
         PopupKeys {
             popup: picker.popup
             target: picker
-            name: picker.Accessible.name
+            // Audit R42: the entry the arrows have reached is said too.
+            name: picker.highlightedIndex >= 0
+                  ? qsTr("%1, %2").arg(picker.Accessible.name).arg(picker.textAt(picker.highlightedIndex))
+                  : picker.Accessible.name
         }
     }
 }

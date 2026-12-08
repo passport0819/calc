@@ -169,6 +169,48 @@ Item {
         function onResultChanged() { page.planNote = "" }
     }
 
+    // Whether the keyboard is on this page or on the window's key handler
+    // (not in an open list, the help or the navigation pane, which take the
+    // keyboard while open, nor behind a dialog).
+    readonly property bool keysHere: {
+        const w = ApplicationWindow.window
+        const item = w ? w.activeFocusItem : null
+        if (!item || w.dialogOpen)
+            return false
+        if (item === w.typingTarget)
+            return true
+        for (let p = item; p; p = p.parent)
+            if (p === page)
+                return true
+        return false
+    }
+
+    // Audit R26: PgUp and PgDn scroll the page by a screenful, from a field
+    // too (a field has no use for them), never past its ends.
+    function scrollPage(direction) {
+        const last = Math.max(0, flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, Math.min(last, flick.contentY + direction * Math.max(1, flick.height - theme.fontSize * 2)))
+    }
+    Shortcut {
+        sequence: "PgDown"
+        context: Qt.WindowShortcut
+        enabled: page.keysHere
+        onActivated: page.scrollPage(1)
+    }
+    Shortcut {
+        sequence: "PgUp"
+        context: Qt.WindowShortcut
+        enabled: page.keysHere
+        onActivated: page.scrollPage(-1)
+    }
+    // Audit R27: "Copy plan" by keyboard (Ctrl+C copies the main result).
+    Shortcut {
+        sequence: "Ctrl+Shift+C"
+        context: Qt.WindowShortcut
+        enabled: page.keysHere && page.planShown
+        onActivated: page.copyPlan()
+    }
+
     // Long results (up to 58 digits at the limits) wrap; then the page
     // scrolls rather than cutting anything off.
     Flickable {

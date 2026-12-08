@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 // Scientific mode: precedence and parentheses, the angle and F-E toggles, the
@@ -44,6 +45,22 @@ Item {
         const digits = "₀₁₂₃₄₅₆₇₈₉"
         return String(n).split("").map(d => digits[Number(d)]).join("")
     }
+
+    // Audit R35: tanh and atanh have Ctrl+T and Ctrl+Shift+T in Windows,
+    // which are the sheet keys here, and →deg has no key: Alt+T,
+    // Alt+Shift+T and Shift+M (M is →dms). Only while the keyboard is on
+    // the window's key handler, where the other keys of the mode work.
+    readonly property bool keysHere: {
+        const w = ApplicationWindow.window
+        return !!w && !w.dialogOpen && w.activeFocusItem === w.typingTarget
+    }
+    function runKey(command) {
+        if (calc.disabledCommands.indexOf(command) < 0)
+            calc.press(command)
+    }
+    Shortcut { sequence: "Alt+T"; context: Qt.WindowShortcut; enabled: page.keysHere; onActivated: page.runKey("tanh") }
+    Shortcut { sequence: "Alt+Shift+T"; context: Qt.WindowShortcut; enabled: page.keysHere; onActivated: page.runKey("atanh") }
+    Shortcut { sequence: "Shift+M"; context: Qt.WindowShortcut; enabled: page.keysHere; onActivated: page.runKey("degrees") }
 
     function trigCommand(base) {
         return (trigSecond ? "a" : "") + base + (trigHyperbolic ? "h" : "")

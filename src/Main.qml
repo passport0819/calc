@@ -151,7 +151,7 @@ ApplicationWindow {
     readonly property alias typingTarget: keyHandler
 
     // The converter, date calculation and finance have stops for Tab.
-    readonly property bool tabMode: mode === "converter" || mode === "date" || mode === "finance"
+    readonly property bool tabMode: mode === "converter" || mode === "date" || mode === "finance" || mode === "programmer"
 
     // The keyboard always belongs to the calculator: whenever focus ends up
     // nowhere, on the window itself, or somewhere outside an open popup or a

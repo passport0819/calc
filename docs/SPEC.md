@@ -2014,6 +2014,17 @@ calendar; open: the arrows move a day or a week, PgUp/PgDn a month
 (Shift: a year), Home/End to the first or last day of the month, Space or
 Enter picks. Add/Subtract: ← and → choose. A click on a unit list never
 gives it the keyboard.
+Since the audit of 07.12.2026 (R23) Programmer has Tab stops too: the menu
+button, "Full keypad", "Bit toggling keypad", "Bit shift" and, while shown,
+the bits as one stop. Space or Enter presses a key (Enter there is no "=";
+the stops hand the keys they do not use up to the key handler, not first).
+"Bit shift" opens its flyout, where ↑ ↓ (also ← →, Home, End) move between
+the four modes, Space or Enter picks the one reached, Esc closes it with
+nothing chosen and Tab closes it and goes on. On the bits ← is the next bit
+up, → the next down, ↑ sixteen bits up, ↓ sixteen down (as they are laid
+out; never past bit 0 or the word size); Space or Enter toggles the bit
+reached, which has the accent frame. The converter's "Update rates"
+(Currency) is a stop too (R44); Space or Enter fetches.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
 line, Ctrl+C/V/Z copy, paste and undo text, F1 opens help, Ctrl+H the
@@ -2033,10 +2044,13 @@ not matter; symbols by the character typed):
   Ctrl+Y → `root`, `#` → `cube`, `B` → `cuberoot`, `!` → `fact`, `|` →
   `abs`, `[` → `floor`, `]` → `ceil`, `F` → `frac` (the fraction view),
   Shift+F → `primes` (0.13.0).
+- Alt+T → `tanh`, Alt+Shift+T → `atanh`, Shift+M → `degrees` (→deg;
+  audit R35: Ctrl+T and Ctrl+Shift+T are the sheet keys). Page shortcuts of
+  ScientificPage, while the keyboard is on the key handler.
 - `S` `O` `T` → sin cos tan, `U` `I` `J` → sec csc cot; Shift for the
   inverse, Ctrl for the hyperbolic, Ctrl+Shift for the inverse hyperbolic.
   Since 0.12.0 Ctrl+T and Ctrl+Shift+T are the window's sheet keys, so
-  tanh and atanh come from the trigonometry key only.
+  tanh and atanh come from the trigonometry key or Alt+T / Alt+Shift+T.
 - `L` → `log`, Shift+L → `logy`, `N` → `ln`, Ctrl+N → `exp` (eˣ), `G` →
   `pow2`, Ctrl+G → `pow10`, `P` → `pi`, Shift+E → `e` (`E` alone does
   nothing), `X` → `EE`, `V` → `F-E`, `M` → `dms`.
@@ -2061,7 +2075,13 @@ the last digit, Delete or Esc clears the entry (Esc first closes an open
 unit list), F9 negates in Temperature only. Any key with Ctrl, Alt or Meta
 goes to the window: Ctrl+C copies the field typed into, Ctrl+Shift+C (since
 0.8.0) the converted value, Ctrl+V pastes. Tab and Shift+Tab: see "Tab
-stops" above.
+stops" above. F6 (audit R25) switches the field typed into, wherever the
+keyboard is on the page (not while a unit list is open), and announces
+"Typing in <unit>".
+
+Finance (audit R26, R27): PgUp and PgDn scroll the page by a screenful,
+from a field too, never past its ends; Ctrl+Shift+C copies the plan year by
+year (what "Copy plan" copies) while a plan is shown.
 
 ## Screen readers (0.15.0)
 
@@ -2110,6 +2130,14 @@ tests switch accessibility on the way a reader does and record Qt's events
   top. It uses the button's own `checkable`/`checked`, because Qt writes
   those over any `Accessible.checked` when a reader starts listening. The
   day of a date field and the chosen unit in a unit list are `selected`.
+- **What the arrows reach is said** (audit R42, R23): the open unit list is
+  named with the entry reached ("Input unit, Centimeter"); the open
+  "Bit shift" flyout with the mode reached ("Bit shift, Logical shift", and
+  ", chosen" for the mode in use); the bits with the bit and its state
+  ("Bit 5, set"). The "Bit shift" key says the mode in use.
+- **The converter's fields by role** (audit R43): the field typed into is
+  "Input value …" and checked, the other "Output value …"; the unit lists
+  are "Input unit" and "Output unit" the same way, wherever they are.
 
 ## Look (UI agent)
 

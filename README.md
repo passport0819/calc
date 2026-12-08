@@ -235,6 +235,12 @@ are open they have the keyboard.
 | `F1` or `?` | All shortcuts (`?` is typed in the notepad) |
 | Scientific: `(` `)` `^` `S` `O` `T` `L` `N` `P` … | As in Windows (`F1` lists them) |
 | Programmer: `A`–`F`, `F5`–`F8`, `&` `\|` `^` `~` `<` `>` | Hex digits, radix, bitwise operators, shifts |
+| Programmer: `Tab`, `Shift+Tab` | To the menu button, the two keypad keys, "Bit shift" (Space or Enter opens it; arrows choose the shift mode, Enter picks) and the bits (arrows choose a bit, Space or Enter toggles it) |
+| `F6` | Switch the field you type into (Converter) |
+| `PgUp`, `PgDn` | Scroll the page, e.g. to the end of a long plan (Finance) |
+| `Ctrl+Shift+C` | Copy the plan year by year for a spreadsheet (Finance) |
+| `Alt+T`, `Alt+Shift+T`, `Shift+M` | tanh, atanh, →deg (Scientific) |
+| `Tab` to "Update rates" | Fetch new exchange rates (Converter, Currency) |
 
 `Q` is x², as on Windows; close the window with `Super+W`.
 
