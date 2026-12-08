@@ -706,13 +706,30 @@ void replaceScales(MathStructure &m, const MathStructure &by) {
 }
 
 // The temperature unit of a line that is one temperature amount alone
-// ("−300 °C", "−10 K", a name holding one), nullptr for any other line.
-Unit *singleTemperature(const MathStructure &m) {
+// ("−300 °C", "−10 K", a name holding one), also negated or times numbers
+// ("−(300 °C)", "−T", "2 × −150 °C"), nullptr for any other line.
+Unit *singleTemperature(const MathStructure &m, int depth = 0) {
     static Unit *const kelvin = CALCULATOR->getUnit("K");
-    const MathStructure *amount = &m;
+    if (depth > 16)
+        return nullptr;
     if (typedFormOf(m))
-        amount = &static_cast<KnownVariable *>(m.variable())->get();
-    Unit *unit = amount->isUnit() ? amount->unit() : typedAmountUnit(*amount);
+        return singleTemperature(static_cast<KnownVariable *>(m.variable())->get(), depth + 1);
+    if (m.isNegate() && m.size() == 1)
+        return singleTemperature(m[0], depth + 1);
+    if (m.isMultiplication()) {
+        Unit *found = nullptr;
+        for (size_t i = 0; i < m.size(); ++i) {
+            if (numeric(m[i]))
+                continue;
+            if (found)
+                return nullptr;
+            found = singleTemperature(m[i], depth + 1);
+            if (!found)
+                return nullptr;
+        }
+        return found;
+    }
+    Unit *unit = m.isUnit() ? m.unit() : nullptr;
     return unit && (unit == kelvin || isTemperatureScale(unit)) ? unit : nullptr;
 }
 
@@ -1099,10 +1116,12 @@ QString groupDigits(const QString &text) {
         const QString run = text.mid(i, end - i);
         const QChar before = i > 0 ? text.at(i - 1) : QChar();
         // A power's exponent is no amount: "km^1000000".
-        const bool decimals = before == QLatin1Char('.') || before == QLatin1Char('^');
         // The exponent's sign is '−' (U+2212) in results, '-' or '+' in
         // libqalculate's plain text.
         const bool sign = before == QLatin1Char('-') || before == QLatin1Char('+') || before == QChar(0x2212);
+        // A negative one too: "m^−1234".
+        const bool decimals = before == QLatin1Char('.') || before == QLatin1Char('^')
+                              || (sign && i >= 2 && text.at(i - 2) == QLatin1Char('^'));
         const bool exponent = (before == QLatin1Char('e') || sign) && i >= 2
                               && (text.at(i - 2).isDigit() || text.at(i - 2) == QLatin1Char('e'));
         if (decimals || exponent || run.size() <= 3) {
