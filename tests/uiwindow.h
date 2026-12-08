@@ -309,8 +309,10 @@ protected:
     QQuickItem *need(const QString &name) {
         if (QQuickItem *item = find(name))
             return item;
-        // Once per test and name, also when asked for in a QTRY loop.
-        const QString key = QString::fromLatin1(QTest::currentTestFunction()) + '/' + name;
+        // Once per test, data row and name, also when asked for in a QTRY
+        // loop.
+        const QString key = QString::fromLatin1(QTest::currentTestFunction()) + '/'
+            + QString::fromLatin1(QTest::currentDataTag()) + '/' + name;
         if (key != m_lastMissing) {
             m_lastMissing = key;
             QTest::qFail(qPrintable(QStringLiteral("no visible item \"%1\"").arg(name)), __FILE__, __LINE__);

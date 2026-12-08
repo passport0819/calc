@@ -72,7 +72,12 @@ Item {
             // The bit the arrows have reached, while the pad has the keyboard.
             ring: pad.activeFocus && pad.bit === index
             Accessible.name: qsTr("Bit %1, %2").arg(index).arg(set ? qsTr("set") : qsTr("clear"))
-            onClicked: programmer.toggleBit(index)
+            // A click also moves the ring there, so the next Space toggles
+            // the bit clicked, not the one the arrows had reached.
+            onClicked: {
+                pad.cursor = index
+                programmer.toggleBit(index)
+            }
         }
     }
 
