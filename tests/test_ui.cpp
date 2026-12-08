@@ -1279,7 +1279,8 @@ private slots:
         press(Qt::Key_Return);
         type("5 kg in");
         QCOMPARE(resultOf(2), QString("5 kg"));
-        QVERIFY(need("result_2")->opacity() < 0.6); // pale: still being typed
+        // Still being typed: drawn in the muted colour at full opacity (audit R49).
+        QCOMPARE(need("result_2")->property("color").value<QColor>(), m_theme->muted());
         type(" lb");
         QCOMPARE(resultOf(2), QString("11.02311310924388 lb"));
         QCOMPARE(need("result_2")->opacity(), 1.0);
