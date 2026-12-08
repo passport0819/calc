@@ -1531,6 +1531,11 @@ bool Notepad::moveSettingsAside() {
     const QFileInfoList earlier = settings.absoluteDir().entryInfoList(
         {settings.fileName() + QStringLiteral(".broken*")}, QDir::Files | QDir::System | QDir::Hidden);
     for (const QFileInfo &kept : earlier) {
+        // A kept name that is a link (left by a version before 0.16.0,
+        // which moved the link itself aside) shows the file it points to,
+        // not a copy: it keeps nothing.
+        if (kept.isSymLink())
+            continue;
         struct stat other {};
         if (known && ::stat(QFile::encodeName(kept.absoluteFilePath()).constData(), &other) == 0
             && other.st_dev == original.st_dev && other.st_ino == original.st_ino)

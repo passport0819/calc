@@ -396,7 +396,8 @@ private slots:
         press(Qt::Key_Return);
         QTRY_VERIFY(m_keepOnTop->on());
         QTRY_VERIFY2(joined().contains("Keep on top on"), qPrintable(joined()));
-        QTRY_VERIFY2(focusAccessibleName().contains("on"), qPrintable(focusAccessibleName()));
+        // "Keep on top" itself contains "on": the state word "off" is gone.
+        QTRY_VERIFY2(!focusAccessibleName().contains("off"), qPrintable(focusAccessibleName()));
         press(Qt::Key_Return);
         QTRY_VERIFY(!m_keepOnTop->on());
         press(Qt::Key_Escape);

@@ -349,6 +349,32 @@ private slots:
         QVERIFY(readAll(real).contains("\"enabled\": true"));
     }
 
+    // R10, found in review: a settings.json.broken that is itself a link to
+    // the same file (left by a version before 0.16.0, which moved the link
+    // aside) is no copy; the unreadable content still gets a real one.
+    void r10_oldBrokenLinkIsNoCopy() {
+        const QString folder = fresh("settings");
+        const QString real = folder + "/dotfiles/settings.json";
+        const QString settings = folder + "/config/settings.json";
+        const QByteArray broken = R"({"ai": {"enabled": false}, "myKey": 2,,})";
+        QVERIFY(writeAll(real, broken));
+        QDir().mkpath(folder + "/config");
+        QVERIFY(QFile::link("../dotfiles/settings.json", settings));
+        QVERIFY(QFile::link("../dotfiles/settings.json", settings + ".broken"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("cannot read .*settings.json, the AI fallback is off"));
+        Notepad notepad(settings);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("was unreadable, kept as .*settings.json.broken-"));
+        notepad.setAiEnabled(true);
+        QVERIFY(notepad.settingsSaved());
+        QVERIFY(readAll(real).contains("\"enabled\": true"));
+        int copies = 0;
+        const QFileInfoList kept = QDir(folder + "/config").entryInfoList({"settings.json.broken*"}, QDir::Files | QDir::System);
+        for (const QFileInfo &file : kept)
+            if (!file.isSymLink() && readAll(file.absoluteFilePath()) == broken)
+                ++copies;
+        QCOMPARE(copies, 1);
+    }
+
     // R15: a save that keeps failing keeps the unreadable file once, not a
     // further copy at every try; and a link to nothing has nothing to keep.
     void r15_failedSavesKeepTheFileOnce() {
