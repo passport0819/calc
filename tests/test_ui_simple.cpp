@@ -98,7 +98,7 @@ private slots:
         QVERIFY(scientific->mapToScene(QPointF()).y() > simpleY);
         QCOMPARE(simple->property("text").toString(), QString("Simple"));
         click(simple);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(mode(), QString("simple"));
         QVERIFY(!m_calc->scientific());
         QCOMPARE(textOf("modeTitle"), QString("Simple"));
@@ -194,7 +194,7 @@ private slots:
         QCOMPARE(display(), QString("42"));
         press(Qt::Key_Escape);
         QCOMPARE(display(), QString("0"));
-        QVERIFY(find("key_MR")->isEnabled());
+        QVERIFY(need("key_MR")->isEnabled());
         clickKey("MR");
         QCOMPARE(display(), QString("42"));
         // Stored here, recalled there.
@@ -214,7 +214,7 @@ private slots:
         press(Qt::Key_R, Qt::ControlModifier);
         QCOMPARE(display(), QString("7"));
         press(Qt::Key_L, Qt::ControlModifier);
-        QVERIFY(!find("key_MR")->isEnabled());
+        QVERIFY(!need("key_MR")->isEnabled());
 
         // A calculation waiting for its second number does not survive the
         // switch; the number shown does.
@@ -280,7 +280,7 @@ private slots:
         clickKey("memlist");
         QTRY_VERIFY(find("memory_0"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
 
         QClipboard *clipboard = QGuiApplication::clipboard();
         clipboard->clear();
@@ -295,7 +295,7 @@ private slots:
         QVERIFY(find("displayMenuPaste"));
         clipboard->clear();
         click(find("displayMenuCopy"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QTRY_COMPARE(clipboard->text(), QString("1234.56"));
         QCOMPARE(focusName(), QString("keyHandler"));
         press(Qt::Key_Escape);
@@ -305,7 +305,7 @@ private slots:
         rightClick(find("display"));
         QTRY_VERIFY(find("displayMenuPaste"));
         click(find("displayMenuPaste"));
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("77"));
         QCOMPARE(focusName(), QString("keyHandler"));
         press(Qt::Key_Escape);
@@ -322,17 +322,17 @@ private slots:
         // While it shows, the keys that need a number are off, as in
         // Scientific; digits and C start anew.
         for (const char *command : {"+", "%", "sqrt", "MS", "M+"})
-            QVERIFY2(!find(QString("key_") + command)->isEnabled(), command);
+            QVERIFY2(!need(QString("key_") + command)->isEnabled(), command);
         for (const char *command : {"7", "C", "CE"})
-            QVERIFY2(find(QString("key_") + command)->isEnabled(), command);
+            QVERIFY2(need(QString("key_") + command)->isEnabled(), command);
         press(Qt::Key_1, Qt::AltModifier);
         QCOMPARE(mode(), QString("standard"));
         QVERIFY(!m_calc->error());
         clickKey("history");
         QTRY_VERIFY(find("history_0"));
-        QVERIFY(find("history_0")->isEnabled());
+        QVERIFY(need("history_0")->isEnabled());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         // Back in Simple the error is gone too.
         press(Qt::Key_6, Qt::AltModifier);
         QVERIFY(!m_calc->error());
@@ -397,7 +397,7 @@ private slots:
         QVERIFY(!find("historyList"));
         press(Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("7"));
 
         clickKey("nav");
@@ -406,7 +406,7 @@ private slots:
         press(Qt::Key_H, Qt::ControlModifier);
         QVERIFY(!find("historyList"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("7"));
         QCOMPARE(mode(), QString("simple"));
 
@@ -423,7 +423,7 @@ private slots:
         type("9");
         QCOMPARE(display(), QString("559"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(display(), QString("559"));
     }
 
@@ -433,7 +433,7 @@ private slots:
     void notepadEntryWithUnitIsNotRecalled() {
         setMode("standard");
         QVERIFY(find("notepad"));
-        if (!find("notepad")->property("text").toString().isEmpty())
+        if (!need("notepad")->property("text").toString().isEmpty())
             clickKey("C");
         m_calc->clearHistory();
         type("5 kg * 3");
@@ -445,8 +445,8 @@ private slots:
         setMode("simple");
         clickKey("history");
         QTRY_VERIFY(find("history_1"));
-        QVERIFY(!find("history_1")->isEnabled());
-        QVERIFY(find("history_0")->isEnabled());
+        QVERIFY(!need("history_1")->isEnabled());
+        QVERIFY(need("history_0")->isEnabled());
         click(find("history_0"));
         QTRY_VERIFY(!find("history_0"));
         QCOMPARE(display(), QString("42"));

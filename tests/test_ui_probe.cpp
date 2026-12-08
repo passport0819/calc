@@ -468,8 +468,12 @@ class UiProbeTests : public UiWindow {
         m_log.clear();
         m_problems = 0;
         openWindow("standard");
-        if (QTest::currentTestFailed())
+        if (QTest::currentTestFailed()) {
+            // A window built half way is closed as well: it put back the
+            // message handler and frees what it had made.
+            closeWindow();
             return 1;
+        }
         startTest();
         for (QString line : lines) {
             // A script saved with Windows line endings.

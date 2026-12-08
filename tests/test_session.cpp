@@ -18,6 +18,7 @@
 #include <sys/stat.h>
 
 #include "calcengine.h"
+#include "envguard.h"
 #include "converter.h"
 #include "datecalc.h"
 #include "finance.h"
@@ -87,30 +88,6 @@ QStringList historyLines(const CalcEngine &calc) {
     }
     return lines;
 }
-
-// Sets an environment variable for one scope and puts the old value back,
-// also when a check returns early.
-class EnvGuard {
-public:
-    EnvGuard(const char *name, const QByteArray &value, bool unset = false)
-        : m_name(name), m_had(qEnvironmentVariableIsSet(name)), m_old(qgetenv(name)) {
-        if (unset)
-            qunsetenv(name);
-        else
-            qputenv(name, value);
-    }
-    ~EnvGuard() {
-        if (m_had)
-            qputenv(m_name, m_old);
-        else
-            qunsetenv(m_name);
-    }
-
-private:
-    const char *m_name;
-    bool m_had;
-    QByteArray m_old;
-};
 
 // Switches LC_NUMERIC for one scope, like QGuiApplication does from LANG.
 class NumericLocale {
@@ -467,8 +444,13 @@ private slots:
     void savedNumbersIgnoreTheLocale() {
         {
             NumericLocale german("de_DE.utf8");
-            if (!german.ok())
+            if (!german.ok()) {
+                // The CI job generates the locale (.github/workflows/ci.yml),
+                // so there a missing locale is an error, never a quiet skip.
+                if (qEnvironmentVariableIsSet("CI"))
+                    QFAIL("de_DE.utf8 is missing in CI; the job must generate it");
                 QSKIP("de_DE.utf8 is not installed");
+            }
             App app(m_state, rates());
             keys(app.calc, "1 / 3 =");
             app.calc.memoryAction("MS");

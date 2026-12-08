@@ -61,7 +61,7 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(m_window));
         settle();
         QCOMPARE(notepadText(), QString());
-        find("notepad")->forceActiveFocus();
+        need("notepad")->forceActiveFocus();
     }
 
     void cleanup() { endTest(); }
@@ -69,11 +69,11 @@ private slots:
     void menuHasOpenAndTemplates() {
         clickKey("sheetmenu");
         QTRY_VERIFY(find("sheetMenuOpen"));
-        QVERIFY(find("sheetMenuOpen")->isEnabled());
+        QVERIFY(need("sheetMenuOpen")->isEnabled());
         QVERIFY(find("sheetMenuTemplate"));
-        QVERIFY(find("sheetMenuTemplate")->isEnabled());
+        QVERIFY(need("sheetMenuTemplate")->isEnabled());
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 
     // Ctrl+O asks for the file, in Standard only: Scientific keeps Ctrl+O
@@ -130,7 +130,7 @@ private slots:
         chooseFile(path);
         QCOMPARE(m_notepad->sheets().size(), 1);
         QCOMPARE(textOf("exportNote"), QString("Could not open “big.txt”: larger than 1 MiB"));
-        QCOMPARE(find("exportNote")->property("color").value<QColor>(), m_theme->error());
+        QCOMPARE(need("exportNote")->property("color").value<QColor>(), m_theme->error());
     }
 
     // G231: the list filters as it is typed in; Enter puts the template
@@ -144,7 +144,7 @@ private slots:
         type("vat");
         QTRY_COMPARE(templateCount(), 1);
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QTRY_COMPARE(focusName(), QString("notepad"));
         QCOMPARE(notepadText(), QString("2 + 3\n\nnet = 100 €\nVAT = 19 %\ngross = net + VAT\ngross - net"));
         press(Qt::Key_Z, Qt::ControlModifier);
@@ -158,7 +158,7 @@ private slots:
         type("per");
         QTRY_VERIFY(templateCount() >= 2);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), QString("1"));
         QTRY_COMPARE(focusName(), QString("notepad"));
 
@@ -169,26 +169,33 @@ private slots:
         QCOMPARE(notepadText(), QString());
         press(Qt::Key_F10);
         QTRY_VERIFY(find("sheetMenuTemplate"));
-        for (int i = 0; i < 10 && !find("sheetMenuTemplate")->property("highlighted").toBool(); ++i)
+        for (int i = 0; i < 10 && !need("sheetMenuTemplate")->property("highlighted").toBool(); ++i)
             press(Qt::Key_Down);
-        QVERIFY(find("sheetMenuTemplate")->property("highlighted").toBool());
+        QVERIFY(need("sheetMenuTemplate")->property("highlighted").toBool());
         press(Qt::Key_Return);
         QTRY_VERIFY(find("templateFilter"));
         QTRY_COMPARE(focusName(), QString("templateFilter"));
-        QCOMPARE(find("templateFilter")->property("text").toString(), QString());
+        QCOMPARE(need("templateFilter")->property("text").toString(), QString());
         press(Qt::Key_Down);
         press(Qt::Key_Return);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         const QString second = m_notepad->templates().value(1).toMap()["text"].toString();
         QCOMPARE(notepadText(), second);
         // Nothing found: Enter inserts nothing and the list stays.
         openTemplates();
         type("zzzz");
         QTRY_COMPARE(templateCount(), 0);
+        // "opened", not the filter's visibility: a closing list stays
+        // visible through its exit transition, and "opened" turns false as
+        // soon as it starts.
+        QObject *picker = root()->findChild<QObject *>("templatePicker");
+        QVERIFY(picker);
+        QTRY_VERIFY(picker->property("opened").toBool());
         press(Qt::Key_Return);
+        QVERIFY(picker->property("opened").toBool());
         QVERIFY(find("templateFilter"));
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
         QCOMPARE(notepadText(), second);
     }
 
@@ -218,7 +225,7 @@ private slots:
         press(Qt::Key_T, Qt::ControlModifier);
         QCOMPARE(m_notepad->sheets().size(), 1);
         press(Qt::Key_Escape);
-        QTRY_VERIFY(!overlayBusy());
+        QTRY_VERIFY_WITH_TIMEOUT(!overlayBusy(), OverlayExitMs);
     }
 };
 

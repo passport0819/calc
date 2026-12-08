@@ -28,7 +28,12 @@ private slots:
         Qalc::instance().loadRates(m_dir.filePath("qalculate"), {});
         Notepad::setRetryDelay(20);
     }
-    void cleanup() { Qalc::setTimeLimit(Qalc::TimeoutMs); }
+    // Also after a test that failed half way: the next one starts with the
+    // time limit and retry delay of the class.
+    void cleanup() {
+        Qalc::setTimeLimit(Qalc::TimeoutMs);
+        Notepad::setRetryDelay(20);
+    }
     void cleanupTestCase() { Notepad::setRetryDelay(-1); }
 
     void outOfTimeIsCalculatedAgain() {
@@ -50,7 +55,7 @@ private slots:
     // line used to make the shown sheet calculate again behind the page's
     // back (a line out of its time came out "ok" with no signal).
     void exportLeavesTheShownSheetAlone() {
-        Notepad::setRetryDelay(1000000); // the retry waits; this test does not
+        Notepad::setRetryDelay(1000000); // the retry waits; this test does not (cleanup() puts 20 back)
         Notepad pad(m_dir.filePath("none.json"));
         pad.setText("Menge = 2\nMenge × 3");
         pad.addSheet();
@@ -66,7 +71,6 @@ private slots:
         QCOMPARE(changed.count(), 0);
         QCOMPARE(pad.lines(), before);
         QVERIFY(pad.retryPending());
-        Notepad::setRetryDelay(20);
     }
 
     void onlyOnce() {

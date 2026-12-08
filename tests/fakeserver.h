@@ -13,6 +13,11 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 namespace {
 
 // A stand-in for OpenRouter on localhost. Answers every request with the
@@ -90,6 +95,39 @@ private:
     // Last, so it goes first: its sockets still find the buffers above
     // when they report their disconnection.
     QTcpServer m_server;
+};
+
+// A localhost port that refuses every connection for as long as this object
+// lives: the socket is bound but never listens, so a connect gets
+// ECONNREFUSED and no other process can take the port in the meantime
+// (unlike a QTcpServer that listened and was closed again).
+class ClosedPort {
+public:
+    ClosedPort() {
+        m_fd = ::socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (m_fd < 0)
+            return;
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        socklen_t length = sizeof address;
+        if (::bind(m_fd, reinterpret_cast<sockaddr *>(&address), sizeof address) == 0
+            && ::getsockname(m_fd, reinterpret_cast<sockaddr *>(&address), &length) == 0)
+            m_port = ntohs(address.sin_port);
+    }
+    ~ClosedPort() {
+        if (m_fd >= 0)
+            ::close(m_fd);
+    }
+    ClosedPort(const ClosedPort &) = delete;
+    ClosedPort &operator=(const ClosedPort &) = delete;
+    // 0 if no port could be reserved.
+    quint16 port() const { return m_port; }
+
+private:
+    int m_fd = -1;
+    quint16 m_port = 0;
 };
 
 QByteArray completion(const QString &content, const QString &provider = "DeepInfra", double cost = 0.00002) {
