@@ -15,7 +15,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The suite takes 13-15 minutes here since 0.16.0 (4,222 tests); at 15 a
+    # run was cut off without a failing test.
+    timeout-minutes: 25
     # Arch container: same Qt 6 and libqalculate versions as the target system.
     # Pinned to a digest (archlinux:latest on 29 Nov 2026); pacman -Syu below
     # still brings the packages up to date.
