@@ -330,7 +330,8 @@ A line is read in this order (`Notepad::evaluateLine`):
 
 States: `empty`, `note` (text without a number: no result, no error), `ok`,
 `partial` (the line ends with an operator, "to"/"in", "√" or an open
-parenthesis: the complete part is calculated and shown pale), `question`,
+parenthesis: the complete part is calculated and shown pale, in the
+theme's readable grey `theme.muted`, audit R49), `question`,
 `error` (the reason shows under the notepad; the result column shows ⚠ on the
 other lines).
 
@@ -1219,6 +1220,12 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   Programmer, with six rows of keys: one per 250, 1 to 4; Finance and the converter: one per 220, 1 to 3; Date: the room
   left under the result). A right-click on a calculation: "Copy" (the line
   "2 + 3 = 5") and "Delete".
+  By keyboard (audit R36): the "⋯" menu (F10) has "Go to the
+  calculations" last; it puts the keyboard on the newest entry, framed in
+  the accent, named "Calculation 3 of 3: 9 + 1 = 10". ↑ ↓ Home End choose,
+  the Menu key or Shift+F10 opens its "Copy"/"Delete" menu (named
+  "Calculation"), Delete deletes it, Esc or Tab gives the keyboard back to
+  where typing goes; every other key goes on there as before.
 - What comes in: Simple, Scientific and Programmer take every calculation
   that is complete where Windows completes a history line
   (`calculationDone` of the engines; "=" and a finished run of functions):
@@ -2110,6 +2117,34 @@ tests switch accessibility on the way a reader does and record Qt's events
   top. It uses the button's own `checkable`/`checked`, because Qt writes
   those over any `Accessible.checked` when a reader starts listening. The
   day of a date field and the chosen unit in a unit list are `selected`.
+- **Audit of 07.12.2026, package C**:
+  - A half-typed line is said as "Line 1 so far 1,200", not as a result
+    (R47). A line is said again when its sentence repeats for another
+    calculation (another sheet, the line typed anew; R48).
+  - A sheet switched to (Ctrl+T, Ctrl+PgUp/PgDn, a tab, Ctrl+W,
+    Ctrl+Shift+T) is said: "Sheet 2 of 3: Rent", in the notepad and under
+    the keypads; the notepad's description names its sheet (R38).
+  - "Copied with results", "Saved as …", "Opened …" and why saving or
+    opening failed are said (R37); so is what became of Save and Remove in
+    "AI for sentences", whose dialog is named and whose key field is
+    labelled by the line above it, "OpenRouter key: …" (Qt gives a
+    password field no name of its own; R24). A keyring refusing to remove the key says so
+    there; an old message is gone when the dialog opens again (R11).
+  - "Insert template": the template the arrows reach is said with its
+    place ("<title>, 2 of 9"), after typing once the list has settled
+    (0.7 s), and "No template matches" when none does (R39).
+  - The questions before closing a sheet or replacing a file are what has
+    the keyboard, named with the question; the rename field is named
+    "Rename sheet" (R40).
+  - F6 without a question goes to the buttons of the info bar ("AI ✓",
+    "ask again", a remembered answer's "✕"); ← → Tab move, Enter or Space
+    uses one, Esc or F6 goes back to the text (R41).
+  - The entries of the list under the keypads by keyboard: see "Sheets in
+    every mode" (R36); their menu is named "Calculation" (R45).
+  - Text from the AI, a server or a file name is shown as text, never as
+    markup: the reading under the notepad, the status lines, the tooltips
+    of tabs and AI notes (R01, R02, R13). The kind on the marked
+    suggestion is in the text colour (R50).
 
 ## Look (UI agent)
 
