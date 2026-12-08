@@ -626,6 +626,9 @@ fit.
   geteilt durch, hoch, pro (division), "im Quadrat"/"zum Quadrat", "²", "³",
   "Wurzel (aus|von)", "Quadratwurzel", "Kubikwurzel", "19 % von 340"
   (share), "340 + 19 %" (libqalculate's percent increase), ":" and "÷".
+  A "%" or "‰" with no value before it is not understood (since 0.16.0):
+  "5 + %", "(%) * 3", and at the start of a line "% von 340",
+  "Prozent von 50", "‰ von 1000", "% of 50".
   English words (since 0.7.0): "divided by", "multiplied by", "times",
   "squared", "cubed", "to the power of", "square root of", "cube root of",
   "mod"/"modulo". The remainder of mod has the sign of the divisor, like

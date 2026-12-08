@@ -128,6 +128,11 @@ private slots:
         QTest::newRow("deleted share") << "200 € - % von 200 €";
         QTest::newRow("deleted share, no unit") << "1000 - % von 200";
         QTest::newRow("per mille after minus") << "5 - ‰";
+        // At the start of a line (the user's choice, 08.12.2026).
+        QTest::newRow("line start %") << "% von 340";
+        QTest::newRow("line start Prozent") << "Prozent von 50";
+        QTest::newRow("line start per mille") << "‰ von 1000";
+        QTest::newRow("line start % of") << "% of 50";
     }
     void percentWithoutValueRefused() {
         QFETCH(QString, input);

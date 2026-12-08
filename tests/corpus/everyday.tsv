@@ -1628,7 +1628,7 @@ square root of	note
 2 to the	error	
 7 squared +	partial	49
 10 % of	partial	0.1
-% of 50	ok	0.5
+% of 50	error	
 50 %	ok	0.5
 50%	ok	0.5
 50 percent	ok	0.5
