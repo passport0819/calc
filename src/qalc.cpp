@@ -1713,8 +1713,14 @@ void createCalculator() {
 }
 } // namespace
 
+namespace {
+// Set in the main thread: the other one may still be loading.
+bool s_loadsAhead = false;
+} // namespace
+
 void Qalc::loadAhead() {
     createCalculator();
+    s_loadsAhead = true;
     QThreadPool::globalInstance()->start([] { instance(); });
 }
 
@@ -1829,6 +1835,9 @@ Qalc::Qalc() : d(new Private) {
 }
 
 void Qalc::setRatesDir(const QString &dir) {
+    // The other thread reads the directory while it loads.
+    if (s_loadsAhead)
+        instance();
     ratesDirectory() = dir;
     if (CALCULATOR)
         applyRatesDirectory();

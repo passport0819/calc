@@ -620,10 +620,17 @@ void RateTable::writeQalculateFiles() const {
     xml += QStringLiteral("\t\t</Cube>\n\t</Cube>\n</gesmes:Envelope>\n");
     json += entries.join(QStringLiteral(",\n")) + QStringLiteral("\n\t}\n}\n");
 
+    // Written only when something changed: this runs at every start, and
+    // each file written is synced to the disk while the window waits.
     auto write = [&dir](const QString &name, const QString &content) {
-        QSaveFile file(dir + QLatin1Char('/') + name);
+        const QString path = dir + QLatin1Char('/') + name;
+        const QByteArray data = content.toUtf8();
+        QFile there(path);
+        if (there.open(QIODevice::ReadOnly) && there.readAll() == data)
+            return;
+        QSaveFile file(path);
         if (file.open(QIODevice::WriteOnly)) {
-            file.write(content.toUtf8());
+            file.write(data);
             file.commit();
         }
     };

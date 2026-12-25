@@ -1,5 +1,8 @@
 QT += core gui qml quick quickcontrols2 network testlib dbus
 CONFIG += c++17 testcase
+# As in calc.pro, so the tests run what is shipped.
+CONFIG += qtquickcompiler
+QMLCACHE_FLAGS += --only-bytecode
 TARGET = calc_tests
 TEMPLATE = app
 
