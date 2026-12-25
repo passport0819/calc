@@ -644,3 +644,8 @@
   findings are in the workflow journal. Next: fix each with a red test first.
 - Resume: `build/partest.sh <tag>` (whole suite in several processes, about
   3.5 minutes, summary in build/par-<tag>-summary.txt).
+- Second commit: QML as byte code in the program, unchanged rate files not
+  written. `build/partest.sh perf2`: 4,236 passed, 0 failed, 6 skipped.
+- Bug fixing stopped half-way by a usage limit: packages engine, freetext and
+  services are uncommitted in worktrees wf_619cac15-06d-1 to -3 (patches in
+  build/wip); notepad, qalc and ui not begun.
