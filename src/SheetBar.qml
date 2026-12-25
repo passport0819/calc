@@ -430,19 +430,19 @@ Item {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuCopy"
             text: qsTr("Copy with results")
             enabled: bar.list !== null && bar.list.entries.length > 0
             onTriggered: bar.copyWithResults()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuSave"
             text: qsTr("Save as …")
             enabled: bar.list !== null && bar.list.entries.length > 0
             onTriggered: bar.openSaveDialog()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuSaveAll"
             text: qsTr("Save all sheets as …")
             visible: bar.tabs
@@ -459,14 +459,14 @@ Item {
             checked: bar.list !== null && bar.list.withPlans
             onTriggered: bar.list.withPlans = checked
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuRename"
             text: qsTr("Rename sheet …")
             visible: bar.tabs
             height: visible ? implicitHeight : 0
             onTriggered: bar.renameSheet(bar.list.currentSheet)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuClose"
             text: qsTr("Close sheet")
             visible: bar.tabs
@@ -474,7 +474,7 @@ Item {
             enabled: bar.tabs && bar.list.sheets.length > 1
             onTriggered: bar.closeSheet(bar.list.currentSheet)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuReopen"
             text: qsTr("Reopen closed sheet")
             visible: bar.tabs
@@ -482,7 +482,7 @@ Item {
             enabled: bar.tabs && bar.list.canReopenSheet
             onTriggered: bar.reopenSheet()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuClear"
             text: qsTr("Clear the list")
             visible: !bar.tabs
@@ -492,7 +492,7 @@ Item {
         }
         // Audit R36: the calculations of the list by keyboard (SheetTape).
         // Last, so the entries above keep their places.
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuEntries"
             text: qsTr("Go to the calculations")
             enabled: bar.list !== null && bar.list.entries.length > 0

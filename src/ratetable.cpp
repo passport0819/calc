@@ -1,6 +1,7 @@
 #include "ratetable.h"
 
 #include "qalc.h"
+#include "tls.h"
 
 #include <QDir>
 #include <QFile>
@@ -18,6 +19,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 
 namespace {
 
@@ -124,7 +126,17 @@ QDate &fixedToday() {
 } // namespace
 
 QDate RateTable::today() {
-    return fixedToday().isValid() ? fixedToday() : QDate::currentDate();
+    if (fixedToday().isValid())
+        return fixedToday();
+    // Asked for every line of the notepad: looked up in the time zone once a
+    // second at most.
+    static time_t second = -1;
+    static QDate day;
+    if (const time_t now = time(nullptr); now != second) {
+        day = QDate::currentDate();
+        second = now;
+    }
+    return day;
 }
 
 void RateTable::setToday(const QDate &day) {
@@ -409,7 +421,7 @@ void RateTable::refreshIfStale() {
     // failed, audit R19), or it would say "offline" for up to a day.
     bool taken = false;
     for (Feed *feed : {&m_ecb, &m_market}) {
-        if (feed->reply || (!stale(*feed) && !feed->failed))
+        if (feed->busy() || (!stale(*feed) && !feed->failed))
             continue;
         // calc and its further windows share the cache: rates another
         // window fetched meanwhile are taken, not fetched again (release
@@ -439,11 +451,20 @@ void RateTable::refresh() {
     if (!m_started)
         return;
     for (Feed *feed : {&m_ecb, &m_market})
-        if (!feed->reply)
+        if (!feed->busy())
             fetch(*feed);
 }
 
 void RateTable::fetch(Feed &feed) {
+    if (!Tls::ready(feed.url)) {
+        feed.waiting = true;
+        Tls::whenReady(this, [this, &feed] {
+            feed.waiting = false;
+            fetch(feed);
+        });
+        emit statusChanged();
+        return;
+    }
     if (!m_network) {
         m_network = new QNetworkAccessManager(this);
         // No address other than the two sources: a redirect elsewhere fails.

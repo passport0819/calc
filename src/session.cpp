@@ -161,6 +161,24 @@ qint64 Session::otherInstance() const {
     return 0;
 }
 
+qint64 Session::runningInstance(const QString &stateDir) {
+    const QString path = defaultDir(stateDir) + QStringLiteral("/session.json.lock");
+    if (!QFileInfo::exists(path))
+        return 0;
+    QLockFile lock(path);
+    lock.setStaleLockTime(0);
+    // Nobody holds it: a crashed calc left it.
+    if (lock.tryLock(0))
+        return 0;
+    qint64 pid = 0;
+    QString host, app;
+    // Under another machine's name it may be left over (takeOverForeignLock).
+    if (lock.error() != QLockFile::LockFailedError || !lock.getLockInfo(&pid, &host, &app) || pid <= 0
+        || host != QSysInfo::machineHostName())
+        return 0;
+    return pid;
+}
+
 bool Session::requestRaise(const QString &stateDir) {
     QFile file(defaultDir(stateDir) + QLatin1Char('/') + RaiseFile);
     if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate))

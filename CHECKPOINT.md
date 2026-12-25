@@ -626,3 +626,21 @@
 - `build/triple.sh v0150a` (re-run by the session itself, not only the
   builder): 3 x 4,109 passed, 0 failed, 6 skipped.
 - Next: review stage (large change), PR after 0.14.0 is merged, package.
+
+## 0.17.0 (version not bumped yet): faster, no new functions (25.12.2026)
+
+- Branch perf/0.17.0. The notepad keeps a line's result and its reference
+  slot when the line only moves, and while another sheet is shown
+  (`Notepad::Calculated`, `releaseSlots`); libqalculate is waited for in
+  short steps (`Qalc::Private::calculate`); its definitions load beside the
+  start (`Qalc::loadAhead`), as do the certificates before the first https
+  request (`src/tls.*`); a second start quits before it loads anything
+  (`Session::runningInstance`); result labels stay between key presses.
+- Measured with build/bench2 (old against new, same load): Enter at the top
+  of 100 lines 153 -> 4 ms, another sheet and back 324 -> 3 ms, open 500
+  lines 1,327 -> 749 ms.
+- Tests: tests/test_reuse.cpp (new), test_sheets.cpp referencesNeverOverlap.
+- Bug hunt: eight read-only reviewers on a frozen copy in build/audit; their
+  findings are in the workflow journal. Next: fix each with a red test first.
+- Resume: `build/partest.sh <tag>` (whole suite in several processes, about
+  3.5 minutes, summary in build/par-<tag>-summary.txt).

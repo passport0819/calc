@@ -304,7 +304,7 @@ Item {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "historyMenuDelete"
             text: qsTr("Delete")
             onTriggered: {

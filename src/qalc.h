@@ -69,6 +69,11 @@ public:
     };
 
     static Qalc &instance();
+    // Begins loading libqalculate's definitions (about 200 ms) in another
+    // thread, for calc's start: the window is prepared meanwhile. From then
+    // on instance() waits until they are loaded. To be called once, in the
+    // main thread, before anything else of Qalc or FreeText.
+    static void loadAhead();
 
     // Calculates one English expression. "to <unit>" at the end converts;
     // "to %" shows a value without a unit in percent ("0.25 to %" is

@@ -2,6 +2,7 @@
 
 #include "freetext.h"
 #include "qalc.h"
+#include "tls.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -2168,6 +2169,14 @@ void AiClient::ask(const QString &maskedLine, const QStringList &names) {
 }
 
 void AiClient::send() {
+    // Within the time limit of ask(), which has begun.
+    if (!Tls::ready(m_request.url())) {
+        Tls::whenReady(this, [this, generation = m_generation] {
+            if (generation == m_generation && !m_timedOut && m_timer.isActive())
+                send();
+        });
+        return;
+    }
     m_reply = m_network->post(m_request, m_body);
     QNetworkReply *reply = m_reply;
     m_tooLarge = false;

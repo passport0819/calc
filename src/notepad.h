@@ -95,6 +95,7 @@ class Notepad : public QObject {
 public:
     // An empty settingsPath means $XDG_CONFIG_HOME/calc/settings.json.
     explicit Notepad(const QString &settingsPath = {}, QObject *parent = nullptr);
+    ~Notepad() override;
 
     // How long after the last change a line that ran out of its time is
     // calculated once more; for the tests (-1: RetryDelayMs).
@@ -125,9 +126,13 @@ public:
     // The most lines one linesFrom call handed over since the last reset
     // (for the tests: the page never asks for the whole sheet at once).
     int linesFromMost(bool reset = false) const;
-    // The reference slot in calc that the value of a line is stored in;
-    // no other notepad ever has it (review F-008 of 03.12.2026).
+    // The reference slot in calc that the value of a line is stored in, -1
+    // for a line that keeps none; no other line of any notepad has it while
+    // this one does (review F-008 of 03.12.2026).
     int referenceSlot(int line) const;
+    // How many lines were calculated (not taken over) since the last reset;
+    // for the tests: a line that only moved is not calculated again.
+    int linesCalculated(bool reset = false);
 
     // What a calculator key does to the text: one replacement
     // {start, end, text, cursor}, or an empty map when the key does nothing.
@@ -345,7 +350,7 @@ signals:
 private:
     struct Env {
         QString name;
-        int slot;
+        int slot; // the reference slot its value is in
         bool valid;
         // A line that is exactly a percentage ("Rabatt = 15 %"): the
         // percentage as calc types it ("15"), else empty. A use of the name
@@ -362,19 +367,18 @@ private:
         // calculates with the date (NotepadDates).
         QDate date = {};
     };
-    // A name's entry from the map of its line.
-    static Env envOf(const QVariantMap &map, int line);
+    // A name's entry from the map of its line and the slot of its value.
+    static Env envOf(const QVariantMap &map, int slot);
     // The names of the lines above one line, for looking up the words of
     // that line: built once per recalculation and grown line by line, so a
     // line costs one pass over its words, however many names there are.
     struct Names {
         QList<Env> env;                    // in the order of the lines
         QHash<QString, int> latest;        // lower-case name -> its last definition in env
-        QHash<QString, QList<int>> all;    // lower-case name -> every definition in env
         int maxWords = 0;                  // the most words a name has
         QSet<QString> refused;             // lower case: calc's own words tried as a name
         void add(const Env &e);
-        void addRefused(const QVariantMap &map); // the map of a line above
+        void addRefused(const QString &name); // refusedName of a line above, or empty
         // The lines with a result since the last empty line, each stored in
         // its slot: what "+ 20 %", "prev", "Summe" and "Mittel" use.
         struct Above {
@@ -424,12 +428,12 @@ private:
     Resolved resolve(const QString &expr, const Names &names) const;
     // What a line's result is calculated from, as one text: the line, the
     // references it uses with the versions of their values, its answers,
-    // the cursor, the AI switch and the rates. Two lines with the same key
+    // the AI switch, the rates and the day. Two lines with the same key
     // have the same result (except where the AI took part, which
-    // recalculate() never takes over).
-    // stored: the line keeps its result in its slot for a line below (a
-    // name, or a line that "+ 20 %" or "Summe" below uses).
-    QString reuseKey(int index, const QString &line, const Names &names, bool stored) const;
+    // recalculate() never takes over), wherever they stand.
+    // stored: the line keeps its result in a slot for a line below that
+    // uses it without a name ("+ 20 %", "Summe").
+    QString reuseKey(const QString &line, const Names &names, bool stored) const;
     // viaAi: the AI fallback took part, so the result may change without
     // anything in the key changing.
     QVariantMap evaluateLine(int index, const QString &line, const Names &names, bool *viaAi = nullptr);
@@ -479,15 +483,32 @@ private:
     QStringList m_lineTexts;
     QVariantList m_lines;
     // Beside each line of m_lines: the key it was calculated under (see
-    // reuseKey) and, for a line with a name, the version of its reference
-    // slot after it was stored. A recalculation takes over the result of a
-    // line whose key is unchanged instead of calculating it again.
+    // reuseKey) and, for a line with a name or one a line below uses, the
+    // reference slot its value is in and the version of that value. A
+    // recalculation takes over the result of a line whose key is unchanged,
+    // with its slot, instead of calculating it again: also when lines were
+    // put in or taken out above it, or its sheet was not shown meanwhile.
     struct Calculated {
         QString key;
         quint64 version = 0;
-        bool stored = false; // its result is in its slot
+        int slot = -1;
+        bool stored = false; // a line below may use it without a name
+        // From the map of the line, for the names of the lines below.
+        bool usable = false;
+        bool aggregate = false;
+        QString refused; // refusedName
+        QString shown;   // result
+        Env env{};       // only with a slot
     };
     QList<Calculated> m_calculated;
+    int m_linesCalculated = 0;
+    // Gives the slots of these lines back.
+    void releaseSlots(QList<Calculated> &lines);
+    // What a line below may use of line i: its name, and in its block.
+    void addLineTo(Names &names, int i, bool keeps) const;
+    // Which lines a line below uses without a name (they keep their
+    // result): every line of a block above a "+ 20 %", "prev" or "Summe".
+    QList<bool> linesUsedBelow() const;
     // The day the lines were calculated on: after midnight "today" moved,
     // so every line is calculated again (review F-010).
     QDate m_calculatedDay;
@@ -497,9 +518,6 @@ private:
     QHash<int, quint64> m_slotVersions;
     quint64 m_nextVersion = 0;
     int m_cursorLine = 0;
-    // The ranges of reference slots this notepad has, one more for every
-    // further 100,000 lines (a pasted sheet has no limit).
-    mutable QList<int> m_slotBlocks;
     // Where each line starts, counted once after a change of m_lineTexts
     // (review F-009 of 03.12.2026: the page asks it for every line).
     mutable QList<int> m_lineStarts;
@@ -562,6 +580,17 @@ private:
         // The lines as they came from an opened file (openFile): never
         // sent to the AI while their text is unchanged.
         QSet<QString> fromFile;
+        // Its lines as they were calculated when another sheet was shown
+        // (for this run only), so coming back to it calculates nothing
+        // that did not change; empty for the sheet shown.
+        QVariantList lines;
+        QList<Calculated> calculated;
+        Sheet withoutResults() const {
+            Sheet s = *this;
+            s.lines.clear();
+            s.calculated.clear();
+            return s;
+        }
     };
     QSet<QString> m_fromFile; // of the sheet shown
     // The lines of an opened file's text: calc's own export without the

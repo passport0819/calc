@@ -20,6 +20,10 @@ Popup {
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
     Material.roundedScale: theme.radius
+    // The list (some 250 texts) is made when the help is first opened, not
+    // at every start of calc (0.17.0); from then on it stays.
+    property bool built: false
+    onAboutToShow: built = true
 
     background: Rectangle {
         color: theme.surface
@@ -217,7 +221,7 @@ Popup {
             }
 
             Repeater {
-                model: help.sections
+                model: help.built ? help.sections : []
                 Column {
                     required property var modelData
                     width: column.width

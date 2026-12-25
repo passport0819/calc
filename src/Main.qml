@@ -799,7 +799,7 @@ ApplicationWindow {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "displayMenuCopy"
             text: qsTr("Copy")
             // The number as Ctrl+C copies it, or the converted value as
@@ -812,7 +812,7 @@ ApplicationWindow {
                     win.copyNumber()
             }
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "displayMenuPaste"
             text: qsTr("Paste")
             // Into the field that was clicked, like typing after a click.
@@ -839,7 +839,10 @@ ApplicationWindow {
         // to the key handler, which moves in the list as before.
         focus: true
         Material.roundedScale: theme.radius
+        // The entries are made when the pane is first opened (0.17.0).
+        property bool built: false
         onAboutToShow: {
+            built = true
             navList.marked = -1
             // A Hyprland shortcut may have pinned or unpinned the window.
             keepOnTop.refresh()
@@ -864,7 +867,7 @@ ApplicationWindow {
 
         PopupKeys {
             popup: navigation
-            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.spokenEntry(navList.model[navList.marked]))
+            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.spokenEntry(navList.entries[navList.marked]))
                                       : qsTr("Navigation")
         }
 
@@ -875,7 +878,8 @@ ApplicationWindow {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            model: {
+            model: navigation.built ? entries : []
+            readonly property var entries: {
                 const items = [
                     {header: qsTr("Calculator")},
                     {mode: "standard", t: qsTr("Standard")},
@@ -903,7 +907,7 @@ ApplicationWindow {
             function isCurrent(entry) {
                 return win.mode === entry.mode && (entry.mode !== "converter" || converter.category === entry.category)
             }
-            function currentEntry() { return model.findIndex(isCurrent) }
+            function currentEntry() { return entries.findIndex(isCurrent) }
             // R33: what a screen reader hears for an entry: Keep on top with
             // its state, the mode in use as current.
             function spokenEntry(entry) {
@@ -926,7 +930,7 @@ ApplicationWindow {
                 }
             }
             function handleKey(event) {
-                const last = model.length - 1
+                const last = entries.length - 1
                 const step = event.key === Qt.Key_Up || event.key === Qt.Key_End ? -1 : 1
                 let next = marked >= 0 ? marked : currentEntry()
                 switch (event.key) {
@@ -944,12 +948,12 @@ ApplicationWindow {
                 case Qt.Key_Enter:
                 case Qt.Key_Space:
                     if (marked >= 0 && !event.isAutoRepeat)
-                        activate(model[marked])
+                        activate(entries[marked])
                     return
                 default:
                     return
                 }
-                while (next >= 0 && next <= last && !isChoice(model[next]))
+                while (next >= 0 && next <= last && !isChoice(entries[next]))
                     next += step
                 if (next >= 0 && next <= last)
                     marked = next

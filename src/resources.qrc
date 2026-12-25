@@ -19,6 +19,7 @@
         <file alias="MemoryRow.qml">MemoryRow.qml</file>
         <file alias="MenuList.qml">MenuList.qml</file>
         <file alias="NumberDisplay.qml">NumberDisplay.qml</file>
+        <file alias="PlainMenuItem.qml">PlainMenuItem.qml</file>
         <file alias="PopupKeys.qml">PopupKeys.qml</file>
         <file alias="ProgrammerPage.qml">ProgrammerPage.qml</file>
         <file alias="ScientificPage.qml">ScientificPage.qml</file>

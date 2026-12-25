@@ -106,6 +106,10 @@ public:
     // The process id of the calc that holds the lock, or 0 when this one
     // holds it (or nobody could be found).
     qint64 otherInstance() const;
+    // The same before there is a session, so that a second start does not
+    // load anything first (0.17.0). 0 also when it cannot be told: then
+    // otherInstance() decides.
+    static qint64 runningInstance(const QString &stateDir = {});
     // Audit R05: called when otherInstance() found no other calc although
     // this one could not take the lock at its start (the calc before it was
     // still closing, or a lock file without a process id was left by a calc

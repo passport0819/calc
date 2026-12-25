@@ -130,18 +130,40 @@ private slots:
     }
 
     // Review F-008 of 03.12.2026: the references of two notepads never
-    // meet, also past 100,000 lines (a sheet pasted in is not limited).
+    // meet, however many lines they have. Since 0.17.0 a line takes a slot
+    // when it is calculated and gives it back.
     void referencesNeverOverlap() {
         Notepad a(settings());
         Notepad b(settings());
-        QSet<int> ofB;
-        for (const int line : {0, 1, 99999, 100000, 250000})
-            ofB.insert(b.referenceSlot(line));
-        for (const int line : {0, 1, 99999, 100000, 100001, 199999, 200000, 250000}) {
-            QVERIFY2(!ofB.contains(a.referenceSlot(line)), qPrintable(QString::number(line)));
-            QCOMPARE(a.referenceSlot(line), a.referenceSlot(line));
-        }
-        QVERIFY(a.referenceSlot(0) != a.referenceSlot(100000));
+        const auto named = [](int count) {
+            QStringList lines;
+            for (int i = 0; i < count; ++i)
+                lines << QString("n%1 = %1").arg(i);
+            return lines.join('\n');
+        };
+        a.setText(named(40));
+        b.setText(named(30));
+        a.setText(named(60));
+        a.addSheet();
+        a.setText(named(20));
+        QSet<int> taken;
+        int lines = 0;
+        const auto take = [&](const Notepad &pad) {
+            for (int line = 0; line < pad.lines().size(); ++line, ++lines) {
+                QVERIFY(pad.referenceSlot(line) >= 0);
+                taken.insert(pad.referenceSlot(line));
+            }
+        };
+        take(a);
+        take(b);
+        a.switchSheet(0);
+        take(a);
+        QCOMPARE(lines, 20 + 30 + 60);
+        QCOMPARE(taken.size(), lines);
+        // A line without a name keeps no value.
+        a.setText("2 + 2");
+        QCOMPARE(a.referenceSlot(0), -1);
+        QCOMPARE(a.referenceSlot(5), -1);
     }
 
     // Saving all sheets calculates them in a notepad of its own; the sheet

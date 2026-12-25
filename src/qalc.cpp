@@ -5,6 +5,7 @@
 #include "real.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -18,6 +19,8 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QHash>
+#include <QThread>
+#include <QThreadPool>
 
 #include <libqalculate/qalculate.h>
 
@@ -1342,14 +1345,32 @@ struct Qalc::Private {
         return !stopped;
     }
 
-    // CALCULATOR->calculate() with the time that is left.
+    // CALCULATOR->calculate() with the time that is left. libqalculate
+    // works in a thread of its own and, given a time, looks once a
+    // millisecond whether that is done, longer than most lines take. So it
+    // is only started (0: no waiting) and waited for here: the first two
+    // milliseconds in short steps, then as libqalculate does.
     bool calculate(MathStructure &out, const std::string &expression, const EvaluationOptions &eo,
                    MathStructure *parsed = nullptr, MathStructure *target = nullptr) {
-        const int ms = remaining();
-        if (ms < 1 || !CALCULATOR->calculate(&out, expression, ms, eo, parsed, target)) {
+        int ms = remaining();
+        if (ms < 1 || !CALCULATOR->calculate(&out, expression, 0, eo, parsed, target)) {
             timedOut = true;
             return false;
         }
+        QElapsedTimer waited;
+        waited.start();
+        while (CALCULATOR->busy() && waited.nsecsElapsed() < 2000000)
+            QThread::usleep(20);
+        for (; ms > 0 && CALCULATOR->busy(); --ms)
+            QThread::msleep(1);
+        if (CALCULATOR->busy()) {
+            if (!CALCULATOR->abort())
+                out.setAborted();
+            timedOut = true;
+            return false;
+        }
+        // What the other thread wrote before it said that it is done.
+        std::atomic_thread_fence(std::memory_order_acquire);
         return true;
     }
 
@@ -1444,10 +1465,15 @@ struct Qalc::Private {
         static const QRegularExpression under(QStringLiteral("\\((m?A|[kM]?W)·h\\)"));
         static const QRegularExpression hours(
             QStringLiteral("(?<![\\p{L}\\p{No}·/])(m?A|[kM]?W)·h(?![\\p{L}\\p{No}·^⁻])"));
-        text.replace(cent, QStringLiteral("ct"));
-        text.replace(pfund, QStringLiteral("Pfund"));
-        text.replace(under, QStringLiteral("\\1h"));
-        text.replace(hours, QStringLiteral("\\1h"));
+        // Most results have none of them; the plain search is the cheap part.
+        if (text.contains(QLatin1String("eurocent")))
+            text.replace(cent, QStringLiteral("ct"));
+        if (text.contains(QLatin1String("pfund")))
+            text.replace(pfund, QStringLiteral("Pfund"));
+        if (text.contains(QStringLiteral("·h"))) {
+            text.replace(under, QStringLiteral("\\1h"));
+            text.replace(hours, QStringLiteral("\\1h"));
+        }
         return text;
     }
 
@@ -1676,11 +1702,25 @@ Qalc &Qalc::instance() {
     return qalc;
 }
 
-Qalc::Qalc() : d(new Private) {
+namespace {
+// libqalculate sets the locale of the whole program here (to "C"), which no
+// other thread may do.
+void createCalculator() {
     const CNumericLocale cLocale;
     applyRatesDirectory();
     if (!CALCULATOR)
         new Calculator(true);
+}
+} // namespace
+
+void Qalc::loadAhead() {
+    createCalculator();
+    QThreadPool::globalInstance()->start([] { instance(); });
+}
+
+Qalc::Qalc() : d(new Private) {
+    createCalculator();
+    const CNumericLocale cLocale;
     // libqalculate calculates in a thread of its own (for the time limit);
     // it must end before the program does, or the program never exits.
     qAddPostRoutine([] { CALCULATOR->terminateThreads(); });
@@ -1962,8 +2002,12 @@ double Qalc::unitRatio(const QString &a, const QString &b) {
     EvaluationOptions eo = d->eo;
     eo.keep_prefixes = false;
     const std::string expression = QStringLiteral("(%1)/(%2)").arg(a, b).toStdString();
-    const bool same = CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo) && !d->takeMessages(message)
-                      && ratio.isNumber() && ratio.number().isReal() && ratio.number().isPositive();
+    // Out of time (a busy machine) says nothing about the units: asked
+    // again the next time, never remembered as "not of one kind".
+    if (!CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo))
+        return 0;
+    const bool same = !d->takeMessages(message) && ratio.isNumber() && ratio.number().isReal()
+                      && ratio.number().isPositive();
     const double value = same ? ratio.number().floatValue() : 0;
     // Money is not kept: a rate can change; units of one currency do not.
     if (!money)
@@ -1987,8 +2031,10 @@ bool Qalc::rootIsPlain(const QString &unit, int degree) {
     const std::string expression = QStringLiteral("(1 %1)^(1/%2)").arg(unit).arg(degree).toStdString();
     std::set<Unit *> units;
     QString why;
-    const bool plain = CALCULATOR->calculate(&root, expression, TimeoutMs, eo) && !d->takeMessages(message)
-                       && isPlain(root, why);
+    // As in unitRatio(): out of time is no answer to remember.
+    if (!CALCULATOR->calculate(&root, expression, TimeoutMs, eo))
+        return false;
+    const bool plain = !d->takeMessages(message) && isPlain(root, why);
     collectUnits(root, units);
     const bool result = plain && !units.empty();
     known.insert(key, result);

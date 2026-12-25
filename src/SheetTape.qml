@@ -283,7 +283,7 @@ Rectangle {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetEntryCopy"
             text: qsTr("Copy")
             onTriggered: {
@@ -291,7 +291,7 @@ Rectangle {
                     ApplicationWindow.window.copyToClipboard(tape.list.entryText(entryMenu.index))
             }
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetEntryDelete"
             text: qsTr("Delete")
             onTriggered: {
