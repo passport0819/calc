@@ -23,8 +23,12 @@ enum class State { Untouched, Reading, Read };
 State s_state = State::Untouched;
 QList<Waiting> s_waiting;
 std::function<void()> s_reader;
+// Counts the readers set: one that ends later says nothing about the next.
+unsigned s_round = 0;
 
-void allRead() {
+void allRead(unsigned round) {
+    if (round != s_round)
+        return;
     s_state = State::Read;
     // One that runs may ask again; it is then ready.
     const QList<Waiting> waiting = std::exchange(s_waiting, {});
@@ -44,21 +48,22 @@ void whenReady(QObject *context, std::function<void()> then) {
     if (s_state == State::Reading)
         return;
     if (s_state == State::Read) {
-        QMetaObject::invokeMethod(qApp, &allRead, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(qApp, [round = s_round] { allRead(round); }, Qt::QueuedConnection);
         return;
     }
     s_state = State::Reading;
     // The application waits for its thread pool before it ends.
-    QThreadPool::globalInstance()->start([reader = s_reader] {
+    QThreadPool::globalInstance()->start([reader = s_reader, round = s_round] {
         if (reader)
             reader();
         else
             QSslConfiguration::defaultConfiguration();
-        QMetaObject::invokeMethod(qApp, &allRead, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(qApp, [round] { allRead(round); }, Qt::QueuedConnection);
     });
 }
 
 void setReader(std::function<void()> reader) {
+    ++s_round;
     s_reader = std::move(reader);
     s_state = State::Untouched;
     s_waiting.clear();

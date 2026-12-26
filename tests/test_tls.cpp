@@ -69,6 +69,29 @@ private slots:
         QVERIFY(seen->reader && seen->reader != QThread::currentThread());
     }
 
+    // A reading that ends after another reader was set (a test that failed
+    // left it waiting) says nothing about the new one.
+    void anEarlierReadingDoesNotCount() {
+        Gate first, second;
+        auto ended = std::make_shared<std::atomic<bool>>(false);
+        QStringList told;
+        QObject context;
+        Tls::setReader([ended, gate = first.semaphore] {
+            gate->acquire();
+            *ended = true;
+        });
+        Tls::whenReady(&context, [&] { told << "first"; });
+        Tls::setReader([gate = second.semaphore] { gate->acquire(); });
+        Tls::whenReady(&context, [&] { told << "second"; });
+        first.open();
+        QTRY_VERIFY(*ended);
+        QTest::qWait(20);
+        QVERIFY(!Tls::ready(QUrl("https://127.0.0.1:1/")));
+        QVERIFY(told.isEmpty());
+        second.open();
+        QTRY_COMPARE(told, QStringList({"second"}));
+    }
+
     // Both sources of the rates are asked, and it counts as loading while
     // they wait. (Nobody listens at these addresses.)
     void bothRateSourcesAreAsked() {
