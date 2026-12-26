@@ -23,6 +23,7 @@
 #include "session.h"
 #include "testregistry.h"
 #include "theme.h"
+#include "tls.h"
 #include "uiwindow.h"
 
 // Findings of the reviews of 0.16.0 in what surrounds the calculating: the AI
@@ -309,6 +310,95 @@ private slots:
         QTRY_COMPARE(server.requests, 1);
         QCOMPARE(server.body()["messages"].toArray()[1].toObject()["content"].toString(),
                  QString("Trinkgeld N1 Prozent auf N2 Euro"));
+        pad.setAi(nullptr);
+    }
+
+    // The same while the certificates are read before the first https
+    // request, when the line is with the client already. (The server only
+    // counts as somebody to talk to; it hangs up at once.)
+    void lineGoneWhileTheCertificatesAreRead() {
+        const auto readerBack = qScopeGuard([] { Tls::setReader({}); });
+        auto go = std::make_shared<QSemaphore>();
+        auto reads = std::make_shared<std::atomic<int>>(0);
+        Tls::setReader([go, reads] {
+            ++*reads;
+            go->acquire();
+        });
+        const auto letGo = qScopeGuard([&] { go->release(100); });
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        connect(&server, &QTcpServer::newConnection, &server, [&server] {
+            while (QTcpSocket *socket = server.nextPendingConnection())
+                delete socket;
+        });
+        QTemporaryDir dir;
+        AiClient client(QUrl(QString("https://127.0.0.1:%1/").arg(server.serverPort())));
+        QSignalSpy answered(&client, &AiClient::answered);
+        Notepad pad(dir.filePath("settings.json"));
+        use(pad, keyring("k"));
+        pad.setAi(&client);
+        pad.setText(QString(Sentence) + "\n");
+        pad.setCursorLine(1);
+        QTRY_VERIFY(*reads > 0);
+        QCOMPARE(state(pad, 0), QString("asking"));
+        // Gone, and another sentence waits behind it: that one goes out.
+        const QString other = "5 + 3\nTrinkgeld 10 Prozent auf 50 Euro\n";
+        pad.edit(other, int(other.size()));
+        go->release(100);
+        QTRY_COMPARE(answered.count(), 1);
+        QCOMPARE(answered.at(0).at(0).toString(), QString("Trinkgeld N1 Prozent auf N2 Euro"));
+        QTRY_COMPARE(state(pad, 1), QString("error"));
+        pad.setAi(nullptr);
+    }
+
+    // The cursor comes back to the line meanwhile: it is being typed again,
+    // and goes out once it is left.
+    void lineTypedAgainWhileTheCertificatesAreRead() {
+        const auto readerBack = qScopeGuard([] { Tls::setReader({}); });
+        auto go = std::make_shared<QSemaphore>();
+        auto reads = std::make_shared<std::atomic<int>>(0);
+        Tls::setReader([go, reads] {
+            ++*reads;
+            go->acquire();
+        });
+        const auto letGo = qScopeGuard([&] { go->release(100); });
+        QTemporaryDir dir;
+        AiClient client(QUrl("https://127.0.0.1:1/")); // nobody listens there
+        QSignalSpy answered(&client, &AiClient::answered);
+        Notepad pad(dir.filePath("settings.json"));
+        use(pad, keyring("k"));
+        pad.setAi(&client);
+        pad.setText(QString(Sentence) + "\n");
+        pad.setCursorLine(1);
+        QTRY_VERIFY(*reads > 0);
+        pad.setCursorLine(0);
+        go->release(100);
+        QTRY_VERIFY(line(pad, 0).value("aiHint").toBool());
+        QCOMPARE(answered.count(), 0);
+        pad.setCursorLine(1);
+        QTRY_COMPARE(answered.count(), 1);
+        pad.setAi(nullptr);
+    }
+
+    // Nor is a line sent a second time ("too many requests") once it is gone.
+    void lineGoneBeforeTheSecondTry() {
+        QTemporaryDir dir;
+        FakeServer server(200, says("N2 * N1%"));
+        server.setReplies({{429, "{}", 0, {}}, {200, says("N2 * N1%"), 0, {}}});
+        AiClient client(server.url());
+        QSignalSpy answered(&client, &AiClient::answered);
+        Notepad pad(dir.filePath("settings.json"));
+        use(pad, keyring("k"));
+        pad.setAi(&client);
+        pad.setText(QString(Sentence) + "\n");
+        pad.setCursorLine(1);
+        QTRY_COMPARE(server.requests, 1);
+        const QString other = "5 + 3\nTrinkgeld 10 Prozent auf 50 Euro\n";
+        pad.edit(other, int(other.size()));
+        QTRY_COMPARE(server.requests, 2);
+        QCOMPARE(server.body()["messages"].toArray()[1].toObject()["content"].toString(),
+                 QString("Trinkgeld N1 Prozent auf N2 Euro"));
+        QTRY_COMPARE(answered.count(), 1);
         pad.setAi(nullptr);
     }
 

@@ -11,6 +11,7 @@
 #include <QJsonDocument>
 #include <QLockFile>
 #include <QMutexLocker>
+#include <QPointer>
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QQuickTextDocument>
@@ -1880,8 +1881,10 @@ void Notepad::syncAiSwitch() {
 }
 
 void Notepad::setAi(AiClient *client) {
-    if (m_ai)
+    if (m_ai) {
         m_ai->disconnect(this);
+        m_ai->setWanted({});
+    }
     m_ai = client;
     // The new client needs the key too.
     m_aiKeyChecked = m_aiHasKey = false;
@@ -1889,6 +1892,8 @@ void Notepad::setAi(AiClient *client) {
     if (m_ai) {
         m_ai->setOptions(Ai::optionsFor(m_aiModel));
         connect(m_ai, &AiClient::answered, this, &Notepad::aiAnswered);
+        connect(m_ai, &AiClient::dropped, this, &Notepad::aiDropped);
+        m_ai->setWanted([pad = QPointer<Notepad>(this)] { return pad && pad->aiJobStillWanted(pad->m_aiAsking); });
     }
     recalculate(0);
 }
@@ -2159,6 +2164,16 @@ void Notepad::aiSendNext(bool keyFresh) {
     const AiJob job = m_aiQueue.takeFirst();
     m_aiAsking = job.key;
     m_ai->ask(job.masked, job.names);
+}
+
+void Notepad::aiDropped() {
+    // Not sent, the line had gone or is being typed again: nothing is known
+    // about it, and the next one has its turn.
+    if (m_aiAgain == m_aiAsking)
+        m_aiAgain.clear();
+    m_aiAsking.clear();
+    recalculate(0);
+    aiSendNext();
 }
 
 void Notepad::aiAnswered(const QString &, const AiClient::Answer &answer) {

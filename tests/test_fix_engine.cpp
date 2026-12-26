@@ -571,9 +571,16 @@ private slots:
         QTest::newRow("line in hexadecimal") << "DWORD 100 negate + QWORD HEX" << "FFFF FFFF FFFF FF9C"
                                              << "FFFFFFFFFFFFFF9C +";
         QTest::newRow("line there and back") << "DWORD 100 negate + QWORD HEX DEC" << "-100" << "-100 +";
+        // The line shows the numbers as they are in the new word size.
+        QTest::newRow("wider in hexadecimal") << "HEX BYTE F F + QWORD 1 =" << "0" << "FFFFFFFFFFFFFFFF + 1 =";
+        QTest::newRow("wider, not finished") << "HEX DWORD F F F F F F F F + QWORD" << "FFFF FFFF FFFF FFFF"
+                                             << "FFFFFFFFFFFFFFFF +";
+        QTest::newRow("smaller") << "200 + BYTE 1 =" << "-55" << "-56 + 1 =";
+        QTest::newRow("smaller, bracket") << "( 200 + 1 ) BYTE * 2 =" << "-110" << "(-56 + 1) × 2 =";
+        QTest::newRow("stays: smaller, fits") << "100 + BYTE 1 =" << "101" << "100 + 1 =";
         QTest::newRow("stays: smaller and back") << "300 + BYTE QWORD 5 =" << "305" << "300 + 5 =";
         QTest::newRow("stays: smaller and back, top bit") << "255 + BYTE QWORD 1 =" << "256" << "255 + 1 =";
-        QTest::newRow("stays: smaller") << "300 + BYTE 5 =" << "49" << "300 + 5 =";
+        QTest::newRow("smaller, too large for it") << "300 + BYTE 5 =" << "49" << "44 + 5 =";
         QTest::newRow("stays: number shown") << "BYTE 1 negate QWORD + 1 =" << "0" << "-1 + 1 =";
     }
 

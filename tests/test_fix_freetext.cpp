@@ -258,6 +258,7 @@ private slots:
         row("40 h * 1/2 €/h", "20 €"); // was 20 h²/€
         row("20 €/h mal 3/4 h", "15 €");
         row("20 €/kWh * 1/2kWh", "10 €");
+        row("200 km * 3/4 L/100 km", "1.5 L"); // as "3/4 L/100 km * 200 km"
         // stays
         row("3 * 1/2 h", "1.5 h");
         row("3 * 1/2", "1.5");

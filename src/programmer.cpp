@@ -1080,6 +1080,10 @@ void ProgrammerEngine::processCommandWorker(int op)
         }
         static const int widths[] = {64, 32, 16, 8};
         setRadixAndWidth(-1, widths[op - IDM_QWORD]);
+        // The line shows its numbers as they count now: FF of a BYTE is
+        // FFFF FFFF FFFF FFFF in QWORD, 200 is −56 in BYTE. (Windows leaves
+        // them, and "FF + 1 =" shows 0.)
+        updateHistoryExpression();
         break;
     }
 

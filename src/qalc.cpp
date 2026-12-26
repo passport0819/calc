@@ -19,6 +19,7 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QHash>
+#include <QSet>
 #include <QThread>
 #include <QThreadPool>
 
@@ -140,6 +141,7 @@ struct TypedForm {
     std::vector<TypedQuotient> quotients;           // each quotient typed (€/kWh, 100 km / 8 L)
     bool rate = false;                              // a rate of one kind typed as units alone (mg/kg)
     bool plain = false;                             // one amount and nothing else (250 ct)
+    bool exchangeRates = false;                     // numbers and exchange rates typed, no amount (1.10 $/€)
 };
 
 // One entry per reference slot that holds a result: replaced when the slot
@@ -435,6 +437,33 @@ bool typedRate(const MathStructure &m) {
         if (typedRate(m[i]))
             return true;
     return false;
+}
+
+// Only numbers and exchange rates typed as money per one unit of another
+// currency ("1.10 $/€"), multiplied, divided or, of the same two currencies,
+// added: no rate of the table takes part, however they are combined. An
+// amount or a price among them ("5 € / 5 $", "20 €/h") makes it false.
+bool exchangeRatesAlone(const MathStructure &m) {
+    if (const TypedForm *form = typedFormOf(m))
+        return form->exchangeRates;
+    if (const MathStructure *value = constantValueOf(m))
+        return exchangeRatesAlone(*value);
+    if (m.isNumber())
+        return true;
+    if (m.isUnit() || m.isVariable())
+        return false;
+    UnitPowers powers;
+    if (m.isDivision() && m.size() == 2 && unitsOnly(m[1]) && unitPowers(m, powers, true) && powers.size() == 2) {
+        const auto one = powers.begin(), other = std::next(one);
+        if (one->first->isCurrency() && other->first->isCurrency() && one->second * other->second == -1)
+            return true;
+    }
+    if (m.isAddition() && !unitPowers(m, powers, true))
+        return false;
+    for (size_t i = 0; i < m.size(); ++i)
+        if (!exchangeRatesAlone(m[i]))
+            return false;
+    return m.size() > 0;
 }
 
 // Units of one kind left side by side in a calculated value, unadded or
@@ -2149,6 +2178,7 @@ void Qalc::storeLastAs(int index) {
         amountPrefixes(d->lastTyped, form.amounts);
         form.rate = typedRate(d->lastTyped);
         form.plain = plainAmount(d->lastTyped);
+        form.exchangeRates = exchangeRatesAlone(d->lastTyped);
         form.temperatures = d->lastTemperatures;
         form.powersKnown = unitPowers(d->lastTyped, form.powers);
         UnitPowers same;
@@ -2652,6 +2682,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     bool storedApart = false;
     // The result is an exchange rate typed ("1.10 $/€").
     bool exchangeRate = false;
+    // Nothing but exchange rates typed and numbers: none of the table's.
+    bool ratesAlone = false;
     // What the line counts as typed for a later line that uses its name.
     MathStructure countsAs = targetUnits.empty() ? parsed : target;
     if (!targetUnits.empty()) {
@@ -3216,16 +3248,21 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // taken out of it, 0.967. The name still holds that number, so
         // 100 € × Kurs is 110 $. A ratio of two amounts (5 € / 5 $) is no
         // rate, it stays a number.
+        // Rates turned round or multiplied (1 / Kurs, 1.10 $/€ × 0.90 £/$)
+        // are a rate too, 0.909 €/$ and 0.99 £/€. What is no rate of two
+        // currencies then (Kurs × Kurs) means nothing.
         // The two currencies uncancelled, as typed: of one kind, they cancel
         // in powers.
         UnitPowers rate;
-        if (value.isNumber() && unitPowers(parsed, rate) && rate.size() == 2) {
+        const bool amountTyped = value.isNumber() && unitPowers(parsed, rate);
+        ratesAlone = amountTyped && exchangeRatesAlone(parsed);
+        if (amountTyped && rate.size() == 2) {
             const auto one = rate.begin(), other = std::next(one);
             bool ratedOne = false, fixed = false;
             const bool currencies = one->first->isCurrency() && other->first->isCurrency() && one->second * other->second == -1
                                     && currencyOf(one->first, d->rates, ratedOne, fixed)
                                            != currencyOf(other->first, d->rates, ratedOne, fixed);
-            bool perUnit = false;
+            bool perUnit = ratesAlone;
             for (const TypedQuotient &typedQuotient : quotients)
                 perUnit = perUnit || (typedQuotient.perUnit && typedQuotient.powers == rate);
             MathStructure amount, ignored;
@@ -3239,6 +3276,17 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 value = amount;
                 autoPrefixes = false;
                 exchangeRate = true;
+            }
+        }
+        if (ratesAlone && !exchangeRate && !rate.empty()) {
+            QSet<QString> currencies;
+            for (const auto &unit : rate) {
+                bool isRated = false, isFixed = false;
+                currencies << currencyOf(unit.first, d->rates, isRated, isFixed);
+            }
+            if (currencies.size() > 1) {
+                result.error = QStringLiteral("not understood");
+                return result;
             }
         }
         resultUnits.clear();
@@ -3386,7 +3434,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             rated << code;
         anyFixed = anyFixed || isFixed;
     }
-    if (involved.size() > (exchangeRate && !sumLeft(parsed) ? 2 : 1)) {
+    if (!ratesAlone && involved.size() > (exchangeRate && !sumLeft(parsed) ? 2 : 1)) {
         QStringList sources;
         for (const QString &code : std::as_const(rated)) {
             result.currencies << code;

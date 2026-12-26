@@ -460,6 +460,7 @@ private:
     bool aiJobStillWanted(const QString &key) const;
     bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);
+    void aiDropped();
     // keyFresh: the key store has just answered; it is asked first otherwise.
     void aiSendNext(bool keyFresh = false);
     // Takes over what the key store said; true when anything is different.

@@ -2255,6 +2255,20 @@ void AiClient::send() {
         });
         return;
     }
+    // Checked at the last moment: nothing leaves the computer that the user
+    // has taken back meanwhile.
+    if (m_wanted && !m_wanted()) {
+        cancel();
+        // Queued like the other answers of ask(), and as easily taken back.
+        m_queued = true;
+        QMetaObject::invokeMethod(this, [this, generation = m_generation] {
+            if (generation != m_generation)
+                return;
+            m_queued = false;
+            emit dropped();
+        }, Qt::QueuedConnection);
+        return;
+    }
     m_reply = m_network->post(m_request, m_body);
     QNetworkReply *reply = m_reply;
     m_tooLarge = false;

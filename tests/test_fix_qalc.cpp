@@ -226,13 +226,38 @@ private slots:
         row("30 ct/€", "0.3");
         row("5 € * 3 $", "<not understood>");
         row("5 € + 5 $", "9 €");
+        // Turned round, or multiplied: the table's rate has no part in it.
+        row("1 / (1,10 $/€)", "0.9090909090909091 €/$");
+        row("Kurs = 1,10 $/€\n1 / Kurs", "0.9090909090909091 €/$");
+        row("Kurs = 1,10 $/€\n2 / Kurs", "1.818181818181818 €/$");
+        row("Kurs = 1,10 $/€\nZurück = 1 / Kurs\nZurück", "0.9090909090909091 €/$");
+        row("Kurs = 1,10 $/€\nZurück = 1 / Kurs\n110 $ * Zurück", "100 €");
+        row("Kurs = 1,10 $/€\nZurück = 1 / Kurs\n1 / Zurück", "1.1 $/€");
+        row("1,10 $/€ * 0,90 £/$", "0.99 £/€");
+        row("Kurs = 1,10 $/€\nPfundkurs = 0,90 £/$\nKurs * Pfundkurs", "0.99 £/€");
+        row("Kurs = 1,10 $/€\nPfundkurs = 0,90 £/$\n100 € * Kurs * Pfundkurs", "99 £");
+        row("0,99 £/€ / (0,90 £/$)", "1.1 $/€");
+        row("1,10 $/€ + 0,05 $/€", "1.15 $/€");
+        // Nothing is left of the currencies, or nothing that means anything.
+        row("Kurs = 1,10 $/€\nKurs / Kurs", "1");
+        row("1,10 $/€ * 0,50 €/$", "0.55");
+        row("30 ct/€ * 30 ct/€", "0.09");
+        row("Kurs = 1,10 $/€\nKurs * Kurs", "<not understood>");
+        row("1,10 $/€ * 162 ¥/£", "<not understood>");
+        // Amounts or prices among them: a ratio, a number as before.
+        row("1 / (5 € / 5 $)", "0.8");
+        row("20 €/h / (20 $/h)", "1.25");
     }
     void exchangeRates() { compare(); }
 
     // No rate of the table took part in an exchange rate shown as typed.
     void typedExchangeRateNamesNoRatesDate() {
         QVERIFY(!calculated("Kurs = 1,10 $/€").contains("ratesShort"));
+        QVERIFY(!calculated("1 / (1,10 $/€)").contains("ratesShort"));
+        QVERIFY(!calculated("1,10 $/€ * 0,90 £/$").contains("ratesShort"));
+        QVERIFY(!calculated("1,10 $/€ * 0,50 €/$").contains("ratesShort"));
         QVERIFY(calculated("5 € / 5 $").contains("ratesShort"));
+        QVERIFY(calculated("(5 € + 5 $) / £").contains("ratesShort"));
         QVERIFY(calculated("100 € in $").contains("ratesShort"));
     }
 

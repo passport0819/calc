@@ -652,6 +652,12 @@
 - Official build, whole suite three times on 9771ea2 (4 and 5 processes at a
   time, then every class at once): 4,926 passed, 0 failed, 6 skipped each.
 - Start, 0.16.0 against 0.17.0: 344 -> 226 ms with an empty sheet.
-- Next: decide on three corpus lines (12 EUR/h * 40 h/week; 450 km / 6 l/100km
-  twice), then the review stage, the pull request and the package.
+- Three corpus lines changed with the user's consent (12 EUR/h * 40 h/week;
+  450 km / 6 l/100km twice), d873a47.
+- External review of d873a47: confirmed and fixed, each with a red test first:
+  F-001 (exchange rates turned round or multiplied), F-002 (Programmer's line
+  after a word size change), F-008 (a line taken back is not sent to the AI),
+  F-005 (SPEC). Refuted: F-003, F-004, F-006, F-009, F-010, F-011. Known, not
+  fixed: F-007 (saving the AI key waits for the keyring).
+- Next: CodeRabbit on these fixes, the pull request, the package.
 - Resume: `build/official.sh <tag>` (official build and the three runs).

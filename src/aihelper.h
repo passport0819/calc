@@ -11,6 +11,9 @@
 
 #include <QNetworkReply>
 
+#include <functional>
+#include <utility>
+
 class QNetworkAccessManager;
 
 // The AI fallback of the Standard notepad. When calc does not understand a
@@ -219,6 +222,10 @@ public:
     QUrl endpoint() const { return m_endpoint; }
 
     // The request goes out at once; answered() follows, also on failure.
+    // What cannot go out at once (the certificates are read first, a second
+    // try after "too many requests", a new key) is sent only while wanted()
+    // still says so; if not, dropped() follows instead.
+    void setWanted(std::function<bool()> wanted) { m_wanted = std::move(wanted); }
     void ask(const QString &maskedLine, const QStringList &names = {});
     void cancel();
     bool busy() const { return m_reply; }
@@ -227,6 +234,7 @@ public:
 
 signals:
     void answered(const QString &maskedLine, const AiClient::Answer &answer);
+    void dropped();
 
 private:
     void send();
@@ -234,6 +242,7 @@ private:
 
     QUrl m_endpoint;
     QString m_key;
+    std::function<bool()> m_wanted;
     Ai::Options m_options;
     int m_timeoutMs = 8000;
     QNetworkAccessManager *m_network = nullptr;

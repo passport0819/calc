@@ -438,6 +438,10 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   Kurs = 1,10 $/€ = "1.1 $/€" (0.16.0: that rate divided by the table's,
   "0.967"), without a rates date. The name calculates as before (100 € ×
   Kurs = "110 $"). A ratio of two amounts (5 € / 5 $) stays a number.
+  Rates turned round or multiplied are a rate as well: 1 / Kurs =
+  "0.9090909090909091 €/$", 1,10 $/€ × 0,90 £/$ = "0.99 £/€". Where no rate
+  of two currencies is left (Kurs × Kurs, 1,10 $/€ × 162 ¥/£) the line is
+  "not understood", like money times money.
 - Watts typed with hours come back in watt-hours with the watt's prefix
   (calc adds a "Wh" unit to libqalculate to show them): 3500 kWh =
   "3,500 kWh", 2 kW × 3 h = "6 kWh", 2 kWh × 0,30 = "0.6 kWh".
@@ -1651,7 +1655,10 @@ oct in groups of 3) are always all visible. `bits` (QVariantList of
 of the calculation and of the memory, not only of the one shown (0.17.0, a
 deliberate step away from the port of the Windows code): −100 + in DWORD,
 then QWORD 50 = gives −50, and a −5 stored in DWORD is −5 after a restart,
-which begins in QWORD. Precedence like Windows programmer mode; brackets nest
+which begins in QWORD. The line above shows its numbers in the new word size
+at once: FF + in BYTE reads FFFFFFFFFFFFFFFF + in QWORD, 200 + reads −56 + in
+BYTE (Windows leaves them, so that "FF + 1 =" shows 0); back in the larger
+size they are what was typed. Precedence like Windows programmer mode; brackets nest
 25 deep as in Scientific, and a key that would need more is refused. Commands:
 digits `0`–`9`, `A`–`F`, `+ - * /` (integer division truncating toward zero),
 `mod` (the % key), `and or xor not nand nor`, `lsh rsh` (Windows: Lsh/Rsh,
@@ -1967,9 +1974,11 @@ calculates; calc calculates its line like a typed one.
   The key is looked up again before each line goes out and when the settings
   open, so a key removed in another window (or with `secret-tool`) is not
   used again and one saved there is found. A line that went without a key is
-  asked about once a key is found, but looks for one again only after the
-  cursor was in it. Quitting does not wait for the keyring. After "too many
-  requests" (429)
+  asked about once a key is found, but looks for one again only after it was
+  typed in. Saving and removing a key still wait for the keyring. Quitting
+  does not wait for it. A line that is gone or being typed again by the time
+  it could be sent (the certificates are read before the first request) is
+  not sent, nor sent a second time. After "too many requests" (429)
   calc tries once more after a second, only for that same request.
 - **Settings dialog:** it takes the keyboard when it shows: Esc closes it,
   typing and Ctrl+V go into the key field only, the window's shortcuts
