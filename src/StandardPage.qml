@@ -313,6 +313,20 @@ Item {
         function onInsertRequested(text) { page.insertAtCursor(text) }
     }
 
+    // A menu has faded out, and Qt gives the keyboard back to where it was
+    // before: to what opened meanwhile (the question before a sheet closes,
+    // the rename field), else to the text, unless something covers it (the
+    // navigation pane, which then keeps its keys).
+    function menuClosed() {
+        if (sheetCloseConfirm.visible)
+            sheetCloseConfirm.contentItem.forceActiveFocus()
+        else if (sheetRename.visible) {
+            titleField.forceActiveFocus()
+            titleField.selectAll()
+        } else if (!page.sheetDialogOpen && !page.blocked)
+            editor.forceActiveFocus()
+    }
+
     // The notepad's own menu: what goes out of calc with the results.
     Menu {
         id: sheetMenu
@@ -321,55 +335,55 @@ Item {
         Material.roundedScale: theme.radius
         title: qsTr("Sheet menu")
         contentItem: MenuList { menu: sheetMenu }
-        // Not when it opened a sheet's popup, which has the keyboard then.
-        onClosed: if (!page.sheetDialogOpen) editor.forceActiveFocus()
+        onClosed: page.menuClosed()
         background: Rectangle {
-            implicitWidth: Math.round(theme.fontSize * 14)
+            // Room for the longest entries ("Save all sheets as …").
+            implicitWidth: Math.round(theme.fontSize * 18)
             color: theme.surface
             radius: Math.min(8, theme.radius)
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuCopy"
             text: qsTr("Copy with results")
             onTriggered: page.copyWithResults()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuSave"
             text: qsTr("Save as …")
             onTriggered: page.openSaveDialog()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuSaveAll"
             text: qsTr("Save all sheets as …")
             // Only when a sheet has text: else an empty file (F-013).
             enabled: notepad.sheets.length > 1 && (notepad.text.trim() !== "" || page.anySheetWritten())
             onTriggered: page.openSaveDialog(true)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuOpen"
             text: qsTr("Open …")
             enabled: notepad.sheets.length < 20
             onTriggered: page.openFileDialog()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuTemplate"
             text: qsTr("Insert template …")
             onTriggered: page.openTemplates()
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuRename"
             text: qsTr("Rename sheet …")
             onTriggered: page.renameSheet(notepad.currentSheet)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuClose"
             text: qsTr("Close sheet")
             enabled: notepad.sheets.length > 1
             onTriggered: page.closeSheet(notepad.currentSheet)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetMenuReopen"
             text: qsTr("Reopen closed sheet")
             enabled: notepad.canReopenSheet
@@ -384,7 +398,7 @@ Item {
         Material.roundedScale: theme.radius
         title: qsTr("Show %1 as").arg(page.resultMenuText)
         contentItem: MenuList { menu: resultMenu }
-        onClosed: editor.forceActiveFocus()
+        onClosed: page.menuClosed()
         // 0.11.4: as wide as its longest entry needs, and at most as wide
         // as the page, so a result with 16 digits shows whole.
         // No loop here: qmllint 6.12 cannot compile a loop in a binding and
@@ -408,7 +422,7 @@ Item {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             id: resultMenuCopy
             objectName: "resultMenuCopy"
             text: qsTr("Copy result")
@@ -416,7 +430,7 @@ Item {
         }
         Instantiator {
             model: page.resultMenuEntries
-            delegate: MenuItem {
+            delegate: PlainMenuItem {
                 id: resultEntry
                 required property var modelData
                 required property int index
@@ -1213,6 +1227,17 @@ Item {
                 contentWidth: width
                 contentHeight: editor.implicitHeight
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                // The notepad gets lower when a question or a note opens
+                // under it and when the window does: the line with the
+                // cursor stays in view if it was; a view scrolled away from
+                // it stays where it is.
+                property real heightBefore: 0
+                onHeightChanged: {
+                    const r = editor.caretRect
+                    if (height < heightBefore && r.y + r.height > contentY && r.y < contentY + heightBefore)
+                        editor.showCaret()
+                    heightBefore = height
+                }
                 // Three lines of text per mouse wheel notch.
                 FastWheel { view: flick; row: editor.cursorRectangle.height > 0 ? editor.cursorRectangle.height : 22 }
 
@@ -1326,7 +1351,8 @@ Item {
                     }
                     onCursorPositionChanged: if (!restoring) notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
-                    onCaretRectChanged: {
+                    onCaretRectChanged: showCaret()
+                    function showCaret() {
                         const r = caretRect
                         if (r.y < flick.contentY)
                             flick.contentY = Math.max(0, r.y - topPadding)
@@ -1362,8 +1388,12 @@ Item {
                     // the whole sheet (review calc-2026-12-05-wip F-001).
                     // One value for both ("first:last"), so scrolling within the
                     // same lines changes nothing.
+                    // Not worked out again when the text changes, but when
+                    // the notepad has the new lines (linesShown): in between
+                    // the two do not fit together, and each key asked for
+                    // other lines for a moment (0.17.0).
                     readonly property string range: {
-                        editor.text; editor.width; editor.contentHeight; results.linesShown
+                        editor.width; editor.font.pixelSize; results.linesShown
                         const first = Math.max(0, notepad.lineAt(editor.positionAt(0, flick.contentY)) - results.spare)
                         const last = notepad.lineAt(editor.positionAt(flick.width, flick.contentY + flick.height)) + results.spare
                         return first + ":" + Math.max(first, last)
@@ -1375,14 +1405,20 @@ Item {
                         return {first: first, lines: notepad.linesFrom(first, Number(ends[1]) - first + 1)}
                     }
 
+                    // What a label shows whose line has just gone.
+                    readonly property var noLine: ({state: "empty", result: ""})
                     Repeater {
                         id: resultRepeater
-                        model: results.shown.lines
+                        // Only how many: the labels stay while the notepad is
+                        // typed in, and each takes its line's new result
+                        // (0.17.0; with the lines themselves as the model,
+                        // every key made all the labels in view anew).
+                        model: results.shown.lines.length
 
                         Label {
                             id: resultLabel
-                            required property var modelData
                             required property int index
+                            readonly property var modelData: results.shown.lines[index] || results.noLine
                             // The line of the sheet this label is for.
                             readonly property int line: results.shown.first + index
                             objectName: "result_" + line
@@ -1445,46 +1481,51 @@ Item {
                             readonly property string aiText: modelData.ai === true && modelData.aiLine
                                                              ? String(modelData.aiLine) + " ="
                                                              : (modelData.aiNote || "")
-                            readonly property real aiWidth: aiText === "" ? 0 : aiLabel.implicitWidth + 8
-                            Label {
-                                id: aiLabel
-                                objectName: "aiNote_" + resultLabel.line
-                                visible: resultLabel.aiText !== ""
+                            // Only a line with such a note has the label and its
+                            // tooltip.
+                            Loader {
+                                id: aiLoader
+                                active: resultLabel.aiText !== ""
                                 anchors.right: parent.right
                                 anchors.rightMargin: resultLabel.text === "" ? 0 : resultLabel.paintedWidth + 8
-                                anchors.baseline: parent.baseline
-                                width: Math.min(implicitWidth, Math.max(0, resultLabel.width - anchors.rightMargin))
-                                textFormat: Text.StyledText
-                                text: {
-                                    const t = resultLabel.aiText.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-                                    return resultLabel.modelData.ai === true
-                                           ? "<font color=\"" + theme.accent + "\"><b>AI</b></font> " + t : t
-                                }
-                                color: resultLabel.lineState === "asking" ? theme.accent : theme.muted
-                                font.family: theme.fontFamily
-                                font.pixelSize: Math.round(editor.font.pixelSize * 0.72)
-                                horizontalAlignment: Text.AlignRight
-                                elide: Text.ElideMiddle
-                                // Shortened: the whole note on hover.
-                                HoverHandler { id: aiHover }
-                                // Audit R01: the note may hold a server's words:
-                                // shown as text, not through the style's tooltip,
-                                // which would take markup in it.
-                                ToolTip {
-                                    id: aiTip
-                                    visible: aiHover.hovered && aiLabel.truncated
-                                    text: resultLabel.modelData.ai === true ? "AI " + resultLabel.aiText : resultLabel.aiText
-                                    contentItem: Label {
-                                        text: aiTip.text
-                                        textFormat: Text.PlainText
-                                        font: aiTip.font
-                                        wrapMode: Text.Wrap
-                                        color: aiTip.Material.foreground
+                                // On the result's baseline.
+                                y: item ? resultLabel.baselineOffset - item.baselineOffset : 0
+                                sourceComponent: Label {
+                                    id: aiLabel
+                                    objectName: "aiNote_" + resultLabel.line
+                                    width: Math.min(implicitWidth, Math.max(0, resultLabel.width - aiLoader.anchors.rightMargin))
+                                    textFormat: Text.StyledText
+                                    text: {
+                                        const t = resultLabel.aiText.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                                        return resultLabel.modelData.ai === true
+                                               ? "<font color=\"" + theme.accent + "\"><b>AI</b></font> " + t : t
                                     }
+                                    color: resultLabel.lineState === "asking" ? theme.accent : theme.muted
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: Math.round(editor.font.pixelSize * 0.72)
+                                    horizontalAlignment: Text.AlignRight
+                                    elide: Text.ElideMiddle
+                                    // Shortened: the whole note on hover.
+                                    HoverHandler { id: aiHover }
+                                    // Audit R01: the note may hold a server's words:
+                                    // shown as text, not through the style's tooltip,
+                                    // which would take markup in it.
+                                    ToolTip {
+                                        id: aiTip
+                                        visible: aiHover.hovered && aiLabel.truncated
+                                        text: resultLabel.modelData.ai === true ? "AI " + resultLabel.aiText : resultLabel.aiText
+                                        contentItem: Label {
+                                            text: aiTip.text
+                                            textFormat: Text.PlainText
+                                            font: aiTip.font
+                                            wrapMode: Text.Wrap
+                                            color: aiTip.Material.foreground
+                                        }
+                                    }
+                                    Accessible.name: resultLabel.modelData.ai === true
+                                                     ? qsTr("AI read line %1 as %2").arg(resultLabel.line + 1).arg(resultLabel.modelData.aiLine)
+                                                     : resultLabel.aiText
                                 }
-                                Accessible.name: resultLabel.modelData.ai === true
-                                                 ? qsTr("AI read line %1 as %2").arg(resultLabel.line + 1).arg(resultLabel.modelData.aiLine)
-                                                 : resultLabel.aiText
                             }
                         }
                     }
@@ -1613,8 +1654,20 @@ Item {
                     width: implicitContentWidth + 16
                     height: Math.round(theme.fontSize * 1.8)
                     Accessible.name: qsTr("Replace the line with the AI's reading")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                    // The AI's words, as text (as in the tooltip of its note).
+                    ToolTip {
+                        id: useAiTip
+                        visible: useAiLine.hovered
+                        text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                        contentItem: Label {
+                            objectName: "useAiLineTip"
+                            text: useAiTip.text
+                            textFormat: Text.PlainText
+                            font: useAiTip.font
+                            wrapMode: Text.Wrap
+                            color: useAiTip.Material.foreground
+                        }
+                    }
                     // Audit R41: reached with F6 like the answers.
                     tabStop: true
                     readonly property bool questionKey: true

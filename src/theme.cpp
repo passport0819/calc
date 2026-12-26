@@ -10,7 +10,19 @@
 #include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
+#include <sys/stat.h>
 #include <unistd.h>
+
+namespace {
+
+// Which folder stands at a path (a link followed); {0, 0} for none.
+std::pair<quint64, quint64> folderAt(const QString &path) {
+    struct stat s {};
+    return ::stat(QFile::encodeName(path).constData(), &s) == 0 ? std::pair<quint64, quint64>(s.st_dev, s.st_ino)
+                                                                : std::pair<quint64, quint64>(0, 0);
+}
+
+} // namespace
 
 Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &hyprlandEvents)
     : QObject(parent),
@@ -20,7 +32,12 @@ Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, 
       m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString &path) {
+        // Beside current/ Omarchy's shell writes a file at every copy to the
+        // clipboard; only another folder in its place is news there.
+        if (path != m_beside || folderAt(m_directory) != m_folder)
+            m_debounce.start();
+    });
     connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
     connect(&m_debounce, &QTimer::timeout, this, &Theme::reload);
 
@@ -170,6 +187,8 @@ void Theme::reload() {
         ancestor = QFileInfo(ancestor).absolutePath();
     QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory, m_directory + "/theme",
                            m_directory + "/theme/colors.toml", m_directory + "/theme/shell.toml"};
+    m_beside = ancestor == m_directory ? candidates.at(1) : QString();
+    m_folder = folderAt(m_directory);
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
@@ -208,15 +227,27 @@ void Theme::reload() {
         if (value != target) { target = value; any = true; }
     };
 
-    const QString mode = readValue(colors, {}, "mode");
+    // Themes of before Omarchy's names for them ("lighter_background",
+    // "muted", "mode") have short names ("bg") or only the terminal's
+    // colours; what stands for what then, and what says light or dark, is
+    // Omarchy's own rule (omarchy-theme-color).
+    color(m_background, colors, {}, {"background", "bg", "color0"}, DefaultBackground);
+    QString mode = readValue(colors, {}, "mode");
+    if (mode.isEmpty())
+        mode = readValue(colors, {}, "theme_type");
+    if (mode.isEmpty()) {
+        const int sum = m_background.red() + m_background.green() + m_background.blue();
+        mode = QFileInfo::exists(m_directory + "/theme/light.mode") || sum > 382 ? "light" : "dark";
+    }
     const bool dark = mode != "light";
     if (dark != m_dark) { m_dark = dark; any = true; }
-    color(m_background, colors, {}, {"background"}, DefaultBackground);
-    color(m_surface, colors, {}, {"lighter_background", "selection"}, DefaultSurface);
-    color(m_foreground, colors, {}, {"foreground"}, DefaultForeground);
-    color(m_themeMuted, colors, {}, {"muted", "dark_foreground"}, DefaultMuted);
-    color(m_accent, colors, {}, {"accent"}, DefaultAccent);
-    color(m_selection, colors, {}, {"selection"}, DefaultSelection);
+    color(m_surface, colors, {}, {"lighter_background", "lighter_bg", "selection", "background", "bg", "color0"},
+          DefaultSurface);
+    color(m_foreground, colors, {}, {"foreground", "fg", "color7"}, DefaultForeground);
+    color(m_themeMuted, colors, {}, {"muted", "dark_foreground", "dark_fg", "color8"}, DefaultMuted);
+    color(m_accent, colors, {}, {"accent", "color4"}, DefaultAccent);
+    color(m_selection, colors, {},
+          {"selection", "selection_background", "color8", "color0", "background", "bg"}, DefaultSelection);
     color(m_error, colors, {}, {"red", "color1"}, DefaultError);
     color(m_controlColor, shell, "controls", {"normal-color"}, DefaultControl);
     color(m_borderColor, shell, "controls", {"normal-border"}, DefaultBorder);

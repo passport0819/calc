@@ -12,6 +12,9 @@ Item {
     signal openMemoryList()
 
     property bool bitPad: false
+    // The bit the keyboard has reached on the bit keypad, kept while the
+    // keypad is away.
+    property int bitCursor: 0
 
     // F10 opens the "⋯" menu (0.12.1).
     function openSheetMenu() { sheetBar.openMenu() }
@@ -409,10 +412,17 @@ Item {
             ]
         }
 
-        BitPad {
+        // Only while it is shown: its 64 keys follow every change of the
+        // number (0.17.0: hidden, they took four fifths of each key press).
+        Loader {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: page.bitPad
+            active: page.bitPad
+            sourceComponent: BitPad {
+                cursor: page.bitCursor
+                onCursorChanged: page.bitCursor = cursor
+            }
         }
     }
 

@@ -10,7 +10,9 @@
 // removes it. The key is never written to a file or shown.
 namespace AiKey {
 
-// Empty when there is none or the keyring cannot be reached.
+// Empty when there is none or the keyring cannot be reached. Waits as long
+// as the keyring takes, also until the user has unlocked it: never called in
+// the window's thread. Any thread may call it.
 QString load();
 // Stores the key; an empty key removes it. False when the keyring refused.
 bool store(const QString &key);

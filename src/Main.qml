@@ -63,6 +63,9 @@ ApplicationWindow {
         // A tab stop that goes must not be where the keyboard is.
         if (activeFocusItem?.tabStop === true && newMode !== "converter" && newMode !== "date" && newMode !== "finance")
             keyHandler.forceActiveFocus()
+        // Nor stays it in the side pane's list of the mode that was left.
+        if (newMode !== mode && activeFocusItem?.listKeys === true)
+            keyHandler.forceActiveFocus()
         // Every switch starts anew with the number shown: a calculation
         // waiting for its second number is dropped and an error cleared.
         // The engine does that itself when `scientific` changes; Simple
@@ -108,7 +111,7 @@ ApplicationWindow {
             sheet.tab = tab
             if (!sheet.opened)
                 sheet.open()
-            list = tab === "history" ? sheetHistory : sheetMemory
+            list = tab === "history" ? sheetLists.item.historyList : sheetLists.item.memoryList
         }
         list.takeKeyboard()
     }
@@ -159,11 +162,12 @@ ApplicationWindow {
 
     // Where typing goes: the key field of the AI settings while they are
     // open, else the notepad's text in Standard mode and the key handler
-    // everywhere else.
+    // everywhere else (also behind the navigation pane and the help, whose
+    // keys the key handler has; 0.17.0).
     function keyTarget() {
         if (aiSettings.visible)
             return aiSettings.keyTarget
-        if (mode === "standard" && pageLoader.item && pageLoader.item.textEditor)
+        if (mode === "standard" && !navigation.visible && !help.visible && pageLoader.item && pageLoader.item.textEditor)
             return pageLoader.item.textEditor
         return keyHandler
     }
@@ -177,27 +181,34 @@ ApplicationWindow {
     // The keyboard always belongs to the calculator: whenever focus ends up
     // nowhere, on the window itself, or somewhere outside an open popup or a
     // tab stop, it goes back to the key handler (or the notepad). Keys never
-    // stop working after a click.
+    // stop working after a click. Something no longer shown keeps no
+    // keyboard either (0.17.0: Qt leaves it there, and Enter then toggled a
+    // bit or put back a history entry that nobody saw), nor does a stop or
+    // an answer behind the history or memory sheet.
     function restoreKeyFocus() {
         const target = keyTarget()
         const item = win.activeFocusItem
         if (item === target)
             return
-        if (item && item.tabStop === true && tabMode && !aiSettings.visible)
+        if (item && item.tabStop === true && item.visible && tabMode && !aiSettings.visible && !sheet.visible)
             return
         if (item && insideOverlay(item) && (!aiSettings.visible || insideDialog(item)))
             return
         // 0.15.0: the answers to the notepad's question, reached with F6.
-        if (item && item.questionKey === true && mode === "standard" && !aiSettings.visible)
+        if (item && item.questionKey === true && item.visible && mode === "standard" && !aiSettings.visible && !sheet.visible)
             return
         // R22: the side pane's history or memory list, reached with
         // Ctrl+Shift+H or Ctrl+Shift+M (the sheet's lies in the overlay).
-        if (item && item.listKeys === true && paneShown && !aiSettings.visible)
+        if (item && item.listKeys === true && item.visible && paneShown && !aiSettings.visible)
             return
         target.forceActiveFocus()
     }
 
     onActiveFocusItemChanged: Qt.callLater(restoreKeyFocus)
+    Connections {
+        target: win.activeFocusItem
+        function onVisibleChanged() { Qt.callLater(win.restoreKeyFocus) }
+    }
     onActiveChanged: if (active) Qt.callLater(restoreKeyFocus)
 
     // Clipboard without a C++ helper: a hidden text edit copies and pastes.
@@ -799,7 +810,7 @@ ApplicationWindow {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "displayMenuCopy"
             text: qsTr("Copy")
             // The number as Ctrl+C copies it, or the converted value as
@@ -812,7 +823,7 @@ ApplicationWindow {
                     win.copyNumber()
             }
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "displayMenuPaste"
             text: qsTr("Paste")
             // Into the field that was clicked, like typing after a click.
@@ -839,7 +850,10 @@ ApplicationWindow {
         // to the key handler, which moves in the list as before.
         focus: true
         Material.roundedScale: theme.radius
+        // The entries are made when the pane is first opened (0.17.0).
+        property bool built: false
         onAboutToShow: {
+            built = true
             navList.marked = -1
             // A Hyprland shortcut may have pinned or unpinned the window.
             keepOnTop.refresh()
@@ -864,7 +878,7 @@ ApplicationWindow {
 
         PopupKeys {
             popup: navigation
-            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.spokenEntry(navList.model[navList.marked]))
+            name: navList.marked >= 0 ? qsTr("Navigation, %1").arg(navList.spokenEntry(navList.entries[navList.marked]))
                                       : qsTr("Navigation")
         }
 
@@ -875,7 +889,8 @@ ApplicationWindow {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            model: {
+            model: navigation.built ? entries : []
+            readonly property var entries: {
                 const items = [
                     {header: qsTr("Calculator")},
                     {mode: "standard", t: qsTr("Standard")},
@@ -903,7 +918,7 @@ ApplicationWindow {
             function isCurrent(entry) {
                 return win.mode === entry.mode && (entry.mode !== "converter" || converter.category === entry.category)
             }
-            function currentEntry() { return model.findIndex(isCurrent) }
+            function currentEntry() { return entries.findIndex(isCurrent) }
             // R33: what a screen reader hears for an entry: Keep on top with
             // its state, the mode in use as current.
             function spokenEntry(entry) {
@@ -926,7 +941,7 @@ ApplicationWindow {
                 }
             }
             function handleKey(event) {
-                const last = model.length - 1
+                const last = entries.length - 1
                 const step = event.key === Qt.Key_Up || event.key === Qt.Key_End ? -1 : 1
                 let next = marked >= 0 ? marked : currentEntry()
                 switch (event.key) {
@@ -944,12 +959,12 @@ ApplicationWindow {
                 case Qt.Key_Enter:
                 case Qt.Key_Space:
                     if (marked >= 0 && !event.isAutoRepeat)
-                        activate(model[marked])
+                        activate(entries[marked])
                     return
                 default:
                     return
                 }
-                while (next >= 0 && next <= last && !isChoice(model[next]))
+                while (next >= 0 && next <= last && !isChoice(entries[next]))
                     next += step
                 if (next >= 0 && next <= last)
                     marked = next
@@ -1052,6 +1067,14 @@ ApplicationWindow {
         width: win.width
         height: win.height - y
         closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+        // Its lists are made when it is first opened (0.17.0): a wide window
+        // shows them in the side pane and never needs these.
+        property bool built: false
+        onAboutToShow: {
+            built = true
+            // What it covers has no keyboard meanwhile.
+            Qt.callLater(win.restoreKeyFocus)
+        }
         onClosed: win.restoreKeyFocus()
 
         background: Rectangle {
@@ -1061,19 +1084,25 @@ ApplicationWindow {
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
 
-        contentItem: Item {
-            HistoryList {
-                id: sheetHistory
-                anchors.fill: parent
-                visible: sheet.tab === "history"
-                onRecalled: sheet.close()
-            }
-            MemoryList {
-                id: sheetMemory
-                anchors.fill: parent
-                visible: sheet.tab === "memory"
-                engine: win.mode === "programmer" ? programmer : calc
-                onRecalled: sheet.close()
+        contentItem: Loader {
+            id: sheetLists
+            active: sheet.built
+            sourceComponent: Item {
+                readonly property alias historyList: sheetHistory
+                readonly property alias memoryList: sheetMemory
+                HistoryList {
+                    id: sheetHistory
+                    anchors.fill: parent
+                    visible: sheet.tab === "history"
+                    onRecalled: sheet.close()
+                }
+                MemoryList {
+                    id: sheetMemory
+                    anchors.fill: parent
+                    visible: sheet.tab === "memory"
+                    engine: win.mode === "programmer" ? programmer : calc
+                    onRecalled: sheet.close()
+                }
             }
         }
     }

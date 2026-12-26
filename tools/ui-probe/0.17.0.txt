@@ -1,0 +1,114 @@
+# calc 0.17.0 in the window: what reads or behaves differently than in
+# 0.16.0. bin/ui-probe tools/ui-probe/0.17.0.txt
+# (The rates are the test's: 1 € = 1.08 $.)
+
+# The notepad: rates multiplied, a rate per 100 km, a fraction as a percentage.
+mode standard
+size 400 640
+type 12 €/h * 40 h/week
+key Esc
+expect result_0 text 480 €/week
+key Enter
+type 60 L / 6 L/100 km
+key Esc
+expect result_1 text 1,000 km
+key Enter
+type 200 € * 1/2 %
+key Esc
+expect result_2 text 1 €
+key Enter
+type 90 € / 0,30 €/kWh
+key Esc
+expect result_3 text 300 kWh
+
+# An exchange rate typed stays one, turned round and multiplied too.
+key t+ctrl
+type Kurs = 1,10 $/€
+key Esc
+expect result_0 text 1.1 $/€
+key Enter
+type 1 / Kurs
+key Esc
+expect result_1 text 0.9090909090909091 €/$
+key Enter
+type 1,10 $/€ * 0,90 CHF/$
+key Esc
+expect result_2 text 0.99 CHF/€
+key Enter
+type 110 $ / Kurs
+key Esc
+check result_3 text.startsWith("100 €")
+shot notepad-rates
+
+# "N = 3": "5N" is 15. 1/x on 0 has no result: the line stays as it is.
+key t+ctrl
+type N = 3
+key Enter
+type 5N
+key Esc
+expect result_1 text 15
+key Enter
+type 0
+click key_inverse
+check @notepad text.split("\n")[2] === "0"
+expect result_2 text 0
+
+# The "⋯" menu shows its entries whole.
+click key_sheetmenu
+wait 300
+shot sheet-menu
+closepopups
+
+# Scientific: a digit after ")" multiplies and keeps what waits.
+mode scientific
+type 1+(2)3=
+expect display text 7
+
+# Programmer: the line shows its numbers in the new word size.
+mode programmer
+key F5
+key F4
+type FF+
+expect expression text FF +
+key F12
+expect expression text FFFFFFFFFFFFFFFF +
+type 1=
+expect display text 0
+key F6
+type 200+
+key F4
+expect expression text -56 +
+key F12
+expect expression text 200 +
+key Esc
+click key_bitpad
+wait 200
+shot programmer-bits
+click key_fullpad
+
+# The list of calculations shows its newest entry when the width changes.
+mode finance
+set @finance calculation 1
+click field_loan_amount
+type 12000
+key Tab
+type 0
+key Tab
+type 2
+key Enter
+key a+ctrl
+type 3
+key Enter
+key a+ctrl
+type 4
+key Enter
+key a+ctrl
+type 5
+key Enter
+check @root sheets.finance.entries.length === 4
+size 1100 800
+wait 200
+size 400 640
+wait 200
+check sheetTapeList atYEnd
+shot finance-list

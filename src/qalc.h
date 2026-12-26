@@ -69,6 +69,11 @@ public:
     };
 
     static Qalc &instance();
+    // Begins loading libqalculate's definitions (about 200 ms) in another
+    // thread, for calc's start: the window is prepared meanwhile. From then
+    // on instance() waits until they are loaded. To be called once, in the
+    // main thread, before anything else of Qalc or FreeText.
+    static void loadAhead();
 
     // Calculates one English expression. "to <unit>" at the end converts;
     // "to %" shows a value without a unit in percent ("0.25 to %" is
@@ -129,6 +134,13 @@ public:
     // The last evaluate() ran out of its time ("Too complex" by the clock,
     // not by the size of its numbers): it may succeed when tried again.
     bool lastOutOfTime() const;
+    // While FreeText reads a line it asks unitRatio() and rootIsPlain(),
+    // each with a time limit of its own. One that ran out of it says "no"
+    // without knowing, so the line may be read as something else. It sets
+    // this mark; whoever reads a line clears it first and takes nothing
+    // from the reading when it is set afterwards.
+    static void setReadingOutOfTime(bool out);
+    static bool readingOutOfTime();
 
 private:
     Qalc();

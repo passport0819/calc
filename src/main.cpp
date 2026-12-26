@@ -7,8 +7,10 @@
 #include <QProcess>
 #include <QQuickWindow>
 #include <QQmlApplicationEngine>
+#include <QQmlComponent>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QScopeGuard>
 #include <QSocketNotifier>
 #include <QUrl>
 
@@ -16,6 +18,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <sys/socket.h>
 #include <unistd.h>
 
@@ -30,6 +33,7 @@
 #include "modesheets.h"
 #include "notepad.h"
 #include "programmer.h"
+#include "qalc.h"
 #include "quickeval.h"
 #include "ratetable.h"
 #include "session.h"
@@ -40,13 +44,13 @@ namespace {
 
 // The one place that names calc's version: "calc --version" prints it and
 // Qt hands it on (QCoreApplication::applicationVersion()).
-constexpr char Version[] = "0.16.0";
+constexpr char Version[] = "0.17.0";
 
 // Termination signals end calc the way closing its window does, so the
 // session is written and the lock released (logout, pkill, Ctrl+C, a closed
 // terminal). A signal handler may do almost nothing safely, so it only
 // writes the signal's number into a socket; the event loop reads it there
-// and quits. The handler also puts the default back, so a second signal
+// and ends. The handler also puts the default back, so a second signal
 // ends a calc that hangs at once.
 int s_signalSockets[2] = {-1, -1};
 
@@ -70,7 +74,10 @@ void quitOnTerminationSignals(QCoreApplication *app) {
             return;
         const char *name = number == SIGTERM ? "SIGTERM" : number == SIGINT ? "SIGINT" : "SIGHUP";
         qInfo("calc: received %s, saving and quitting", name);
-        app->quit();
+        // Not quit(), which asks every window first: one whose session
+        // cannot be saved asks the user, and at a logout nobody answers.
+        // The session tries to save once more as it goes.
+        app->exit(0);
     });
     struct sigaction action {};
     action.sa_handler = onTerminationSignal;
@@ -143,6 +150,27 @@ int main(int argc, char *argv[]) {
 
     QQuickStyle::setStyle("Material");
 
+    // Only one calc: a second start brings the running one to the front
+    // and quits, before it loads anything. (Asked again below, by the
+    // session, which takes the lock.)
+    const auto raiseOther = [](qint64 other) {
+        Session::requestRaise();
+        qInfo("calc: already running (process %lld), bringing it to the front", other);
+    };
+    if (!newWindow) {
+        if (const qint64 other = Session::runningInstance()) {
+            raiseOther(other);
+            return 0;
+        }
+    }
+
+    // The two long parts of the start run beside it (0.17.0): libqalculate's
+    // definitions, which RateTable below waits for, and reading the QML files.
+    Qalc::loadAhead();
+    const QUrl mainQml(QStringLiteral("qrc:/Main.qml"));
+    auto engine = std::make_unique<QQmlApplicationEngine>();
+    auto mainRead = std::make_unique<QQmlComponent>(engine.get(), mainQml, QQmlComponent::Asynchronous);
+
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.
     Translator translator;
@@ -173,11 +201,8 @@ int main(int argc, char *argv[]) {
     // The tabs of the other modes and the converter's list (0.12.0).
     ModeSheets sheets(&calc, &programmer, &datecalc, &finance, &converter);
 
-    // Only one calc: a second start brings the running one to the front
-    // and quits.
     if (const qint64 other = session.otherInstance()) {
-        Session::requestRaise();
-        qInfo("calc: already running (process %lld), bringing it to the front", other);
+        raiseOther(other);
         return 0;
     }
     // No other calc runs, but this one may have found the lock taken as it
@@ -188,14 +213,19 @@ int main(int argc, char *argv[]) {
     session.attachSheets(&sheets);
     // Lines calc does not understand go (masked) to a model at OpenRouter.
     AiClient ai;
-    notepad.setKeyStore(&AiKey::load, &AiKey::store);
+    // The keyring may wait until the user unlocks it.
+    notepad.setKeyStore(&AiKey::load, &AiKey::store, Notepad::KeyStore::MayBlock);
     notepad.setAi(&ai);
     rates.start();
     KeepOnTop keepOnTop;
 
-    QQmlApplicationEngine engine;
-    QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
-    QQmlContext *context = engine.rootContext();
+    // The window goes before what it shows, whichever way main() ends.
+    const auto closeWindow = qScopeGuard([&] {
+        mainRead.reset();
+        engine.reset();
+    });
+    QObject::connect(&translator, &Translator::changed, engine.get(), &QQmlEngine::retranslate);
+    QQmlContext *context = engine->rootContext();
     context->setContextProperty("translator", &translator);
     context->setContextProperty("theme", &theme);
     context->setContextProperty("calc", &calc);
@@ -207,11 +237,12 @@ int main(int argc, char *argv[]) {
     context->setContextProperty("notepad", &notepad);
     context->setContextProperty("sheets", &sheets);
     context->setContextProperty("keepOnTop", &keepOnTop);
-    engine.load(QUrl("qrc:/Main.qml"));
-    if (engine.rootObjects().isEmpty())
+    engine->load(mainQml);
+    mainRead.reset();
+    if (engine->rootObjects().isEmpty())
         return 1;
 
-    if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+    if (auto *window = qobject_cast<QQuickWindow *>(engine->rootObjects().constFirst())) {
         keepOnTop.setWindow(window);
         QObject::connect(&session, &Session::raiseRequested, window, [window] {
             qInfo("calc: started again, coming to the front");

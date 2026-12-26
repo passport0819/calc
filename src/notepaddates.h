@@ -2,6 +2,7 @@
 
 #include <QDate>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QString>
 
@@ -39,9 +40,9 @@ struct Result {
 // for names. dates: reference -> the date its line came to. names:
 // reference -> the name as typed (for "read as" and messages). typedDates:
 // the line's typed dates were answered "a date". today: the day the words
-// count from.
+// count from. choices: the line's answers, for "1.000 Tage" and "1,000 days".
 Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const QHash<QString, QString> &names,
-                bool typedDates, QDate today);
+                bool typedDates, QDate today, const QMap<QString, QString> &choices = {});
 
 // The calculated part of a line counts from today: a word for a day
 // ("heute", "übermorgen"), a weekday ("nächster Freitag"), "in 3 Tagen",

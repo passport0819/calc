@@ -205,7 +205,7 @@ If the session cannot be saved (a full or read-only disk), the top bar says
 before what changed is lost. Calc runs once: starting
 it again brings the open window to the front. It saves everything before it
 quits, also when it is ended with `kill` or Ctrl+C or its terminal closes.
-`calc --version` prints the version (0.16.0); the help (`F1`) ends with it
+`calc --version` prints the version (0.17.0); the help (`F1`) ends with it
 too.
 
 ## Keyboard
@@ -235,7 +235,7 @@ are open they have the keyboard.
 | `Ctrl+O` | Open a text or Markdown file as a new sheet (Standard) |
 | `F10` | The `⋯` menu of the sheet or list, without a mouse |
 | `F10`, "Go to the calculations" | The keyboard on the calculation list under the keypad: `↑` `↓` `Home` `End` choose, `Menu` or `Shift+F10` opens Copy/Delete, `Delete` deletes, `Esc` or `Tab` closes |
-| `F6` | In the notepad: to the answers of a question, or with no question open to the info bar's buttons (Use AI line, ask again, remembered answers); `Esc` or `F6` goes back |
+| `F6` | In the notepad: to the answers of a question, or with no question open to the info bar's buttons (`AI ✓`, ask again, remembered answers); `Esc` or `F6` goes back |
 | `F`, `Shift+F` | The number as a fraction and back, its prime factors (Scientific) |
 | `Ctrl+Shift+D` | Clear the history (Simple, Scientific) |
 | `Ctrl+C`, `Ctrl+V` | Copy and paste the number (Simple, Scientific, Programmer, Converter) |

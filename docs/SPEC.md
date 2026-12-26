@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.16.0.
+This spec describes calc 0.17.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -43,6 +43,8 @@ src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV 
 src/notepadimport.{h,cpp} A text or Markdown file read back as notepad lines (0.13.0, E15).
 src/notepadtemplates.{h,cpp} The formula templates of "Insert template …" (0.13.0, E14).
 src/notepaddates.{h,cpp} Date arithmetic in the notepad (0.13.0, E16).
+src/tls.{h,cpp}          The system's certificates, read in another thread before the
+                         first https request (0.17.0).
 src/quickeval.{h,cpp}    calc --eval and calc --quick, without a window (0.13.0, E17).
 src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
@@ -141,7 +143,8 @@ as main-row keys. Both Return and Enter mean `=`.
   empty, MS stores a new item at the top). Index ≥ 0 targets one item
   (per-item MC removes it, M+ / M- change it, MR recalls it). Memory is
   shared between Standard and Scientific (one CalcEngine instance) and
-  separate for Programmer (Windows behaviour).
+  separate for Programmer (Windows behaviour). While nothing is stored,
+  MC (and Ctrl+L) does nothing, and a number being typed goes on.
 - History (Standard and Scientific share it): `history` QVariantList of
   `{expression: "5 + 3 =", result: "8"}`, newest first; `recallHistory(index)`
   puts that entry's expression and result back on screen (Windows behaviour);
@@ -152,6 +155,9 @@ as main-row keys. Both Return and Enter mean `=`.
   Since 0.7.0 a single entry can be deleted: a small trash button shows on
   the entry under the mouse, and a right-click on an entry offers "Delete".
   Neither recalls the entry; both work on entries Scientific cannot recall.
+  A finished run of functions ("√(9)") becomes an entry with its own value
+  when the next number starts (typed, pasted, CE, MR, π), and the expression
+  line above that number is empty.
   The list keeps its scroll position, Delete removes only the entry that was
   right-clicked, and the menu closes by itself if the history changes while
   it is open.
@@ -193,7 +199,13 @@ as main-row keys. Both Return and Enter mean `=`.
   never blocks the start, even when it was written under another hostname; a
   lock held by a running calc is never taken (also one on another machine
   sharing the home folder, as long as the share supports file locking; on
-  NFS without locking it can be).
+  NFS without locking it can be). Since 0.17.0 a second start looks for that
+  lock before it loads anything (`Session::runningInstance`).
+- The start (0.17.0): libqalculate's definitions load in another thread while
+  the window is prepared (`Qalc::loadAhead`; whoever needs them earlier
+  waits), the QML is in the program as byte code, and the help, the
+  navigation pane, the bit keypad, the calendars and the history and memory
+  lists are built when they are first shown.
 - Further windows (0.12.0, G214): `calc --new-window` (Super+Calculator in
   Hyprland) opens a window beside a running calc, also a third or more. It
   starts in Standard with nothing in it, reads no `session.json`, takes no
@@ -243,21 +255,24 @@ as main-row keys. Both Return and Enter mean `=`.
 - Unsaved session (0.12.1, F-021): while `session.json` cannot be written
   (`Session::saveFailed`), the top bar shows "not saved" in the error colour
   with a tooltip; closing tries once more and then asks ("Keep open", the
-  default for Enter and Esc, or "Close anyway").
+  default for Enter and Esc, or "Close anyway"). Taking the change back
+  that could not be saved clears the note too (0.17.0): the file then holds
+  what the window shows.
 - Rates and further windows (0.12.1, F-022): before an automatic fetch of a
   stale source, the table reads the shared cache again and takes rates that
   another window fetched meanwhile instead of asking the source, unless
   they are of an earlier day than the rates in use.
 - Very large currency amounts (0.12.1, F-010): from 1e30 on an amount shows
   in e-notation without the currency's decimals ("1.25e+35 BTC").
-- Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit like
-  closing the window (the session is written, the lock released); a second
-  signal ends calc at once. A signal that was set to be ignored when calc
+- Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit (the
+  session is written, the lock released), since 0.17.0 also when the session
+  cannot be saved: the question of a window closed by hand is not asked, at a
+  logout nobody could answer it. A second signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.16.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.17.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.16.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.17.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -387,16 +402,23 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
 - Among several units no prefix is chosen after units of one kind were
   cancelled (70 kg × 9,81 m/s² × 3 km = "2,060,100 kg·m²/s²"), and base
   units are never gathered into the gray or the sievert (10 m/s × 36 km/h =
-  "100 m²/s²").
+  "100 m²/s²"); since 0.17.0 no result is in them: 4,18 kJ/kg = "4.18
+  kJ/kg", 500 kcal / 100 g = "5 kcal/g" (0.16.0: "4,180 Gy").
 - Units of one kind that appear with two prefixes cancel or add when an
   amount is divided by an amount: 10 kg / 500 g = 20, 40 g / 80 kg =
   0.0005, 4 GB / 2 MB = 2,000, 2.99 €/kg × 500 g = "1.50 €". A rate typed
-  as units alone stays as typed: 15 mg/kg = "15 mg/kg".
+  as units alone stays as typed: 15 mg/kg = "15 mg/kg". Since 0.17.0 such
+  rates of one unit in several prefixes add up in the first one's units:
+  3 g/kg + 500 mg/kg = "3.5 g/kg", 3 mL/L + 1 cL/L = "13 mL/L".
 - A result is never turned by itself into a unit of the inverse kind:
   1 / (50 Hz) = "0.02 s", 1 / (2 W) = "0.5 W^−1". A conversion typed to
   such a unit is carried out (5 min/km in km/h = "12 km/h").
 - Prices per unit in units of one kind add up in the first term's units:
-  0,32 €/kWh − 5 ct/kWh = "0.27 €/kWh".
+  0,32 €/kWh − 5 ct/kWh = "0.27 €/kWh". Since 0.17.0 also when a unit is
+  typed with several prefixes, where the result would otherwise be in units
+  or prefixes nobody typed: 300 €/MWh + 5 ct/kWh = "350 €/MWh", 5 kWh/m² +
+  300 Wh/m² = "5.3 kWh/m²", 5 MB/s + 300 kB/s = "5.3 MB/s" (500 m/h +
+  100 km/h stays "100.5 km/h").
 - A quotient of units typed in the line is kept where libqalculate would
   change it (since 0.7.0): 0,32 €/kWh = "0.32 €/kWh", 32 ct/kWh =
   "32 ct/kWh", 6,5 l/100 km = "0.065 L/km", 100 km / 8 L = "12.5 km/L",
@@ -404,6 +426,24 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   libqalculate: 3 € / 500 g = "6 €/kg", 1000 W / 230 V = "4.347826086956522
   A"; kW × min and Ah × V stay joules (0,5 kW × 30 min = "900,000 J",
   60 Ah × 12 V = "2,592,000 J").
+- Rates multiplied (since 0.17.0): where a typed unit cancels with itself,
+  or watts meet hours, and libqalculate has units nobody typed or another
+  currency than the line comes to, the units left are shown: 0,30 €/kWh ×
+  2 kW = "0.6 €/h", 1000 W/m² × 5 h = "5,000 Wh/m²", 20 €/h × 1,10 $/€ =
+  "22 $/h". So also where libqalculate leaves the unit that cancels in the
+  place of another: 12 €/h × 40 h/Woche = "480 €/week" (0.6.4 to 0.16.0:
+  "2.857142857142857 €/h"), 60 km/h × 2 h/d = "120 km/d".
+- An exchange rate typed as money per one unit of another currency is shown
+  as typed (since 0.17.0), also times a number and through its name:
+  Kurs = 1,10 $/€ = "1.1 $/€" (0.16.0: that rate divided by the table's,
+  "0.967"), without a rates date. The name calculates as before (100 € ×
+  Kurs = "110 $"). A ratio of two amounts (5 € / 5 $) stays a number.
+  Rates turned round or multiplied are a rate as well: 1 / Kurs =
+  "0.9090909090909091 €/$" (Kurs ^ −1 too), 1,10 $/€ × 0,90 £/$ = "0.99
+  £/€"; a price divided by one is in the other currency, 22 $/h / Kurs =
+  "20 €/h" (0.6.4 to 0.16.0: today's rate in it, in $/h). Where no rate
+  of two currencies is left (Kurs × Kurs, 1,10 $/€ × 162 ¥/£) the line is
+  "not understood", like money times money.
 - Watts typed with hours come back in watt-hours with the watt's prefix
   (calc adds a "Wh" unit to libqalculate to show them): 3500 kWh =
   "3,500 kWh", 2 kW × 3 h = "6 kWh", 2 kWh × 0,30 = "0.6 kWh".
@@ -468,7 +508,11 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   (shown "10 °C"), "D in °C" = "10 °C", but "D in °F" and "D in K" are
   refused (0.8.0 showed 50 °F and 283.15 K), and so is "D + 2 K" ("A
   temperature difference cannot be added to kelvins"; it would be counted
-  from absolute zero, 285.15 K). A sum of two scales is refused ("Cannot add °F and °C").
+  from absolute zero, 285.15 K). Since 0.17.0 such a name multiplied or
+  divided beside kelvins counts as its difference in kelvins, like the
+  difference typed: D × 100 W/K = "1 kW", D / 5 K = "2". This holds for a
+  difference and its multiples only, not for a temperature worked out with
+  one (Innen + D). A sum of two scales is refused ("Cannot add °F and °C").
 - A conversion is ok only when the result is an amount of exactly the
   target with its powers, or of a whole power of it ((5 kg)² in lb =
   "121.5090226191843 lb²"). "1 m in ft²" and "1 L in m²" are "Cannot
@@ -510,7 +554,10 @@ Errors (exact texts):
   not affected, and a line with + or − and a conversion is as in 0.6.4
   ("(20 °C + 5 K) − 30 °C in K" = "−5 K").
 - "Cannot add 5 € and 1", "Cannot add 5 kg and 3 m": the first sum typed
-  whose terms do not add up ("(5 € + 1) × 2" → "Cannot add 5 € and 1"). A
+  whose terms do not add up ("(5 € + 1) × 2" → "Cannot add 5 € and 1"),
+  since 0.17.0 also inside a quotient ("1 / (5 € + 3)", "20 €/h + 5 km/h" →
+  "Cannot add 20 €/h and 5 km/h"), each term in the units typed ("3 kWh + 5"
+  → "Cannot add 3 kWh and 5"). A
   term that is zero is never named ("5 kg + 0 + 3 m" → "Cannot add 5 kg and
   3 m").
   Where none is found (a sum of more than 12 terms) only the kinds are
@@ -536,7 +583,12 @@ Errors (exact texts):
   beyond the printable limit) is calculated once more 2 seconds after the
   last change, when the machine is likely quieter (since 0.10.1); if it
   runs out again it stays "Too complex" until it or a value it uses
-  changes, or its sheet is shown again (`Notepad::retryOutOfTime`).
+  changes, or its sheet is shown again (`Notepad::retryOutOfTime`). Since
+  0.17.0 this holds from the first step to the last: a line that ran out of
+  time while it was still being read ("√16 m²", "2 kg 500 g" ask
+  libqalculate about their units), or whose number of days or hours could
+  not be worked out, is "Too complex" too and tried again, never read or
+  shown as something else.
 - "Too long: more than 2,000 characters" (see "Lines").
 
 Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
@@ -628,12 +680,26 @@ fit.
   (share), "340 + 19 %" (libqalculate's percent increase), ":" and "÷".
   A "%" or "‰" with no value before it is not understood (since 0.16.0):
   "5 + %", "(%) * 3", and at the start of a line "% von 340",
-  "Prozent von 50", "‰ von 1000", "% of 50".
+  "Prozent von 50", "‰ von 1000", "% of 50". So is a second "%" or "‰"
+  right after the first (since 0.17.0): "200 € + 10 %%", "10 % Prozent".
+  "x" is the multiplication also after inches typed as "in" ("12 in x 8 in"
+  = "96 in²") and before a sign written right at its number ("5 x -3" =
+  −15); "5x - 3" and "5 x - 3" stay not understood.
   English words (since 0.7.0): "divided by", "multiplied by", "times",
   "squared", "cubed", "to the power of", "square root of", "cube root of",
   "mod"/"modulo". The remainder of mod has the sign of the divisor, like
   Scientific's Mod key: −7 mod 3 = 2, 7 mod −3 = −2. "**" typed together is
   the power ("2**3" = 8).
+- Divided by a price or rate (since 0.17.0 for every unit): a rate written
+  tight after a division is one amount, as a name for it would be: "100 km /
+  50 km/h" = "2 h", "90 € / 0,30 €/kWh" = "300 kWh", "90 € / 1,80 € pro
+  Liter" = "50 L". A rate per more than one unit or per a number of units
+  only with spaces around the division ("900 kg / 15 kg/m²/h" = "60 h·m²",
+  "60 L / 6 L/100 km" = "1,000 km"; "60 L/6 L/100 km" divides from the left).
+  With spaces around every slash the line divides from left to right ("100
+  € / 5 € / m²" = "20 m^−2"). An unspaced fraction is the number of its
+  unit: "1/2 kWh/m²" = "0.5 kWh/m²", "1/2 L/100 km" = "0.005 L/km", and after a spaced × too: "200 € *
+  1/2 %" = "1 €", "20 €/h * 1/2 h" = "10 €".
 - Refused as unclear (since 0.7.0), "not understood": two binary operators
   in a row ("5 / / 2", "5 * * 2", "2 * * 3"; only a sign may follow an
   operator, "2 * −3"); a number right after ², ³, "im Quadrat", "squared"
@@ -655,10 +721,15 @@ fit.
   ("10²³", "2³²") are not understood, and since 0.8.0 so is a raised digit
   behind a gap (any space, also an invisible one) after another power
   ("2² ³", "2^3 ²"): it could be (2²)³, 2^(2³) or a slip. "2^3²", "(2^3) ²"
-  = 64 and "2² squared" = 16 have one reading. A power after a percent applies to the whole percentage ("10 %²" =
-  "10 % im Quadrat" = 0.01). A function name without parentheses takes the
-  number together with the power, factorial or parenthesised exponent after
-  it ("log 10^3" = 3, "log 10^(1+2)" = 3, "sqrt 3!" = √6). A root without
+  = 64 and "2² squared" = 16 have one reading. A power after a percent applies
+  to the whole percentage ("10 %²" = "10 % im Quadrat" = 0.01), and since
+  0.17.0 a percent in an exponent belongs to the exponent ("100 ^ 50 %" = 10).
+  A function name without parentheses takes the number, a name or a constant,
+  with its sign, together with the power, factorial or parenthesised exponent
+  after it ("log 10^3" = 3, "log 10^(1+2)" = 3, "sqrt 3!" = √6), and with its
+  angle unit ("sin -30°" = −0.5, "cos pi rad" = −1). An angle unit further on
+  ("sin pi/6 rad", "sin 30/2°", "cos 2pi rad") leaves open what the sine is
+  of: not understood; "sin(pi/6 rad)" is clear. A root without
   parentheses (√, Wurzel aus/von, Quadratwurzel, Kubikwurzel, sqrt, cbrt)
   takes the number with its percent ("Wurzel aus 25 %" = 0.5), and the unit
   after its number only when that is one unit with an optional power ("m²",
@@ -693,7 +764,8 @@ fit.
   a number before the amounts ("1 1/2 h 15 min"), a fraction or power in
   front of the leading fraction or power ("1/2^2 kg 500 g", "1/2/2 kg
   500 g"), and a closing parenthesis before unit, number, unit ("(2) kg
-  500 g", "(1,5) h 30 min").
+  500 g", "(1,5) h 30 min"). Since 0.17.0 a name may be the first number
+  (with n = 2, "n kg 500 g" = "2.5 kg").
 - Euros and cents (since 0.8.0): a whole number of euros followed by
   exactly two digits is euros and cents: "5 € 50" = "5.50 €", "5 Euro 50"
   = "5.50 €", "1 euro 20" = "1.20 €", "5 € 50 + 2 €" = "7.50 €". Only the
@@ -725,7 +797,12 @@ fit.
   stands before a number or an opening parenthesis and is not itself the
   unit of an amount ("Bar 50 €", "Min. 5 €", "Bar (50 €)", "- qm 20",
   "(Bar 50 €)") is not understood, since there it is more likely a label. Words of 0.6.4 keep their reading there: "kg 5" = "5 kg",
-  "EUR 20" = "20 €", "$20" = "20 $".
+  "EUR 20" = "20 €", "$20" = "20 $". A unit or currency before its number is
+  read as if it stood behind it, also in a division (since 0.17.0):
+  "€1200/€400" = 3, "$60/12 months" = "5 $/month", "kg 5/kg 2" = 2.5.
+- Written in two words or with a hyphen (since 0.17.0): "20 Quadrat Meter"
+  = "20 m²" (a unit of length only; "5 Quadrat kg" is not understood), "50
+  Euro-Cent" = "50 ct".
 - Money beside a unit (since 0.8.0): money and a unit next to each other
   with no operator between them would be multiplied by libqalculate, and
   nobody means that product. The line shows "“45 € Bar”: write × or /
@@ -793,6 +870,8 @@ and single spaces, each word starting with a letter; it can be used in the
 lines below it in any case, the latest definition winning. Where a name is
 typed in a spelling that is one of calc's own words, that word keeps its
 meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
+Since 0.17.0 a name may be glued to a number, as units are ("3Miete" is
+"3 Miete", "5N" below "N = 3" is 15 like "5 N"); "1e5" stays a number.
 
 - Refused as names: a word calc read in 0.6.4 already ("kg", "h", "x",
   "Stunden", "Liter", "m", "bar", "bit", "PS"), and kb, Mb, Gb, Tb, Pfund and
@@ -848,7 +927,7 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   With no line above in the block the line means what it always did
   ("+ 5" = 5).
 - "prev" or "vorher" in a line with an operator is that result
-  ("prev × 2"); without a line above: "Nothing above to carry on from". In a
+  ("prev × 2", glued to a number "2prev + 1"); without a line above: "Nothing above to carry on from". In a
   line without an operator the words stay text ("was war vorher" is a note).
 - A line that is only "Summe", "sum", "total", "gesamt" or "insgesamt" adds
   up the results above it in the block; "Mittel", "Mittelwert",
@@ -876,6 +955,14 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
 - Every line of a block above such a line keeps its result in its own
   reference slot, as a named line does, so a change above calculates the
   line again (Notepad::withAbove, recalculate).
+- A result is kept while nothing it depends on changes (0.17.0,
+  `Notepad::Calculated`, `reuseKey`): the line's text, the values it uses,
+  its answers, the rates, the day, the AI switch. So a line that only moves,
+  or whose sheet is hidden and shown again, is not calculated again, and it
+  keeps its reference slot. A new value always goes into a free slot, and
+  slots no line holds any more are given back after the whole pass
+  (`releaseSlots`): a line still to be calculated never finds another value
+  behind its reference. A new input of a result belongs in the key.
 
 ### Lines
 
@@ -894,7 +981,8 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   would give. New rates, turning the AI on or off, and loading the notepad
   recalculate every line.
 
-Answers: "this time" holds for that line (by its text, saved in the session);
+Answers: "this time" holds for that line (by its text, saved in the session;
+every line of the sheet with that text follows at once, also one further up);
 "always" holds for every line and is kept in
 `$XDG_CONFIG_HOME/calc/settings.json` (`freetext.always`, 0600).
 Since 0.11.4 an answer given for one line shows under that line's reading
@@ -907,7 +995,7 @@ left behind by changing the line's text.
 
 The keys write into the line with the cursor (`Notepad::applyKey`, one
 undoable edit): digits and "." as typed; + − × ÷ with spaces; % appended;
-⌫ deletes a character or a whole spaced operator; CE empties the line; C
+⌫ deletes a character (an emoji as a whole) or a whole spaced operator; CE empties the line; C
 empties the notepad (Ctrl+Z brings it back); = starts a new line below; ±,
 1/x, x² and √x work on what the line calculates (after a name or label):
 "−850", "1 ÷ (…)", "(…)²", "√(…)", a single number or name without
@@ -916,7 +1004,13 @@ conversion word ("5 kg in lb" with ± gives "−(5 kg) in lb", with x²
 "(5 kg)² in lb", shown in lb²); the conversion word is found the way the
 line is calculated, so an "in" inside a name ("Gewicht in kg") is never
 taken for one. On a line ending in "=" they work on the calculation before
-the "=". A key that would leave a line calc cannot read does nothing.
+the "=". On a line that carries on from the line above they name its result,
+since 0.17.0: "+ 20 %" below "100" with x² gives "(prev + 20 %)²" = 14,400
+("vorher" where "prev" is a name of the user's); "Summe" and "Mittel" cannot
+be part of a calculation, so there they do nothing. A key that would leave a
+line calc cannot read, or one without a value, does nothing: x² on "100 €",
+1/x on "0" (the Windows Calculator writes "Cannot divide by zero" there), any
+of them on a note or an unfinished "5 +". On an empty line they begin one.
 
 ### Suggestions while typing (since 0.10.0, gate G157)
 
@@ -999,7 +1093,9 @@ A click on a history entry puts its result at the cursor. A value put into
 the notepad is written so the notepad reads it as the same number: no
 thousands commas, an exponent as "e+"/"e-" ("1e+18", "3e-20"), a negative
 amount in parentheses ("(−8)"), and "1.234" as "1.2340" so that no thousands
-question is asked. It is the number as shown (16 significant digits), not
+question is asked. Since 0.17.0 also: "0xFF" and "0b101" as the decimal
+number, "m⁴" as "m^4", a fraction in parentheses ("(3/4)"). A result in
+coulombs is not read back. It is the number as shown (16 significant digits), not
 the exact value: 1/3 from memory is 0.3333333333333333.
 The keyboard belongs to the notepad's text in this mode; Ctrl+C/V copy and
 paste text; F1 opens help ("?" is typed); Ctrl+H shows the history.
@@ -1070,7 +1166,8 @@ becomes "1,000 m in mm" = 1,000,000 mm without asking again
 takes it back and leaves what was typed (since 0.11.3: what a menu, the
 suggestion list or a rewriting key writes is one undo step of its own,
 `Notepad::writeAsOneStep`; before, a conversion written right behind typed
-text went back together with the typing, and a replacement took two steps).
+text went back together with the typing, and a replacement took two steps;
+since 0.17.0 what is typed right behind it is a step of its own too).
 A plain number offers no units, also when "a number before 'in' is in
 inches" is answered for always (since 0.11.3).
 No menu for a line without a finished result or one the AI read. A line
@@ -1228,7 +1325,8 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   the accent, named "Calculation 3 of 3: 9 + 1 = 10". ↑ ↓ Home End choose,
   the Menu key or Shift+F10 opens its "Copy"/"Delete" menu (named
   "Calculation"), Delete deletes it, Esc or Tab gives the keyboard back to
-  where typing goes; every other key goes on there as before.
+  where typing goes; every other key goes on there as before. A calculation
+  finished meanwhile leaves the mark on the entry it was on (0.17.0).
 - What comes in: Simple, Scientific and Programmer take every calculation
   that is complete where Windows completes a history line
   (`calculationDone` of the engines; "=" and a finished run of functions):
@@ -1334,7 +1432,9 @@ wherever it stands ("24.12.2026 - in 3 Tagen" is the days to that day;
 and "1 Tag in h" stay conversions, "in 3 Tagen Zahnarzt" a note. A name the
 file defines that is spelled like a weekday stays that name. A weekday alone in a line
 stays a note like "heute"; "nächster Freitag" or "in 3 Tagen" alone show
-the date. A saved line with any of these words counts from today when the
+the date. The number of days may have its thousands grouped, read as in
+every other line ("heute + 1 000 Tage"; "heute + 1.000 Tage" asks first,
+since 0.17.0). A saved line with any of these words counts from today when the
 file is opened (`NotepadDates::countsFromToday`).
 Not supported: "am Freitag", "day after tomorrow", converting a difference
 ("… in weeks"), and a date with a time. A difference line keeps its
@@ -1366,7 +1466,12 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
   999 days). The column must be of the kind the line gives (a date beside a line that gives a
   date, days beside one that gives days; "24.12.2026  14 days" keeps its
   14 days). A note with the word "rates" marks calc's column only beside
-  a line that calculates with exchange rates. Trying the answers goes through the sheet each time, so the
+  a line that calculates with exchange rates. A line that uses such a line,
+  by name or as the line above ("Preis × 2", "+ 19 %", "Summe"), has another
+  result than the saved one too: since 0.17.0 its column is taken off when
+  it is of the kind of its result now (the same unit, or both plain
+  numbers). Below a line the AI read ("AI read as: …") any column that begins with a
+  number is. Trying the answers goes through the sheet each time, so the
   tries of one file have a budget (`NotepadImport::MaxAnswerTryLines`,
   500,000 lines gone through; 1,000 to 5,000 rows with a question each
   open in 5 to 6 s, before: 2,000 rows 66 s); a row beyond it keeps its
@@ -1402,7 +1507,11 @@ own (mode "simple", title "Simple"; `SimplePage.qml`).
   M− MS, and M▾ while the side pane is not shown) and the 6 × 4 pad, row by
   row: % CE C ⌫ / 1/x x² √x ÷ / 7 8 9 × / 4 5 6 − / 1 2 3 + / ± 0 . =.
   % is Windows's percent: with × or ÷ waiting x % is x / 100, with + or −
-  it is that share of the first number.
+  it is that share of the first number. A run of functions before % goes
+  into the history and the sheet with its own value ("√(16) = 4"; until
+  0.16.0, as ported from the Windows code, "√(16) = 0.04"), and a second %
+  replaces the first one's result without an entry: a deliberate step away
+  from the port (0.17.0).
 - It shares the engine object with Scientific and the notepad: the number
   shown stays on a switch between Simple and Scientific, and the memory and
   the history are the same list in both. Every switch of the window's mode
@@ -1432,7 +1541,18 @@ own (mode "simple", title "Simple"; `SimplePage.qml`).
 
 Same engine with precedence (×÷ before +−, xʸ highest, mod with ×÷), open/close
 parentheses (`(`, `)`, `openParens` int property, Windows shows the count on
-the `(` key), 32 digits, and these extra commands:
+the `(` key), 32 digits, and the extra commands below.
+
+The × may be left out beside a bracket, in Programmer too: "2 (", ") 2" and
+") (" are the × key with its precedence, so 1 + (2) 3 = is 7 and 10 − (2 + 3)
+4 = is −10. It works after every key that leaves a number (digits, point, ±,
+functions, π, e, rand, MR, Programmer's bit keys): −5 (2 + 3) = is −25,
+π (2) = is 2π. After "=" a "(" starts anew, and ± without a number does
+nothing. Both are deliberate steps away from the port of the Windows code
+(0.17.0): until 0.16.0 ") 2" forgot what waited before the bracket, and "("
+dropped the number before it after ±, π, e, rand and MR.
+
+The extra commands:
 
 `cube`, `cuberoot`, `pow` (xʸ, binary), `root` (ʸ√x, binary), `pow10` (10ˣ),
 `pow2` (2ˣ), `log`, `ln`, `exp` (eˣ), `logy` (logᵧx, binary: x logbase y),
@@ -1444,12 +1564,16 @@ acot`, hyperbolic `sinh cosh tanh sech csch coth`, inverse hyperbolic `asinh
 … acoth`, `angle` (cycles DEG → RAD → GRAD; property `angleUnit` "DEG"/"RAD"/"GRAD").
 Trig in degrees gives exact values at multiples of 90° (sin 180 = 0,
 cos 90 = 0, tan 90 = "Invalid input"); a trigonometric function of a value
-at or beyond 1e+100 is "Invalid input", as in Windows (in DEG and GRAD
-already from 2^256, see below).
+at or beyond 1e+100 is "Invalid input", as in Windows (sin, cos, tan and
+their reciprocals already from 2^256 in magnitude, see below).
 
-The number a value stands for (since 0.7.0). mod, floor, ceil, n! and the
-reduction of degree and gradian angles act on the number a value stands for,
-not on its binary rounding (`Real::denoised`, `Real::decimalRemainder`):
+The number a value stands for (since 0.7.0). mod, floor, ceil, n!, →dms,
+→deg, ln, log, logᵧ, the inverse functions with an edge at 1 (sin⁻¹, cos⁻¹,
+sec⁻¹, csc⁻¹, cosh⁻¹, sech⁻¹, tanh⁻¹, coth⁻¹), + and − (also M+ and M−) and
+the reduction of degree and gradian angles act on the number a value stands
+for, not on its binary rounding (`Real::denoised`, `Real::decimalRemainder`,
+`Real::decimalSum`): 0.9 ÷ 0.3 →dms is 3, sin⁻¹ of cos 60° × 2 is 90, ln of
+tan 45° is 0.
 One rule decides, in this order:
 1. A whole number below 2^256 in magnitude is exactly that number, however
    long: 2^200 mod 7 = 4, (10^61 + 7) mod 10 = 7, 50! mod 7 = 0, sin(2^140)
@@ -1467,19 +1591,27 @@ One rule decides, in this order:
    ((1/3)·10^40 mod 7 = 1.3333333333333333333333333333333). Typed numbers
    stand for what was typed (2.9999999 floor = 2).
 
++ and − add decimals and whole numbers up to 10^70 exactly and round once
+(10^20 + 0.1 − 10^20 − 0.1 = 0, 10^60 + 1 − 10^60 = 1); in any other sum a
+rest below 10⁻⁶⁰ of the larger operand is rounding noise and 0 (√2 + √3 −
+√2 − √3).
+
 Known and accepted limits: a value that differs from a short decimal only
-beyond its 60th significant digit counts as that decimal (1 + 10⁻⁶¹ ceil =
-1; (10^40 + 10⁻²⁵) mod 7 = 4); a value that is neither whole nor a short
-decimal and is very large next to the divisor can show wrong last digits,
-as in 0.6.4 (2^250 × 0.1 mod 7 = 4.400390625, true 4.4); a product of
-decimals between 2^255 and 2^256 is rounded to a whole number that may be
-off by one (8.9 × 10^76 mod 7 = 1, true 2, as in 0.6.4); a divisor that is
-no short decimal can leave the divisor instead of 0 (1 mod (1 ÷ 3) =
-0.333…, as in 0.6.4). A mod whose quotient needs more than 65536
-bits (about 10^19728) is "Invalid input". The rules depend only on the
-stored value, so a value restored from the session behaves the same. In DEG
-and GRAD the angle is reduced exactly modulo 360 / 400 before it is
-converted; RAD arguments are not reduced exactly.
+beyond its 60th significant digit counts as that decimal (1 + 10⁻⁶¹ ceil = 1
+and its ln 0; (10^40 + 10⁻²⁵) mod 7 = 4); a value that is neither whole nor a
+short decimal and is very large next to the divisor can show wrong last
+digits, as in 0.6.4 (2^250 × 0.1 mod 7 = 4.400390625, true 4.4); a product of
+decimals between 2^255 and 2^256 is rounded to a whole number that may be off
+by one (8.9 × 10^76 mod 7 = 1, true 2, as in 0.6.4); a divisor that is no
+short decimal can leave the divisor instead of 0 (1 mod (1 ÷ 3) = 0.333…, as
+in 0.6.4). A mod whose quotient needs more than 65536 bits (about 10^19728) is
+"Invalid input". The rules depend only on the stored value, so a value
+restored from the session behaves the same. In DEG and GRAD the angle is
+reduced exactly modulo 360 / 400 before it is converted. In RAD the sine of a
+whole number below 2^256 is right to the last digit (sin 10^65 = −0.638973…);
+of any other value a sine or cosine below 10⁻⁷⁵ of the angle is rounding noise
+and 0 (sin(π × 10^60)), from 10^73 on such an angle is "Invalid input", and
+from 2^256 on every angle is.
 
 The clear key (since 0.7.0) follows Windows's IsInputEmpty, as on the
 Programmer page (`CalcEngine::inputEmpty`): it reads CE while the last
@@ -1521,16 +1653,24 @@ digits not valid in it are in `disabledCommands`. Properties `hex`, `dec`,
 `oct`, `bin` (grouped: hex/bin in groups of 4 with spaces, dec with commas,
 oct in groups of 3) are always all visible. `bits` (QVariantList of
 `wordSize` bools, index 0 = least significant) for the bit-toggling keypad,
-`toggleBit(int)`. Precedence like Windows programmer mode. Commands: digits
-`0`–`9`, `A`–`F`, `+ - * /` (integer division truncating toward zero), `mod`
-(the % key), `and or xor not nand nor`, `lsh rsh` (Windows: Lsh/Rsh, binary
-operators: `5 lsh 2 =` → 20), `negate`, `(`, `)`, `CE`, `C`, `back`, `=`.
-`shiftMode`: "arithmetic" (default), "logical", "rotate" (circular),
+`toggleBit(int)`. A switch to a larger word keeps the sign of every number
+of the calculation and of the memory, not only of the one shown (0.17.0, a
+deliberate step away from the port of the Windows code): −100 + in DWORD,
+then QWORD 50 = gives −50, and a −5 stored in DWORD is −5 after a restart,
+which begins in QWORD. The line above shows its numbers in the new word size
+at once: FF + in BYTE reads FFFFFFFFFFFFFFFF + in QWORD, 200 + reads −56 + in
+BYTE (Windows leaves them, so that "FF + 1 =" shows 0); back in the larger
+size they are what was typed. Precedence like Windows programmer mode; brackets nest
+25 deep as in Scientific, and a key that would need more is refused. Commands:
+digits `0`–`9`, `A`–`F`, `+ - * /` (integer division truncating toward zero),
+`mod` (the % key), `and or xor not nand nor`, `lsh rsh` (Windows: Lsh/Rsh,
+binary operators: `5 lsh 2 =` → 20), `negate`, `(`, `)`, `CE`, `C`, `back`,
+`=`. `shiftMode`: "arithmetic" (default), "logical", "rotate" (circular),
 "rotatecarry" (rotate through carry). In the rotate modes the shift keys are
 RoL/RoR and, as in Windows, unary: they rotate the shown value by one bit at
-once (`5 RoL` → 10, expression `RoL(5)`). Division by zero → "Cannot divide
-by zero". Memory as above (own list). The clear key reads CE or C by
-Windows's IsInputEmpty. Keys: see "Keyboard map".
+once (`5 RoL` → 10, expression `RoL(5)`). Division by zero → "Cannot divide by
+zero". Memory as above (own list). The clear key reads CE or C by Windows's
+IsInputEmpty. Keys: see "Keyboard map".
 
 ## Converter (Converter)
 
@@ -1567,7 +1707,10 @@ typing after a click there would.
 Paste (Ctrl+V; since 0.7.0) reads the clipboard with the same number rule as
 Scientific (`NumberText::plain`): "1.234,56" and "1,234.56" are 1234.56,
 "1,234,567" and "1.000.000" group thousands, a single separator is the
-decimal sign ("2,5" = 2.5, "1,234" = 1.234; so "1,000" is 1). An exponent is
+decimal sign ("2,5" = 2.5, "1,234" = 1.234; so "1,000" is 1). Only in a
+currency without decimals (yen, won) does a single separator before exactly
+three digits group thousands (since 0.17.0: "¥1,500" is 1,500 yen, not 1;
+"0,500" is still a decimal). An exponent is
 written out ("1.5e3" = 1500, "25e-2" = 0.25) only when the number then fits
 the 15-digit input ("1e15" is refused). A minus is accepted only where
 negative values are allowed (Temperature). A currency sign must name the
@@ -1645,7 +1788,8 @@ calculates; calc calculates its line like a typed one.
   German or English, are numbers too and become placeholders the same way:
   "zwei mal dreißig" goes out as "N1 mal N2", "zweihundertdreiundzwanzig
   Euro plus 5" as "N1 Euro plus N2", "twenty-three percent of 80" as "N1
-  percent of N2" (compounds and "zweieinhalb" included); the placeholder
+  percent of N2" (compounds, "zweieinhalb" and, since 0.17.0, "eineinhalb"
+  and "anderthalb" included); the placeholder
   stands for the numeral (30, 223, 23) and is checked like a typed one. A
   count ends its number: "dreimal fünf Euro" goes as "N1mal N2 Euro" (3
   and 5); "zweieinhalb tausend" is one number, N1 = 2500; a minus glued to
@@ -1661,6 +1805,14 @@ calculates; calc calculates its line like a typed one.
   on its own: a number word beside one ("halb drei fünf Euro", "ein paar
   hundert fünf Euro") or glued to a sign ("dreimal/2 Euro") keeps the
   line home, and the names of the notepad. (0.6.0 to 0.7.0 sent number words as typed.)
+  Since 0.17.0 the same holds for number words in capitals ("FÜNFHUNDERT
+  EURO") and for those with a capital inside a sentence: above twelve
+  always ("Achthundert Euro"), up to twelve only right before a unit, a
+  currency or a percent ("Vier Stunden", but "eine Vier in Mathe"). A
+  number typed with its thousands apart ("12 500 €", see FreeText) is one
+  placeholder and goes back into the answer as 12500; groups of three digits
+  calc does not read as one number ("10 000,500", "12  500") keep the line
+  home.
   Other words go as typed, and so do the unit spellings with a digit
   m2, m3, km2, cm2, cm3, mm2, mm3, dm2, dm3 and CO2, in any case and
   wherever they stand ("BMW M3" too); "²" and "³" go out only directly after
@@ -1786,7 +1938,9 @@ calculates; calc calculates its line like a typed one.
   positionToRectangle(cursorPosition), asked again whenever the text may
   rewrap: Qt's TextEdit does not signal a new cursorRectangle after a
   rewrap, and the style's cursor stayed behind until the next key.
-- **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
+- **Failures:** no key, key not accepted (401), offline, OpenRouter limit
+  (402, and since 0.17.0 a 403 that speaks of a limit, the key's own; any
+  other 403 shows its reason, "AI error 403: …"),
   too slow, a broken answer, no provider list: the line stays "not
   understood (reason)" with the detail ("AI error 404: No endpoints found …",
   "AI error: no allowed providers"); the same wording is not asked again in
@@ -1814,7 +1968,19 @@ calculates; calc calculates its line like a typed one.
   (`secret-tool store --label='Calc OpenRouter key' app calc key openrouter`
   stores the same), entered in the settings dialog (hidden field), never in
   a file, never shown. Enter in the empty field does nothing; only "Remove
-  key" removes it (`Notepad::removeAiKey`). After "too many requests" (429)
+  key" removes it (`Notepad::removeAiKey`). Since 0.17.0 the keyring is
+  looked in from another thread, because a locked one answers only once the
+  user has unlocked it (`Notepad::KeyStore::MayBlock`): typing and the
+  window go on, a line that needs the key shows "asking the AI…" and goes
+  out when the key is there, and the settings say "asking the keyring…".
+  The key is looked up again before each line goes out and when the settings
+  open, so a key removed in another window (or with `secret-tool`) is not
+  used again and one saved there is found. A line that went without a key is
+  asked about once a key is found, but looks for one again only after it was
+  typed in. Saving and removing a key still wait for the keyring. Quitting
+  does not wait for it. A line that is gone or being typed again by the time
+  it could be sent (the certificates are read before the first request) is
+  not sent, nor sent a second time. After "too many requests" (429)
   calc tries once more after a second, only for that same request.
 - **Settings dialog:** it takes the keyboard when it shows: Esc closes it,
   typing and Ctrl+V go into the key field only, the window's shortcuts
@@ -1864,7 +2030,9 @@ The date picker's header reads « ‹ Month Year › » (since 0.7.0). « and »
 step a year, ‹ and › a month. Clicking the title shows a page of 20 years to
 pick from, where ‹ and › step 20 years and « and » 100 years. Every step
 stops at the allowed range. Clicking a year shows that month of the chosen
-year. The picker always opens in the month view.
+year. The picker always opens in the month view. The day the keys act on
+goes along with every step made with the mouse (0.17.0; a day the month does
+not have becomes its last), so Enter picks in the month shown.
 
 Date calculation has no keys of its own (`DateCalc::handleKey` takes none):
 dates are picked with the mouse or, since 0.8.0, with the keyboard through
@@ -1967,7 +2135,9 @@ end in %). One rule more than elsewhere: a single `.` or `,` before exactly
 three digits ("200.000", "1,250") is thousands in one convention and a
 decimal in the other, and a wrong guess here is a wrong loan, so it is
 refused: "“200.000” is unclear: type 200000 or 200" (what it says to type
-is always read: "1.234" gets "type 1234 or 1.2340"). Only an amount can be
+is always read: "1.234" gets "type 1234 or 1.2340"), with any kind of space
+and currency signs around it ("200.000 €" from a web page has a no-break
+space). Only an amount can be
 unclear: a rate and years are at most 100, so there the separator can only
 be a decimal ("3.125" % and "7,250" years are read as such). Limits: amounts 0 …
 1e15, rate 0 … 100 %, years more than 0 and at most 100, a term, savings
@@ -2033,7 +2203,7 @@ the answer with the keyboard, Esc keeps the window; nothing typed reaches the
 number behind it. It also keeps the keyboard over the AI settings, and Esc
 answers it first (R12).
 F6 in the notepad with no question open (audit, package C) moves the keyboard
-to the info bar's buttons ("Use AI line", "ask again", the remembered-answer
+to the info bar's buttons ("AI ✓", "ask again", the remembered-answer
 buttons); Esc or F6 goes back to the text. The sheet menu (F10) ends with "Go
 to the calculations": it puts the keyboard on the calculation list under the
 keypads, where ↑ ↓ Home End choose, the Menu key or Shift+F10 opens Copy and
@@ -2046,12 +2216,20 @@ current entry), the converter's unit lists, and on the date page the date
 fields, the calculation choice, Add/Subtract and the Years/Months/Days
 lists. The stop with the keyboard has an accent frame. Every key goes to
 the window's key handler first, so typed digits still reach the display.
-A unit list: the arrows choose, Space or Enter opens it. A date field,
-closed: ↑ a day later, ↓ a day earlier, Space or Enter opens the
+A unit list: the arrows choose, Space or Enter opens it, Tab and Shift+Tab
+close the open one with nothing chosen and go on (0.17.0). Characters typed
+within a second of each other look for an entry together (0.17.0: "12" in
+Years is 12, "mi" in a unit list Miles; before, each one alone, so 12 set 2).
+A date field, closed: ↑ a day later, ↓ a day earlier, Space or Enter opens the
 calendar; open: the arrows move a day or a week, PgUp/PgDn a month
 (Shift: a year), Home/End to the first or last day of the month, Space or
 Enter picks. Add/Subtract: ← and → choose. A click on a unit list never
 gives it the keyboard.
+Something no longer shown never keeps the keyboard (0.17.0): when the bit
+keypad, a date field, a list, "Update rates" or the side pane goes (another
+choice, another mode or tab, a narrower window), it goes back to where
+typing goes, so Enter is "=" again and Delete deletes nothing unseen. The
+same holds for a stop or an answer (F6) behind the history or memory sheet.
 Since the audit of 07.12.2026 (R23) Programmer has Tab stops too: the menu
 button, "Full keypad", "Bit toggling keypad", "Bit shift" and, while shown,
 the bits as one stop. Space or Enter presses a key (Enter there is no "=";
@@ -2061,7 +2239,8 @@ the four modes, Space or Enter picks the one reached, Esc closes it with
 nothing chosen and Tab closes it and goes on. On the bits ← is the next bit
 up, → the next down, ↑ sixteen bits up, ↓ sixteen down (as they are laid
 out; never past bit 0 or the word size); Space or Enter toggles the bit
-reached, which has the accent frame. The converter's "Update rates"
+reached, which has the accent frame and is still the one reached when the
+keypad comes back. The converter's "Update rates"
 (Currency) is a stop too (R44); Space or Enter fetches.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
@@ -2194,7 +2373,9 @@ tests switch accessibility on the way a reader does and record Qt's events
     every mode" (R36); their menu is named "Calculation" (R45).
   - Text from the AI, a server or a file name is shown as text, never as
     markup: the reading under the notepad, the status lines, the tooltips
-    of tabs and AI notes (R01, R02, R13). The kind on the marked
+    of tabs and AI notes (R01, R02, R13); since 0.17.0 also a notepad line
+    in the history and above the number, the captions of keys and the
+    tooltip of "AI ✓". The kind on the marked
     suggestion is in the text colour (R50).
 - **Audit 07.12.2026, package D**: Programmer says "Display is …" only for a
   line closed by "=" (its expression ends with "="; the engine also finishes
@@ -2225,7 +2406,11 @@ tests switch accessibility on the way a reader does and record Qt's events
 
 Windows 11 Calculator layout, drawn in Omarchy's style: background
 `theme.background`, text `theme.foreground`, font `theme.fontFamily`
-(JetBrains Mono via fontconfig), keys like Omarchy shell controls
+(JetBrains Mono via fontconfig). A theme without Omarchy's names for its
+colours (only the terminal's, as older ones) is read by the rule of
+`omarchy-theme-color` (since 0.17.0): light or dark by `mode`, `theme_type`,
+a file `light.mode` or the background's brightness, menus on the theme's own
+background, `color8` as its grey. Keys like Omarchy shell controls
 (fill `theme.controlColor` at `theme.normalFillAlpha`, 1px border
 `theme.borderColor` at `theme.normalBorderAlpha`, hover/pressed alphas from
 the theme), digit keys slightly stronger fill than function keys, `=` in
@@ -2280,7 +2465,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.16.0"). "Everywhere" names F10 since 0.12.1;
+(Qt's application version, "Calc 0.17.0"). "Everywhere" names F10 since 0.12.1;
 Standard names Ctrl+O, dates and `calc --eval`/`--quick`, Scientific F / Shift+F
 since 0.13.0.
 

@@ -91,6 +91,14 @@ bool isUnaryOpCode(int op)
 
 bool isDigitOpCode(int op) { return inRange(op, IDC_0, IDC_F); }
 
+// Whether a "(" after this key follows a number, so that "5(" means "5 × (";
+// ±, MR and the bit keys leave one too (see CalcEngine's endsANumber).
+bool endsANumber(int op)
+{
+    return isDigitOpCode(op) || isUnaryOpCode(op) || op == IDC_PNT || op == IDC_CLOSEP || op == IDC_SIGN
+        || op == IDC_RECALL || inRange(op, IDC_BINEDITSTART, IDC_BINEDITEND);
+}
+
 // Commands that change a setting rather than the calculation; they do not
 // count as "the last command" for the state machine.
 bool isGuiSettingOpCode(int op)
@@ -790,12 +798,25 @@ void ProgrammerEngine::processCommandWorker(int op)
             displayNum();
         }
     } else if (isDigitOpCode(op) || op == IDC_PNT) {
+        // A digit the radix does not have changes nothing.
+        if (isDigitOpCode(op) && op - IDC_0 >= m_radix) {
+            handleErrorCommand(op);
+            return;
+        }
+        if (m_nLastCom == IDC_CLOSEP) {
+            // "(8)2" means "(8) × 2". It is the × key, as for "2(", so what
+            // waits before the bracket keeps its place: 1 + (2) 3 = is 7. The
+            // ")" has just given back a place on the precedence stack, so ×
+            // always finds one.
+            processCommand(IDC_MUL);
+            if (m_bError)
+                return;
+            m_nLastCom = IDC_MUL;
+            m_nTempCom = op;
+        }
         m_bRecord = true;
         m_input.clear();
-        // "(8)2" goes on as an implicit multiplication instead of starting a
-        // new expression.
-        if (m_nLastCom != IDC_CLOSEP)
-            checkAndAddLastBinOpToHistory();
+        checkAndAddLastBinOpToHistory();
     }
 
     if (isDigitOpCode(op)) {
@@ -808,28 +829,13 @@ void ProgrammerEngine::processCommandWorker(int op)
             handleErrorCommand(op);
             return;
         }
-        if (m_nLastCom == IDC_CLOSEP) {
-            // A digit right after ")" multiplies: "(2+3)4" is (2+3) × 4.
-            m_nOpCode = IDC_MUL;
-            m_lastVal = m_currentVal;
-            m_holdVal = 0;
-            m_bNoPrevEqu = true;
-            if (!operandAddedToHistory()) {
-                addOpenBraceToHistory();
-                addOperandToHistory(m_numberString, m_currentVal);
-                addCloseBraceToHistory();
-            }
-            addBinaryOpToHistory(m_nOpCode);
-            m_bChangeOp = true;
-            m_nPrevOpCode = 0;
-            while (m_precedenceOpCount > 0) {
-                --m_precedenceOpCount;
-                m_nPrecOp[m_precedenceOpCount] = 0;
-            }
-        }
         displayNum();
         return;
     }
+
+    // An operator that has to park the one waiting takes a place on the
+    // precedence stack.
+    const auto needsPlace = [this](int next) { return m_bChangeOp && precedenceOf(next) > precedenceOf(m_nOpCode); };
 
     if (isBinOpCode(op)) {
         // Pressing another operator right after one replaces it.
@@ -846,6 +852,13 @@ void ProgrammerEngine::processCommandWorker(int op)
                 }
             }
             changeLastBinaryOp(m_nOpCode, precedenceInversionToHigher);
+            return;
+        }
+
+        // An operator that would need one more place on a full precedence
+        // stack is refused as a whole, as in CalcEngine.
+        if (needsPlace(op) && m_precedenceOpCount >= MaxPrecedenceDepth) {
+            handleErrorCommand(op);
             return;
         }
 
@@ -954,10 +967,14 @@ void ProgrammerEngine::processCommandWorker(int op)
         while (m_openParenCount > 0) {
             if (m_bError)
                 break;
+            const int before = m_openParenCount;
             m_nTempCom = m_nLastCom;
             processCommand(IDC_CLOSEP);
             m_nLastCom = m_nTempCom;
             m_nTempCom = op;
+            // A refused ")" must not keep "=" here forever.
+            if (m_openParenCount == before)
+                break;
         }
         if (!m_bNoPrevEqu)
             m_lastVal = m_currentVal;
@@ -986,15 +1003,20 @@ void ProgrammerEngine::processCommandWorker(int op)
         break;
 
     case IDC_OPENP:
-    case IDC_CLOSEP:
+    case IDC_CLOSEP: {
+        // "5(" means "5 × (".
+        const bool times = op == IDC_OPENP && endsANumber(m_nLastCom);
+        // Only "(" needs a place on the precedence stack (its mark), and one
+        // more when its × parks an operator; ")" only takes from it, so a
+        // full stack never refuses it.
         if ((m_openParenCount >= MaxPrecedenceDepth && op == IDC_OPENP) || (!m_openParenCount && op != IDC_OPENP)
-            || (m_precedenceOpCount >= MaxPrecedenceDepth && m_nPrecOp[m_precedenceOpCount - 1] != 0)) {
+            || (op == IDC_OPENP
+                && m_precedenceOpCount + (times && needsPlace(IDC_MUL) ? 1 : 0) >= MaxPrecedenceDepth)) {
             handleErrorCommand(op);
             break;
         }
         if (op == IDC_OPENP) {
-            // "5(" means "5 × (".
-            if (isDigitOpCode(m_nLastCom) || isUnaryOpCode(m_nLastCom) || m_nLastCom == IDC_PNT || m_nLastCom == IDC_CLOSEP)
+            if (times)
                 processCommand(IDC_MUL);
             checkAndAddLastBinOpToHistory();
             addOpenBraceToHistory();
@@ -1036,6 +1058,7 @@ void ProgrammerEngine::processCommandWorker(int op)
         if (!m_bError)
             displayNum();
         break;
+    }
 
     case IDM_HEX:
     case IDM_DEC:
@@ -1057,13 +1080,18 @@ void ProgrammerEngine::processCommandWorker(int op)
         }
         static const int widths[] = {64, 32, 16, 8};
         setRadixAndWidth(-1, widths[op - IDM_QWORD]);
+        // The line shows its numbers as they count now: FF of a BYTE is
+        // FFFF FFFF FFFF FFFF in QWORD, 200 is −56 in BYTE. (Windows leaves
+        // them, and "FF + 1 =" shows 0.)
+        updateHistoryExpression();
         break;
     }
 
     case IDC_SIGN:
         if (m_bRecord) {
             // Typing in decimal: the sign belongs to the number being typed.
-            if (tryToggleSign())
+            // Without one it is as if the key had not been pressed.
+            if (!m_input.isEmpty() && tryToggleSign())
                 displayNum();
             else
                 handleErrorCommand(op);
@@ -1079,22 +1107,24 @@ void ProgrammerEngine::processCommandWorker(int op)
         break;
 
     case IDC_RECALL:
-        m_currentVal = m_memoryValue & mask();
+        // A finished NOT(5) or (2 + 3) becomes its entry with its own value
+        // first, as in CalcEngine.
         checkAndAddLastBinOpToHistory();
+        m_currentVal = m_memoryValue;
         displayNum();
         break;
 
     case IDC_MPLUS:
-        m_memoryValue = (m_memoryValue + m_currentVal) & mask();
+        m_memoryValue = signExtended(m_memoryValue + m_currentVal);
         break;
 
     case IDC_MMINUS:
-        m_memoryValue = (m_memoryValue - m_currentVal) & mask();
+        m_memoryValue = signExtended(m_memoryValue - m_currentVal);
         break;
 
     case IDC_STORE:
     case IDC_MCLEAR:
-        m_memoryValue = op == IDC_STORE ? (m_currentVal & mask()) : 0;
+        m_memoryValue = op == IDC_STORE ? signExtended(m_currentVal) : 0;
         break;
 
     default:
@@ -1144,8 +1174,11 @@ void ProgrammerEngine::checkAndAddLastBinOpToHistory(bool addToHistory)
             removeLastOperandFromHistory();
     } else if (operandAddedToHistory() && !m_bError) {
         if ((isUnaryOpCode(m_nLastCom) || m_nLastCom == IDC_SIGN || m_nLastCom == IDC_CLOSEP) && m_openParenCount == 0) {
-            if (addToHistory)
+            if (addToHistory) {
                 completeHistoryLine();
+                // "NOT(5)" goes with its number when a new one starts.
+                clearExpressionDisplay();
+            }
         } else {
             removeLastOperandFromHistory();
         }
@@ -1160,8 +1193,11 @@ void ProgrammerEngine::displayNum()
             + (m_input.isEmpty() ? QStringLiteral("0") : m_input.digits);
     } else {
         // Integer mode truncates every result to the word size here, so
-        // 5 ÷ 2 × 2 gives 4.
-        m_currentVal &= mask();
+        // 5 ÷ 2 × 2 gives 4. The value is held sign-extended to 64 bits, and
+        // so is every number taken from it (the first operand, the operand
+        // "=" repeats, what waits before a bracket, the memory): the −100 of
+        // "−100 +" is still −100 after a switch to a larger word.
+        m_currentVal = signExtended(m_currentVal);
         m_numberString = valueString(m_currentVal, m_radix);
     }
     m_primaryText = groupDigits(m_numberString, m_radix);
@@ -1191,14 +1227,11 @@ void ProgrammerEngine::setRadixAndWidth(int radix, int bits)
     // A negative value keeps its sign across a word size change: -1 in BYTE
     // (FF) becomes -1 in QWORD (FFFF FFFF FFFF FFFF), so the old top bit is
     // extended before the new width truncates.
-    quint64 value = m_currentVal & mask();
-    if (isNegative(value))
-        value |= ~mask();
+    m_currentVal = signExtended(m_currentVal);
     if (radix > 0)
         m_radix = radix;
     if (bits > 0)
         m_wordBits = bits;
-    m_currentVal = value & mask();
     displayNum();
 }
 
@@ -1693,6 +1726,11 @@ bool ProgrammerEngine::isNegative(quint64 value) const
     return (value >> (m_wordBits - 1)) & 1;
 }
 
+quint64 ProgrammerEngine::signExtended(quint64 value) const
+{
+    return isNegative(value) ? value | ~mask() : value & mask();
+}
+
 // CCalcEngine::GetStringForDisplay: signed in decimal, the bare two's
 // complement bit pattern in the other radixes, upper-case, no grouping.
 QString ProgrammerEngine::valueString(quint64 value, int radix) const
@@ -1824,8 +1862,9 @@ void ProgrammerEngine::restoreState(const QJsonObject &state)
             break;
         bool ok = false;
         const quint64 value = item.toString().toULongLong(&ok, 16);
+        // Kept whole: valueString() cuts it to the word size shown.
         if (ok)
-            m_memoryItems.append(value & mask());
+            m_memoryItems.append(value);
     }
     // Taking the saved state back is no change worth saving again.
     ++m_stateRevision;

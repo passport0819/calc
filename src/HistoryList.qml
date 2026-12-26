@@ -235,6 +235,8 @@ Item {
                         anchors.right: parent.right
                         anchors.top: parent.top
                         text: row.modelData.expression
+                        // A notepad line as typed, "<b>" and all.
+                        textFormat: Text.PlainText
                         color: theme.muted
                         font.pixelSize: Math.round(theme.fontSize * 1.05)
                         horizontalAlignment: Text.AlignRight
@@ -248,6 +250,7 @@ Item {
                         anchors.topMargin: 2
                         height: Math.round(theme.fontSize * 2.2)
                         text: row.modelData.result
+                        textFormat: Text.PlainText
                         color: theme.foreground
                         font.pixelSize: Math.round(theme.fontSize * 1.8)
                         font.weight: Font.DemiBold
@@ -304,7 +307,7 @@ Item {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "historyMenuDelete"
             text: qsTr("Delete")
             onTriggered: {

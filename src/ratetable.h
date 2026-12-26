@@ -64,7 +64,7 @@ public:
     const Rate *find(const QString &code) const;
 
     QDate date(Source source) const { return source == Ecb ? m_ecb.date : m_market.date; }
-    bool loading() const { return m_ecb.reply || m_market.reply; }
+    bool loading() const { return m_ecb.busy() || m_market.busy(); }
     // True when a fetch failed the last time, or when the table shows the
     // rates that ship with libqalculate because nothing was ever fetched.
     bool offline() const;
@@ -135,6 +135,9 @@ private:
         bool failed = false;
         QHash<QString, QString> rates; // code -> number as sent
         QNetworkReply *reply = nullptr;
+        // The request goes out as soon as the certificates are read (Tls).
+        bool waiting = false;
+        bool busy() const { return reply || waiting; }
     };
 
     bool parseEcb(const QByteArray &json, Feed &feed) const;

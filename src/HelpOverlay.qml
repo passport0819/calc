@@ -20,6 +20,10 @@ Popup {
     x: parent ? (parent.width - width) / 2 : 0
     y: parent ? (parent.height - height) / 2 : 0
     Material.roundedScale: theme.radius
+    // The list (some 250 texts) is made when the help is first opened, not
+    // at every start of calc (0.17.0); from then on it stays.
+    property bool built: false
+    onAboutToShow: built = true
 
     background: Rectangle {
         color: theme.surface
@@ -56,7 +60,7 @@ Popup {
             [qsTr("Right-click"), qsTr("On a result: copy it, or pick another way or unit to show it in; it is written into the line")],
             ["Menu / Shift+F10", qsTr("The same menu for the result of the line with the cursor")],
             ["F6", qsTr("When calc asks what something means: to the answers under the notepad; ← → or Tab choose, Enter or Space answers (and ticks “always”), Esc or F6 goes back to the text")],
-            ["F6", qsTr("With no question open: to the buttons of the info bar above the notepad (Use AI line, ask again, remembered answers); Esc or F6 goes back")],
+            ["F6", qsTr("With no question open: to the buttons under the notepad (AI ✓, ask again, remembered answers); Esc or F6 goes back")],
             ["⋯", qsTr("Above the notepad: copy it with its results, save it as text, Markdown or CSV, save all sheets in one Markdown file, open a file, insert a formula template (price per unit, VAT, tip, …), or reopen a closed sheet")],
             ["Ctrl+O", qsTr("Opens a text or Markdown file (up to 1 MiB) as a new sheet; results calc saved in it are left out. Its lines go to the AI only once you change them")],
             ["Ctrl+T / Ctrl+W", qsTr("New sheet / close the sheet (asks first when it has text); double-click a tab to rename it")],
@@ -217,7 +221,7 @@ Popup {
             }
 
             Repeater {
-                model: help.sections
+                model: help.built ? help.sections : []
                 Column {
                     required property var modelData
                     width: column.width

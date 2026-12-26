@@ -320,6 +320,10 @@ private slots:
         QVERIFY2(after.contains(text) && after.contains("Input unit"), qPrintable(after + " / " + text));
         press(Qt::Key_Escape);
         QTRY_VERIFY(!overlayBusy());
+        // The keyboard goes back to the drop-down from the event loop
+        // (PopupKeys.giveBack), so only after that somewhere else.
+        settle();
+        QCOMPARE(focusName(), QString("key_unit0"));
         unfocus();
     }
 

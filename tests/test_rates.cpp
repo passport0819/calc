@@ -12,6 +12,8 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 
+#include <sys/stat.h>
+
 #include <algorithm>
 
 #include "calcengine.h"
@@ -1310,6 +1312,32 @@ private slots:
         other.setFromUnit(indexOf("EUR"));
         other.setToUnit(indexOf("USD"));
         QCOMPARE(other.ratesStatus(), QString());
+    }
+
+    // 0.17.0: at a start with the rates of the last one, the files for
+    // libqalculate stay as they are; new rates are written.
+    void sameRatesAreNotWrittenAgain() {
+        QTemporaryDir dir;
+        const auto inode = [&dir](const char *name) {
+            struct stat info {};
+            const QString path = dir.filePath(QStringLiteral("qalculate/") + QLatin1String(name));
+            return ::stat(QFile::encodeName(path).constData(), &info) == 0 ? qint64(info.st_ino) : qint64(-1);
+        };
+        const QDateTime now = QDateTime::currentDateTimeUtc();
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-13", now, {{"USD", 1.25}, {"CHF", 0.94}}));
+        { RateTable table(dir.path(), {}, {}, {}, RateTable::StartLater); }
+        const qint64 xml = inode("eurofxref-daily.xml"), json = inode("rates.json");
+        QVERIFY(xml > 0);
+        QVERIFY(json > 0);
+        { RateTable table(dir.path(), {}, {}, {}, RateTable::StartLater); }
+        QCOMPARE(inode("eurofxref-daily.xml"), xml);
+        QCOMPARE(inode("rates.json"), json);
+        writeFile(dir.filePath("rates.json"), ecbJson("2026-11-13", now, {{"USD", 1.5}, {"CHF", 0.94}}));
+        RateTable table(dir.path(), {}, {}, {}, RateTable::StartLater);
+        QFile file(dir.filePath("qalculate/rates.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(file.readAll().contains("\"usd\": 1.5"));
+        QCOMPARE(Qalc::instance().evaluate("3 USD to EUR").text, QString("2 €"));
     }
 };
 

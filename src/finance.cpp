@@ -184,8 +184,11 @@ Finance::Reading Finance::read(const QString &text, bool percent, bool thousands
     // One separator before exactly three digits: thousands or a decimal?
     // Only where a thousand could stand at all; elsewhere it is the decimal
     // NumberText::plain reads a lone separator as.
+    // The currency signs and every kind of space around the number (web
+    // pages write "200.000 €" with a no-break one) as plain() drops them.
     static const QRegularExpression unclear(
-        QStringLiteral("^[-+\\x{2212}]?[€$£¥]?\\s*[1-9][0-9]{0,2}[.,][0-9]{3}\\s*[€$£¥]?$"));
+        QStringLiteral("^[€$£¥\\s]*[-+\\x{2212}]?[€$£¥\\s]*[1-9][0-9]{0,2}[.,][0-9]{3}[€$£¥\\s]*$"),
+        QRegularExpression::UseUnicodePropertiesOption);
     if (thousands && unclear.match(t).hasMatch()) {
         reading.state = Unclear;
         return reading;
@@ -206,7 +209,7 @@ namespace {
 
 // "“200.000” is unclear: type 200000 or 200".
 QString unclearReason(const QString &text) {
-    static const QRegularExpression parts(QStringLiteral("([-\\x{2212}]?)[^0-9]*([0-9]+)[.,]([0-9]{3})"));
+    static const QRegularExpression parts(QStringLiteral("^[^-\\x{2212}0-9]*([-\\x{2212}]?)[^0-9]*([0-9]+)[.,]([0-9]{3})"));
     const QRegularExpressionMatch m = parts.match(text);
     const QString sign = m.captured(1).isEmpty() ? QString() : QStringLiteral("-");
     const QString whole = sign + m.captured(2) + m.captured(3);

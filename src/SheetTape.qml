@@ -63,6 +63,32 @@ Rectangle {
         entryList.currentIndex = entryList.count - 1
         entryKeys.open()
         entryKeysItem.forceActiveFocus()
+        keepEntry()
+    }
+    // The list is built anew with every change, which sends its mark to the
+    // oldest entry: while the keyboard is on an entry the mark goes back to
+    // that one. New calculations come in below it; in a full sheet the oldest
+    // goes and the entry moves up by one. When it was deleted, the next takes
+    // its place.
+    property int keptIndex: -1
+    property string keptEntry: ""
+    function entryKey(index) {
+        const entry = tape.list ? tape.list.entries[index] : undefined
+        return entry !== undefined ? JSON.stringify(entry) : ""
+    }
+    function keepEntry() {
+        keptIndex = entryList.currentIndex
+        keptEntry = entryKey(keptIndex)
+    }
+    function followEntry() {
+        if (!entryKeys.visible || entryList.count === 0 || keptIndex < 0)
+            return
+        let at = Math.min(keptIndex, entryList.count - 1)
+        if (at > 0 && entryKey(at) !== keptEntry && entryKey(at - 1) === keptEntry)
+            at -= 1
+        entryList.currentIndex = at
+        entryList.positionViewAtIndex(at, ListView.Contain)
+        keepEntry()
     }
     function entryMenuByKeyboard() {
         const row = entryList.currentItem
@@ -128,6 +154,7 @@ Rectangle {
                         return
                     }
                     entryList.positionViewAtIndex(entryList.currentIndex, ListView.Contain)
+                    tape.keepEntry()
                     event.accepted = true
                 }
             }
@@ -153,9 +180,29 @@ Rectangle {
         FastWheel { view: entryList; row: tape.rowHeight }
         // The newest stays in view whenever the list changes.
         // (Not while the keyboard is on an entry: that one stays in view.)
-        onCountChanged: if (!entryKeys.visible) Qt.callLater(entryList.positionViewAtEnd)
-        Component.onCompleted: Qt.callLater(entryList.positionViewAtEnd)
-        onHeightChanged: Qt.callLater(entryList.positionViewAtEnd)
+        onCountChanged: if (!entryKeys.visible) Qt.callLater(entryList.showNewest)
+        onModelChanged: tape.followEntry()
+        Component.onCompleted: Qt.callLater(entryList.showNewest)
+        onHeightChanged: Qt.callLater(entryList.showNewest)
+        // In Date and Finance the entries wrap, so the width changes their
+        // heights (also when the page gets its final width).
+        onWidthChanged: if (tape.stacked) Qt.callLater(entryList.showNewest)
+        // The newest entry, or the one the keyboard is on.
+        function showNewest() {
+            if (entryKeys.visible) {
+                forceLayout()
+                positionViewAtIndex(currentIndex, ListView.Contain)
+                forceLayout()
+                positionViewAtIndex(currentIndex, ListView.Contain)
+                return
+            }
+            // The entries in view are laid out first, then those that came
+            // into view with the new place.
+            forceLayout()
+            positionViewAtEnd()
+            forceLayout()
+            positionViewAtEnd()
+        }
 
         delegate: Item {
             id: row
@@ -246,7 +293,7 @@ Rectangle {
             color: tape.bar && tape.bar.exportFailed ? theme.error : theme.muted
             font.pixelSize: Math.round(theme.fontSize * 0.95)
             elide: Text.ElideRight
-            onVisibleChanged: if (visible) Qt.callLater(entryList.positionViewAtEnd)
+            onVisibleChanged: if (visible) Qt.callLater(entryList.showNewest)
         }
     }
 
@@ -283,7 +330,7 @@ Rectangle {
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetEntryCopy"
             text: qsTr("Copy")
             onTriggered: {
@@ -291,7 +338,7 @@ Rectangle {
                     ApplicationWindow.window.copyToClipboard(tape.list.entryText(entryMenu.index))
             }
         }
-        MenuItem {
+        PlainMenuItem {
             objectName: "sheetEntryDelete"
             text: qsTr("Delete")
             onTriggered: {
@@ -302,6 +349,7 @@ Rectangle {
                         entryKeys.close()
                     else
                         entryList.currentIndex = Math.min(at, entryList.count - 1)
+                    tape.keepEntry()
                 }
             }
         }

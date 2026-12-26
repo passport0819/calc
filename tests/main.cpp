@@ -39,8 +39,10 @@ int main(int argc, char *argv[]) {
     Qalc::setRatesDir(rates.filePath("qalculate"));
     // The rates in the tests carry fixed dates (Nov 11 to 14, 2026); the day
     // they are judged from is fixed with them, so none of them is ever
-    // called outdated only because the calendar moved on.
-    RateTable::setToday(QDate(2026, 11, 13));
+    // called outdated only because the calendar moved on. Set before every
+    // class: they run in one process, and one that leaves another day behind
+    // would fail those after it.
+    const QDate today(2026, 11, 13);
     const QByteArray only = qgetenv("CALC_ONLY");
     int failed = 0;
     int ran = 0;
@@ -60,6 +62,7 @@ int main(int argc, char *argv[]) {
             std::vector<char *> pointers;
             for (QByteArray &arg : args)
                 pointers.push_back(arg.data());
+            RateTable::setToday(today);
             failed += QTest::qExec(test, int(pointers.size()), pointers.data()) != 0 ? 1 : 0;
             ++ran;
         }

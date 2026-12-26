@@ -5,6 +5,7 @@
 #include "real.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <limits>
@@ -18,6 +19,9 @@
 #include <QCoreApplication>
 #include <QFile>
 #include <QHash>
+#include <QSet>
+#include <QThread>
+#include <QThreadPool>
 
 #include <libqalculate/qalculate.h>
 
@@ -58,9 +62,17 @@ QString fromStd(const std::string &s) { return QString::fromStdString(s); }
 // The power of each unit in an amount as typed: L / km is {L: 1, m: −1}
 // (the prefix aside), 5 kWh × 0.32 €/kWh is {€: 1}.
 using UnitPowers = std::map<Unit *, int>;
-// A quotient typed: its unit powers, and whether it was divided by units
-// alone ("€/kWh", not "100 km / 8 L").
-using TypedQuotient = std::pair<UnitPowers, bool>;
+// A quotient typed: its unit powers, whether it was divided by units alone
+// ("€/kWh", not "100 km / 8 L"), and the prefix of each unit; none when one
+// unit was typed with two ("5 kWh / 200 Wh").
+struct TypedQuotient {
+    UnitPowers powers;
+    bool perUnit = false;
+    std::map<Unit *, Prefix *> prefixes;
+    bool operator==(const TypedQuotient &other) const {
+        return powers == other.powers && perUnit == other.perUnit && prefixes == other.prefixes;
+    }
+};
 
 // How temperatures of a scale (°C, °F) take part in an amount. One of them
 // makes it a temperature, one taken from another a difference; beside
@@ -79,6 +91,10 @@ struct Temperatures {
     // ("D = 30 °C − 20 °C"), or one it took part in: counted as one
     // temperature, but converted to no other scale and not to kelvins.
     bool heldDifference = false;
+    // The amount is the difference of two temperatures and nothing else
+    // ("30 °C − 20 °C", a name for it, a multiple of it): a number of
+    // degrees, with no temperature left in it ("Innen + D" has one).
+    bool pureDifference = false;
     // The first term of a sum is a negative temperature ("−(20 °C) + …").
     bool negatedFirst = false;
     bool any() const { return scales != 0 || subtracted || kelvins; }
@@ -125,6 +141,7 @@ struct TypedForm {
     std::vector<TypedQuotient> quotients;           // each quotient typed (€/kWh, 100 km / 8 L)
     bool rate = false;                              // a rate of one kind typed as units alone (mg/kg)
     bool plain = false;                             // one amount and nothing else (250 ct)
+    bool exchangeRates = false;                     // numbers and exchange rates typed, no amount (1.10 $/€)
 };
 
 // One entry per reference slot that holds a result: replaced when the slot
@@ -142,6 +159,20 @@ const TypedForm *typedFormOf(const MathStructure &m) {
     const auto found = typedForms().find(m.variable());
     return found != typedForms().end() ? &found->second : nullptr;
 }
+
+// A name that holds a difference of temperatures, and what it holds
+// meanwhile when a line needs the difference in kelvins.
+struct HeldDifference {
+    KnownVariable *variable;
+    MathStructure value;
+    TypedForm form;
+    void swap() {
+        const MathStructure now = variable->get();
+        variable->set(value);
+        value = now;
+        std::swap(typedForms()[variable], form);
+    }
+};
 
 // The value of a variable that is no notepad reference (a constant): it
 // holds no names, so it is walked like anything typed.
@@ -304,10 +335,13 @@ bool unitPowers(const MathStructure &m, UnitPowers &powers, bool sameUnits = fal
             return false;
         if (part.empty())
             return true;
-        if (!m[1].isNumber() || !m[1].number().isInteger() || !m[1].number().isLessThanOrEqualTo(1000)
-            || !m[1].number().isGreaterThanOrEqualTo(-1000))
+        // As typed, "^ -1" is the negative of 1.
+        const bool negated = m[1].isNegate() && m[1].size() == 1;
+        const MathStructure &power = negated ? m[1][0] : m[1];
+        if (!power.isNumber() || !power.number().isInteger() || !power.number().isLessThanOrEqualTo(1000)
+            || !power.number().isGreaterThanOrEqualTo(-1000))
             return false;
-        add(part, m[1].number().intValue());
+        add(part, negated ? -power.number().intValue() : power.number().intValue());
         return true;
     }
     case STRUCT_ADDITION:
@@ -360,8 +394,15 @@ void typedQuotients(const MathStructure &m, std::vector<TypedQuotient> &quotient
         for (const TypedQuotient &quotient : form->quotients)
             add(quotient);
     UnitPowers powers;
-    if (m.isDivision() && m.size() == 2 && unitPowers(m, powers) && !powers.empty())
-        add({powers, unitsOnly(m[1])});
+    if (m.isDivision() && m.size() == 2 && unitPowers(m, powers) && !powers.empty()) {
+        TypedQuotient quotient{powers, unitsOnly(m[1]), {}};
+        std::map<Unit *, std::set<Prefix *>> prefixes;
+        typedPrefixes(m, prefixes);
+        if (std::all_of(prefixes.begin(), prefixes.end(), [](const auto &unit) { return unit.second.size() == 1; }))
+            for (const auto &unit : prefixes)
+                quotient.prefixes[unit.first] = *unit.second.begin();
+        add(quotient);
+    }
     for (size_t i = 0; i < m.size(); ++i)
         typedQuotients(m[i], quotients);
 }
@@ -399,6 +440,33 @@ bool typedRate(const MathStructure &m) {
         if (typedRate(m[i]))
             return true;
     return false;
+}
+
+// Only numbers and exchange rates typed as money per one unit of another
+// currency ("1.10 $/€"), multiplied, divided or, of the same two currencies,
+// added: no rate of the table takes part, however they are combined. An
+// amount or a price among them ("5 € / 5 $", "20 €/h") makes it false.
+bool exchangeRatesAlone(const MathStructure &m) {
+    if (const TypedForm *form = typedFormOf(m))
+        return form->exchangeRates;
+    if (const MathStructure *value = constantValueOf(m))
+        return exchangeRatesAlone(*value);
+    if (m.isNumber())
+        return true;
+    if (m.isUnit() || m.isVariable())
+        return false;
+    UnitPowers powers;
+    if (m.isDivision() && m.size() == 2 && unitsOnly(m[1]) && unitPowers(m, powers, true) && powers.size() == 2) {
+        const auto one = powers.begin(), other = std::next(one);
+        if (one->first->isCurrency() && other->first->isCurrency() && one->second * other->second == -1)
+            return true;
+    }
+    if (m.isAddition() && !unitPowers(m, powers, true))
+        return false;
+    for (size_t i = 0; i < m.size(); ++i)
+        if (!exchangeRatesAlone(m[i]))
+            return false;
+    return m.size() > 0;
 }
 
 // Units of one kind left side by side in a calculated value, unadded or
@@ -510,6 +578,27 @@ bool plainAmount(const MathStructure &m) {
     return number.isNumber() && m[1].isUnit();
 }
 
+// A sum anywhere in a calculated value: its terms could not be added ("5 €
+// + 1", "(20 € + 5 km) × h^−1", "1 / (5 € + 3)"), or not yet, for the
+// prefixes kept ("(3 g + 500 mg) × kg^−1"). nullptr when there is none.
+const MathStructure *sumLeft(const MathStructure &value) {
+    if (value.isAddition())
+        return &value;
+    for (size_t i = 0; i < value.size(); ++i)
+        if (const MathStructure *sum = sumLeft(value[i]))
+            return sum;
+    return nullptr;
+}
+
+// The gray or the sievert somewhere in a value: libqalculate's unit for J/kg
+// and m²/s². calc shows no radiation dose (4.18 kJ/kg is a heating value).
+bool hasDose(const MathStructure &value) {
+    static Unit *const gray = CALCULATOR->getUnit("Gy"), *const sievert = CALCULATOR->getUnit("Sv");
+    std::set<Unit *> units;
+    collectUnits(value, units);
+    return (gray && units.count(gray)) || (sievert && units.count(sievert));
+}
+
 // The unit of an amount typed as a number and one unit ("20 °C", "−5 K"),
 // nullptr for anything else.
 Unit *typedAmountUnit(const MathStructure &m) {
@@ -599,6 +688,7 @@ Temperatures temperaturesIn(const MathStructure &m) {
             t.otherFactor = t.otherFactor || term.otherFactor;
             t.heldDifference = t.heldDifference || term.heldDifference;
         }
+        t.pureDifference = t.subtracted && std::abs(t.scales) < 1e-9 && !t.kelvins && !t.otherFactor && !t.heldDifference;
         return t;
     }
     if (m.isNegate() && m.size() == 1)
@@ -851,6 +941,45 @@ bool unitFactors(const MathStructure &m, std::vector<Factor> &factors, int times
     default:
         return false;
     }
+}
+
+// Rates of one unit in several prefixes added, as libqalculate leaves them
+// with the prefixes kept: "(3 g + 500 mg) × kg^−1".
+bool addedRates(const MathStructure &value) {
+    const MathStructure *sum = nullptr;
+    std::vector<Factor> factors;
+    if (!value.isMultiplication())
+        return false;
+    for (size_t i = 0; i < value.size(); ++i) {
+        if (value[i].isAddition() && !sum)
+            sum = &value[i];
+        else if (!unitFactors(value[i], factors))
+            return false;
+    }
+    if (!sum || factors.size() != 1 || factors[0].power != -1)
+        return false;
+    for (size_t i = 0; i < sum->size(); ++i) {
+        std::vector<Factor> term;
+        if (!unitFactors((*sum)[i], term) || term.size() != 1 || term[0].power != 1
+            || term[0].unit.unit() != factors[0].unit.unit())
+            return false;
+    }
+    return true;
+}
+
+// The units of the first rate of one unit in m ("3 g/kg": g and kg^−1), the
+// names in it replaced by what they hold. Empty when there is none.
+std::vector<Factor> firstRate(const MathStructure &m) {
+    std::vector<Factor> factors;
+    if (unitFactors(m, factors) && factors.size() == 2 && factors[0].unit.unit() == factors[1].unit.unit()
+        && std::abs(factors[0].power) == 1 && factors[0].power == -factors[1].power)
+        return factors;
+    for (size_t i = 0; i < m.size(); ++i) {
+        factors = firstRate(m[i]);
+        if (!factors.empty())
+            return factors;
+    }
+    return {};
 }
 
 // An amount of one unit ("700 g", "1 W"): that unit, nullptr otherwise.
@@ -1290,10 +1419,24 @@ int &timeLimit() {
     static int limit = Qalc::TimeoutMs;
     return limit;
 }
+bool s_readingOutOfTime = false;
+
+// What FreeText asks while it reads a line: at most TimeoutMs, less when
+// the limit is lower. False, with the mark set, when that was too short.
+bool calculateForReading(MathStructure &out, const std::string &expression, const EvaluationOptions &eo) {
+    const int ms = qMin(timeLimit(), Qalc::TimeoutMs);
+    // (libqalculate reads 0 as "do not wait".)
+    if (ms >= 1 && CALCULATOR->calculate(&out, expression, ms, eo))
+        return true;
+    s_readingOutOfTime = true;
+    return false;
+}
 } // namespace
 
 void Qalc::setTimeLimit(int ms) { timeLimit() = qMax(0, ms); }
 int Qalc::currentTimeLimit() { return timeLimit(); }
+void Qalc::setReadingOutOfTime(bool out) { s_readingOutOfTime = out; }
+bool Qalc::readingOutOfTime() { return s_readingOutOfTime; }
 
 struct Qalc::Private {
     EvaluationOptions eo;
@@ -1342,14 +1485,33 @@ struct Qalc::Private {
         return !stopped;
     }
 
-    // CALCULATOR->calculate() with the time that is left.
+    // CALCULATOR->calculate() with the time that is left. libqalculate
+    // works in a thread of its own and, given a time, looks once a
+    // millisecond whether that is done, longer than most lines take. So it
+    // is only started (0: no waiting) and waited for here: the first two
+    // milliseconds in short steps, then as libqalculate does.
     bool calculate(MathStructure &out, const std::string &expression, const EvaluationOptions &eo,
                    MathStructure *parsed = nullptr, MathStructure *target = nullptr) {
-        const int ms = remaining();
-        if (ms < 1 || !CALCULATOR->calculate(&out, expression, ms, eo, parsed, target)) {
+        int ms = remaining();
+        if (ms < 1 || !CALCULATOR->calculate(&out, expression, 0, eo, parsed, target)) {
             timedOut = true;
             return false;
         }
+        QElapsedTimer waited;
+        waited.start();
+        while (CALCULATOR->busy() && waited.nsecsElapsed() < 2000000)
+            QThread::usleep(20);
+        ms -= int(waited.elapsed());
+        for (; ms > 0 && CALCULATOR->busy(); --ms)
+            QThread::msleep(1);
+        if (CALCULATOR->busy()) {
+            if (!CALCULATOR->abort())
+                out.setAborted();
+            timedOut = true;
+            return false;
+        }
+        // What the other thread wrote before it said that it is done.
+        std::atomic_thread_fence(std::memory_order_acquire);
         return true;
     }
 
@@ -1444,10 +1606,20 @@ struct Qalc::Private {
         static const QRegularExpression under(QStringLiteral("\\((m?A|[kM]?W)·h\\)"));
         static const QRegularExpression hours(
             QStringLiteral("(?<![\\p{L}\\p{No}·/])(m?A|[kM]?W)·h(?![\\p{L}\\p{No}·^⁻])"));
-        text.replace(cent, QStringLiteral("ct"));
-        text.replace(pfund, QStringLiteral("Pfund"));
-        text.replace(under, QStringLiteral("\\1h"));
-        text.replace(hours, QStringLiteral("\\1h"));
+        // Most results have none of them; the plain search is the cheap part.
+        if (text.contains(QLatin1String("eurocent")))
+            text.replace(cent, QStringLiteral("ct"));
+        if (text.contains(QLatin1String("pfund")))
+            text.replace(pfund, QStringLiteral("Pfund"));
+        // libqalculate sorts the units of a target its own way ("€/(h·kW)").
+        static const QRegularExpression turned(
+            QStringLiteral("(?<![\\p{L}\\p{No}·/])h·(m?A|[kM]?W)(?![\\p{L}\\p{No}·^⁻])"));
+        if (text.contains(QStringLiteral("h·")))
+            text.replace(turned, QStringLiteral("\\1·h"));
+        if (text.contains(QStringLiteral("·h"))) {
+            text.replace(under, QStringLiteral("\\1h"));
+            text.replace(hours, QStringLiteral("\\1h"));
+        }
         return text;
     }
 
@@ -1468,6 +1640,59 @@ struct Qalc::Private {
             CALCULATOR->nextMessage();
         }
         return bad;
+    }
+
+    // The names in m that hold nothing but a difference of temperatures (see
+    // pureDifference), each once, with that difference in kelvins: "10 °C"
+    // is 10 K, "9 °F" 5 K. False when one could not be worked out, or a
+    // temperature stands in a sum.
+    bool heldDifferences(const MathStructure &m, Unit *kelvin, std::vector<HeldDifference> &held,
+                         std::set<const Variable *> &seen) {
+        if (const TypedForm *form = typedFormOf(m); form && m.variable()->isKnown()) {
+            auto *variable = static_cast<KnownVariable *>(m.variable());
+            const MathStructure amount = variable->get();
+            Unit *scale = amount.isUnit() ? amount.unit() : typedAmountUnit(amount);
+            if (!form->temperatures.pureDifference || !scale || !isTemperatureScale(scale) || !seen.insert(variable).second)
+                return true;
+            // The amount and its zero in kelvins: apart by the difference.
+            MathStructure zero(0, 1, 0), above, below;
+            zero.multiply(MathStructure(scale));
+            const bool done = controlled([&] {
+                above = CALCULATOR->convert(amount, kelvin, eo);
+                below = CALCULATOR->convert(zero, kelvin, eo);
+            });
+            QString ignored;
+            if (takeMessages(ignored) || !done || !isAmountOf(above, kelvin) || !isAmountOf(below, kelvin) || above.isUnit()
+                || below.isUnit())
+                return false;
+            Number difference = above[0].number();
+            difference -= below[0].number();
+            MathStructure kelvins(difference);
+            kelvins.multiply(MathStructure(kelvin));
+            TypedForm typed;
+            typed.temperatures.kelvins = true;
+            typed.units = {kelvin};
+            typed.prefixes[kelvin] = {nullptr};
+            typed.amounts = typed.prefixes;
+            typed.powers[kelvin] = 1;
+            typed.powersKnown = typed.sameUnitsKnown = typed.plain = true;
+            held.push_back({variable, kelvins, typed});
+            return true;
+        }
+        // Only multiplied or divided: a sum of temperatures stays refused
+        // ("1 h / (D + 2 K)").
+        if (m.isAddition()) {
+            std::vector<const MathStructure *> terms;
+            sumTerms(m, terms);
+            UnitPowers powers;
+            for (const MathStructure *term : terms)
+                if (unitPowers(*term, powers) && powers.size() == 1 && isTemperatureScale(powers.begin()->first))
+                    return false;
+        }
+        for (size_t i = 0; i < m.size(); ++i)
+            if (!heldDifferences(m[i], kelvin, held, seen))
+                return false;
+        return true;
     }
 
     // The first sum in m, as typed, with two terms that cannot be added:
@@ -1602,6 +1827,41 @@ struct Qalc::Private {
         return true;
     }
 
+    // A term of a sum for "Cannot add 3 kWh and 5": its value, in the units
+    // typed where libqalculate has others for it (10.8 kg·m²/ms²).
+    QString showTerm(const MathStructure &term, const EvaluationOptions &eo) {
+        MathStructure value = term;
+        if (!controlled([&] { value.eval(eo); }))
+            return {};
+        QString ignored;
+        takeMessages(ignored);
+        std::vector<Unit *> typed;
+        unitsInOrder(term, typed);
+        std::set<Unit *> units;
+        collectUnits(value, units);
+        const bool foreign = std::any_of(units.begin(), units.end(), [&](Unit *unit) {
+            return std::find(typed.begin(), typed.end(), unit) == typed.end();
+        });
+        UnitPowers powers;
+        if (!foreign || !unitPowers(term, powers))
+            return show(value);
+        std::map<Unit *, std::set<Prefix *>> prefixes;
+        typedPrefixes(term, prefixes);
+        cancelKinds(powers, typed);
+        Unit *watt = CALCULATOR->getUnit("W"), *hour = CALCULATOR->getUnit("h");
+        const bool wattHours = wattHour && powers.count(watt) && powers.count(hour) && powers[watt] == powers[hour];
+        std::vector<Factor> factors;
+        for (Unit *unit : typed) {
+            if (!powers.count(unit) || (wattHours && unit == hour))
+                continue;
+            MathStructure factor(wattHours && unit == watt ? wattHour : unit);
+            setTypedPrefix(factor, *prefixes[unit].begin());
+            factors.push_back({factor, powers[unit]});
+        }
+        MathStructure amount, asTyped;
+        return inUnits(value, factors, amount, asTyped) ? show(amount, false) : show(value);
+    }
+
     // "100 km/h in mi", "2 €/kg in lb": before is an amount of several units
     // and the target, one unit (or a power of one), is of the kind of exactly
     // one of them, with its power; only that one is replaced. "5 g/kg in
@@ -1676,11 +1936,31 @@ Qalc &Qalc::instance() {
     return qalc;
 }
 
-Qalc::Qalc() : d(new Private) {
+namespace {
+// libqalculate sets the locale of the whole program here (to "C"), which no
+// other thread may do.
+void createCalculator() {
     const CNumericLocale cLocale;
     applyRatesDirectory();
     if (!CALCULATOR)
         new Calculator(true);
+}
+} // namespace
+
+namespace {
+// Set in the main thread: the other one may still be loading.
+bool s_loadsAhead = false;
+} // namespace
+
+void Qalc::loadAhead() {
+    createCalculator();
+    s_loadsAhead = true;
+    QThreadPool::globalInstance()->start([] { instance(); });
+}
+
+Qalc::Qalc() : d(new Private) {
+    createCalculator();
+    const CNumericLocale cLocale;
     // libqalculate calculates in a thread of its own (for the time limit);
     // it must end before the program does, or the program never exits.
     qAddPostRoutine([] { CALCULATOR->terminateThreads(); });
@@ -1789,6 +2069,9 @@ Qalc::Qalc() : d(new Private) {
 }
 
 void Qalc::setRatesDir(const QString &dir) {
+    // The other thread reads the directory while it loads.
+    if (s_loadsAhead)
+        instance();
     ratesDirectory() = dir;
     if (CALCULATOR)
         applyRatesDirectory();
@@ -1899,6 +2182,7 @@ void Qalc::storeLastAs(int index) {
         amountPrefixes(d->lastTyped, form.amounts);
         form.rate = typedRate(d->lastTyped);
         form.plain = plainAmount(d->lastTyped);
+        form.exchangeRates = exchangeRatesAlone(d->lastTyped);
         form.temperatures = d->lastTemperatures;
         form.powersKnown = unitPowers(d->lastTyped, form.powers);
         UnitPowers same;
@@ -1962,8 +2246,12 @@ double Qalc::unitRatio(const QString &a, const QString &b) {
     EvaluationOptions eo = d->eo;
     eo.keep_prefixes = false;
     const std::string expression = QStringLiteral("(%1)/(%2)").arg(a, b).toStdString();
-    const bool same = CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo) && !d->takeMessages(message)
-                      && ratio.isNumber() && ratio.number().isReal() && ratio.number().isPositive();
+    // Out of time (a busy machine) says nothing about the units: asked
+    // again the next time, never remembered as "not of one kind".
+    if (!calculateForReading(ratio, expression, eo))
+        return 0;
+    const bool same = !d->takeMessages(message) && ratio.isNumber() && ratio.number().isReal()
+                      && ratio.number().isPositive();
     const double value = same ? ratio.number().floatValue() : 0;
     // Money is not kept: a rate can change; units of one currency do not.
     if (!money)
@@ -1987,8 +2275,10 @@ bool Qalc::rootIsPlain(const QString &unit, int degree) {
     const std::string expression = QStringLiteral("(1 %1)^(1/%2)").arg(unit).arg(degree).toStdString();
     std::set<Unit *> units;
     QString why;
-    const bool plain = CALCULATOR->calculate(&root, expression, TimeoutMs, eo) && !d->takeMessages(message)
-                       && isPlain(root, why);
+    // As in unitRatio(): out of time is no answer to remember.
+    if (!calculateForReading(root, expression, eo))
+        return false;
+    const bool plain = !d->takeMessages(message) && isPlain(root, why);
     collectUnits(root, units);
     const bool result = plain && !units.empty();
     known.insert(key, result);
@@ -2340,7 +2630,26 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     };
     const QString countedFromZero = QStringLiteral("Temperatures here would be counted from absolute zero: "
                                                    "only kelvins can be added to one temperature");
-
+    // Such a line may multiply or divide a difference held by a name ("D =
+    // 30 °C − 20 °C", then "D × 100 W/K"): it is calculated with the name
+    // holding the difference in kelvins (10 K), as the difference typed in
+    // its place is. False when no name in the line holds one.
+    auto withDifferencesInKelvins = [&](Result &out) {
+        static Unit *const kelvinUnit = CALCULATOR->getUnit("K");
+        std::vector<HeldDifference> held;
+        std::set<const Variable *> seen;
+        if (!kelvinUnit || !d->heldDifferences(parsed, kelvinUnit, held, seen) || held.empty())
+            return false;
+        for (HeldDifference &difference : held)
+            difference.swap();
+        const bool nestedBefore = d->nested;
+        d->nested = true; // in the time of this line
+        out = evaluate(english);
+        d->nested = nestedBefore;
+        for (HeldDifference &difference : held)
+            difference.swap();
+        return true;
+    };
 
     // More than one temperature, or a part or multiple of one, with kelvins
     // has no value: libqalculate counts each from absolute zero ("20 °C +
@@ -2361,6 +2670,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         if (!zeroPointCheck(meaningless))
             return tooComplex;
         if (meaningless) {
+            if (withDifferencesInKelvins(result))
+                return result;
             result.error = countedFromZero;
             return result;
         }
@@ -2373,6 +2684,10 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     // What a name of this line holds: the value shown, unless said below.
     MathStructure stored;
     bool storedApart = false;
+    // The result is an exchange rate typed ("1.10 $/€").
+    bool exchangeRate = false;
+    // Nothing but exchange rates typed and numbers: none of the table's.
+    bool ratesAlone = false;
     // What the line counts as typed for a later line that uses its name.
     MathStructure countsAs = targetUnits.empty() ? parsed : target;
     if (!targetUnits.empty()) {
@@ -2467,6 +2782,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             if (!zeroPointCheck(meaningless))
                 return tooComplex;
             if (meaningless) {
+                if (withDifferencesInKelvins(result))
+                    return result;
                 result.error = countedFromZero;
                 return result;
             }
@@ -2584,7 +2901,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // 0.02 s, never 50 Hz): libqalculate's choice then.
         if ((sixForeign || inverted) && !sixRetyped) {
             MathStructure again;
-            if (optimal(firstEo, again))
+            if (optimal(firstEo, again) && !hasDose(again))
                 six = again;
         }
         if (d->timedOut)
@@ -2681,25 +2998,70 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         bool samePrefixes = true;
         for (const auto &unit : powers)
             samePrefixes = samePrefixes && shownPrefixes[unit.first] == prefixes[unit.first];
-        bool quotient = false, typedPerUnit = false;
+        // With a unit typed in several prefixes (MWh and kWh) the first such
+        // quotient gives them all: 300 €/MWh + 5 ct/kWh is 350 €/MWh.
+        bool quotient = false, typedPerUnit = false, onePrefix = true, crossed = false;
+        std::set<Unit *> cancelledMoney; // currencies typed that the line comes to nothing of
+        std::map<Unit *, Prefix *> quotientPrefixes;
+        // The value printed as it is, or with libqalculate's prefixes, shows
+        // a unit with a prefix nobody typed it with ("5.3 kB/ms").
+        auto prefixNotTyped = [&](MathStructure v, bool automatic) {
+            PrintOptions po = printOptions(true, false, ShownPrecision);
+            po.use_unit_prefixes = automatic;
+            d->controlled([&] { v.format(po); });
+            std::map<Unit *, std::set<Prefix *>> printed;
+            typedPrefixes(v, printed);
+            for (const auto &unit : printed)
+                for (Prefix *prefix : unit.second)
+                    if (!prefixes.count(unit.first) || !prefixes[unit.first].count(prefix))
+                        return true;
+            return false;
+        };
+        std::vector<TypedQuotient> quotients;
+        if (powersKnown)
+            typedQuotients(parsed, quotients);
         if (!retyped && powersKnown && hasUnits && !temperature && !twoOfAKind && !amountUnit(value)) {
-            bool over = false, under = false, onePrefix = true;
+            bool over = false, under = false;
             for (const auto &unit : powers) {
                 over = over || unit.second > 0;
                 under = under || unit.second < 0;
                 onePrefix = onePrefix && prefixes[unit.first].size() == 1;
             }
-            std::vector<TypedQuotient> quotients;
-            typedQuotients(parsed, quotients);
             bool typedAsQuotient = false;
             for (const TypedQuotient &typedQuotient : quotients) {
-                if (normalised(typedQuotient.first) == powers) {
+                if (normalised(typedQuotient.powers) == powers) {
                     typedAsQuotient = true;
-                    typedPerUnit = typedPerUnit || typedQuotient.second;
+                    typedPerUnit = typedPerUnit || typedQuotient.perUnit;
+                    if (quotientPrefixes.empty())
+                        quotientPrefixes = typedQuotient.prefixes;
                 }
             }
-            quotient = over && under && onePrefix
-                       && ((typedAsQuotient && !sameAsTyped) || (typedPerUnit && sameAsTyped && !samePrefixes));
+            if (onePrefix) {
+                quotientPrefixes.clear();
+                for (const auto &unit : powers)
+                    quotientPrefixes[unit.first] = *prefixes[unit.first].begin();
+            } else if (d->wattHour && watt && quotientPrefixes.count(watt)) {
+                quotientPrefixes[d->wattHour] = quotientPrefixes[watt];
+            }
+            // Rates multiplied, one unit of the first in the second again
+            // (0.30 €/kWh × 2 kW, 20 €/h × 1.10 $/€), or watts per something
+            // × hours (1,000 W/m² × 5 h): what is left is a quotient too.
+            // Each unit left was typed with one prefix.
+            UnitPowers uncancelled, sameUnits;
+            unitPowers(parsed, uncancelled);
+            // A sum counts in the units of its first term: the other's have
+            // not cancelled (30 ct/L − 12 €/mL).
+            const bool noMixedSum = unitPowers(parsed, sameUnits, true);
+            crossed = d->wattHour && powers.count(d->wattHour);
+            for (Unit *unit : typed) {
+                crossed = crossed || !uncancelled.count(unit);
+                if (noMixedSum && unit->isCurrency() && !uncancelled.count(unit))
+                    cancelledMoney.insert(unit);
+            }
+            crossed = crossed && onePrefix && !typedAsQuotient && !sameAsTyped;
+            quotient = over && under && !quotientPrefixes.empty()
+                       && (crossed || (typedAsQuotient && !sameAsTyped)
+                           || (typedPerUnit && sameAsTyped && (onePrefix ? !samePrefixes : prefixNotTyped(value, !mixed))));
         }
         if (quotient) {
             // Amount = (value / the units) × the units, in typing order.
@@ -2711,7 +3073,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 if (!powers.count(unit))
                     continue;
                 MathStructure factor(unit);
-                setTypedPrefix(factor, *prefixes[unit].begin());
+                setTypedPrefix(factor, quotientPrefixes[unit]);
                 if (powers[unit] != 1)
                     factor.raise(MathStructure(powers[unit], 1, 0));
                 factors.push_back(factor);
@@ -2735,12 +3097,22 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             }
             d->takeMessages(message);
         }
+        // Rates of one unit in two prefixes added come to a number (0.0035);
+        // they are shown as the first one: 3 g/kg + 500 mg/kg is 3.5 g/kg.
+        if (!retyped && value.isNumber() && typedRate(parsed) && addedRates(six)) {
+            const std::vector<Factor> rate = firstRate(withNamesExpanded(parsed));
+            MathStructure amount, ignored;
+            if (!rate.empty() && d->inUnits(value, rate, amount, ignored)) {
+                value = amount;
+                retyped = true;
+            }
+        }
         // A root of a unit left as it is ("2 × cbrt(L)" out of the cube
         // root of 8 L) may come out plain in other units (0.2 m).
         const bool rootLeft = unitPowerUnresolved(value);
         if ((foreign || rootLeft) && !retyped) {
             MathStructure again;
-            if (optimal(eo, again))
+            if (optimal(eo, again) && !hasDose(again))
                 value = again;
             if (d->timedOut)
                 return tooComplex;
@@ -2752,7 +3124,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         //     a unit in an exponent. A rate typed as units alone ("15 mg/kg")
         //     is such an amount, as typed.
         QString sixWhy;
-        const bool sixPlain = isPlain(six, sixWhy) && !six.isAddition() && !(kindTwice(six) && !typedRate(parsed));
+        const bool sixPlain = isPlain(six, sixWhy) && !sumLeft(six) && !(kindTwice(six) && !typedRate(parsed));
         Unit *sixUnit = amountUnit(six);
         bool newer = !sixPlain;
         // (2) energy typed in watt-hours or as watts × hours, in watt-hours.
@@ -2768,17 +3140,33 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         //     for €/kWh, μm² for L/km), or a price per unit lost the prefix
         //     typed (a name holding 0.32 €/kWh as 0.00032 €/Wh); 1,000 W/s
         //     for 1 kW / 1 s stays.
+        //     Where rates were multiplied, also for the price in another
+        //     currency than the line comes to (20 €/h × 1.10 $/€ is 22
+        //     $/h, 22 $/h / (1.10 $/€) is 20 €/h) and where a unit that cancels is left in another's place
+        //     (40 h/week × 20 €/h is 800 €/week, not 4.76 €/h).
         if (!newer && !sixUnit && quotient) {
             std::map<Unit *, std::set<Prefix *>> sixPrefixes;
             typedPrefixes(six, sixPrefixes);
             for (const auto &unit : powers)
-                newer = newer || (typedPerUnit && sixPrefixes[unit.first] != prefixes[unit.first]);
+                newer = newer || (typedPerUnit && onePrefix && sixPrefixes[unit.first] != prefixes[unit.first]);
+            newer = newer || (typedPerUnit && !onePrefix && prefixNotTyped(six, true));
+            UnitPowers sixPowers;
+            newer = newer || (crossed && unitPowers(six, sixPowers) && normalised(sixPowers) != powers);
             std::set<Unit *> shownUnits, squaredIn, squaredOut;
             collectUnits(six, shownUnits);
             squaredUnits(parsed, squaredIn);
             squaredUnits(six, squaredOut);
+            // Euro and cents are one currency: 0.0015 €/W stays.
+            auto currencyLeft = [&](Unit *unit) {
+                bool rated = false, fixed = false;
+                const QString currency = currencyOf(unit, d->rates, rated, fixed);
+                return std::any_of(powers.begin(), powers.end(), [&](const auto &left) {
+                    return left.first->isCurrency() && currencyOf(left.first, d->rates, rated, fixed) == currency;
+                });
+            };
             for (Unit *unit : shownUnits)
-                newer = newer || !inputUnits.count(unit);
+                newer = newer || !inputUnits.count(unit) || (cancelledMoney.count(unit) && !currencyLeft(unit))
+                        || (crossed && unit->isCurrency() && !powers.count(unit));
             for (Unit *unit : squaredOut)
                 newer = newer || !squaredIn.count(unit);
         }
@@ -2797,10 +3185,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             MathStructure again;
             // Not the gray or the sievert: m²/s² from two speeds is no
             // radiation dose (10 m/s × 36 km/h stays 100 m²/s²).
-            static Unit *const gray = CALCULATOR->getUnit("Gy");
-            static Unit *const sievert = CALCULATOR->getUnit("Sv");
             if (base && optimal(firstEo, again) && amountUnit(again)
-                && !amountUnit(again)->isCurrency() && amountUnit(again) != gray && amountUnit(again) != sievert)
+                && !amountUnit(again)->isCurrency() && !hasDose(again))
                 six = again;
             if (d->timedOut)
                 return tooComplex;
@@ -2877,6 +3263,52 @@ Qalc::Result Qalc::evaluate(const QString &english) {
                 value = converted;
             }
         }
+        // An exchange rate typed ("1.10 $/€", also times a number, or a name
+        // holding one) is shown as typed: as an amount it is today's rate
+        // taken out of it, 0.967. The name still holds that number, so
+        // 100 € × Kurs is 110 $. A ratio of two amounts (5 € / 5 $) is no
+        // rate, it stays a number.
+        // Rates turned round or multiplied (1 / Kurs, 1.10 $/€ × 0.90 £/$)
+        // are a rate too, 0.909 €/$ and 0.99 £/€. What is no rate of two
+        // currencies then (Kurs × Kurs) means nothing.
+        // The two currencies uncancelled, as typed: of one kind, they cancel
+        // in powers.
+        UnitPowers rate;
+        const bool amountTyped = value.isNumber() && unitPowers(parsed, rate);
+        ratesAlone = amountTyped && exchangeRatesAlone(parsed);
+        if (amountTyped && rate.size() == 2) {
+            const auto one = rate.begin(), other = std::next(one);
+            bool ratedOne = false, fixed = false;
+            const bool currencies = one->first->isCurrency() && other->first->isCurrency() && one->second * other->second == -1
+                                    && currencyOf(one->first, d->rates, ratedOne, fixed)
+                                           != currencyOf(other->first, d->rates, ratedOne, fixed);
+            bool perUnit = ratesAlone;
+            for (const TypedQuotient &typedQuotient : quotients)
+                perUnit = perUnit || (typedQuotient.perUnit && typedQuotient.powers == rate);
+            MathStructure amount, ignored;
+            const auto over = one->second > 0 ? one : other, under = one->second > 0 ? other : one;
+            std::vector<Factor> units;
+            units.push_back({MathStructure(over->first), 1});
+            units.push_back({MathStructure(under->first), -1});
+            if (currencies && perUnit && d->inUnits(value, units, amount, ignored)) {
+                stored = value;
+                storedApart = true;
+                value = amount;
+                autoPrefixes = false;
+                exchangeRate = true;
+            }
+        }
+        if (ratesAlone && !exchangeRate && !rate.empty()) {
+            QSet<QString> currencies;
+            for (const auto &unit : rate) {
+                bool isRated = false, isFixed = false;
+                currencies << currencyOf(unit.first, d->rates, isRated, isFixed);
+            }
+            if (currencies.size() > 1) {
+                result.error = QStringLiteral("not understood");
+                return result;
+            }
+        }
         resultUnits.clear();
         collectUnits(value, resultUnits);
     }
@@ -2893,8 +3325,9 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         return result;
     }
     // A sum left over: amounts that cannot be added ("5 € + 1", "5 kg +
-    // 3 m"). No result is better than one that is not a number.
-    if (value.isAddition() && value.size() >= 2) {
+    // 3 m"), also inside a quotient or product ("1 / (5 € + 3)", "20 €/h +
+    // 5 km/h"). No result is better than one that is not a number.
+    if (const MathStructure *sum = sumLeft(value); sum && sum->size() >= 2) {
         // Named as typed: the first sum typed with two terms that do not
         // add up ("(5 € + 1) × 2" cannot add 5 € and 1; libqalculate has
         // multiplied it out to 10 € + 2).
@@ -2902,14 +3335,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         if (!d->unaddable(parsed, eo, first, second))
             return tooComplex;
         if (first && second) {
-            MathStructure a = *first, b = *second;
-            if (!d->controlled([&] {
-                    a.eval(eo);
-                    b.eval(eo);
-                }))
-                return tooComplex;
-            d->takeMessages(message);
-            result.error = QStringLiteral("Cannot add %1 and %2").arg(d->show(a), d->show(b));
+            const QString a = d->showTerm(*first, eo), b = d->showTerm(*second, eo);
+            result.error = QStringLiteral("Cannot add %1 and %2").arg(a, b);
             return d->timedOut ? tooComplex : result;
         }
         // Not found as typed: only the kinds, never values rearranged by
@@ -2933,9 +3360,9 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             return QStringLiteral("an amount in %1")
                 .arg(Private::displayNames(d->print(unitPart, ShownPrecision, true, false, false)));
         };
-        const int one = rank(value[0]), other = rank(value[1]);
+        const int one = rank((*sum)[0]), other = rank((*sum)[1]);
         const bool swap = one >= 0 && other >= 0 && other < one;
-        result.error = QStringLiteral("Cannot add %1 and %2").arg(kind(value[swap ? 1 : 0]), kind(value[swap ? 0 : 1]));
+        result.error = QStringLiteral("Cannot add %1 and %2").arg(kind((*sum)[swap ? 1 : 0]), kind((*sum)[swap ? 0 : 1]));
         return d->timedOut ? tooComplex : result;
     }
 
@@ -2944,7 +3371,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     int currenciesInResult = 0;
     for (Unit *unit : resultUnits)
         currenciesInResult += unit->isCurrency() ? 1 : 0;
-    if (currenciesInResult > 1 || currencyPowered(value)) {
+    if ((currenciesInResult > 1 && !exchangeRate) || currencyPowered(value)) {
         result.error = QStringLiteral("not understood");
         return result;
     }
@@ -3008,7 +3435,8 @@ Qalc::Result Qalc::evaluate(const QString &english) {
 
     // Where the rates of the currencies involved come from. A rate is only
     // used when two different currencies meet ("100 € in $", "5 € + 2 $");
-    // "100 $ + 19 %" uses none and shows no rates date.
+    // "100 $ + 19 %" uses none and shows no rates date, nor does an exchange
+    // rate shown as typed.
     std::set<Unit *> all = inputUnits;
     all.insert(targetUnits.begin(), targetUnits.end());
     all.insert(resultUnits.begin(), resultUnits.end());
@@ -3026,7 +3454,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             rated << code;
         anyFixed = anyFixed || isFixed;
     }
-    if (involved.size() > 1) {
+    if (!ratesAlone && involved.size() > (exchangeRate && !sumLeft(parsed) ? 2 : 1)) {
         QStringList sources;
         for (const QString &code : std::as_const(rated)) {
             result.currencies << code;
@@ -3114,7 +3542,9 @@ Qalc::Result Qalc::evaluate(const QString &english) {
     // "1 °C" is stored as the unit alone (review 0.8.1 F-001).
     if (Unit *unit = stored.isUnit() ? stored.unit() : typedAmountUnit(stored); unit && isTemperatureScale(unit)) {
         const bool difference = d->lastTemperatures.difference() || d->lastTemperatures.heldDifference;
+        const bool pure = d->lastTemperatures.pureDifference;
         d->lastTemperatures = Temperatures();
+        d->lastTemperatures.pureDifference = pure;
         d->lastTemperatures.scales = 1;
         d->lastTemperatures.heldDifference = difference;
     }

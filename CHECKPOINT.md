@@ -626,3 +626,53 @@
 - `build/triple.sh v0150a` (re-run by the session itself, not only the
   builder): 3 x 4,109 passed, 0 failed, 6 skipped.
 - Next: review stage (large change), PR after 0.14.0 is merged, package.
+
+## 0.17.0 (version not bumped yet): faster, no new functions (25.12.2026)
+
+- Branch perf/0.17.0. The notepad keeps a line's result and its reference
+  slot when the line only moves, and while another sheet is shown
+  (`Notepad::Calculated`, `releaseSlots`); libqalculate is waited for in
+  short steps (`Qalc::Private::calculate`); its definitions load beside the
+  start (`Qalc::loadAhead`), as do the certificates before the first https
+  request (`src/tls.*`); a second start quits before it loads anything
+  (`Session::runningInstance`); result labels stay between key presses.
+- Measured with build/bench2 (old against new, same load): Enter at the top
+  of 100 lines 153 -> 4 ms, another sheet and back 324 -> 3 ms, open 500
+  lines 1,327 -> 749 ms.
+- Tests: tests/test_reuse.cpp (new), test_sheets.cpp referencesNeverOverlap.
+- Bug hunt: eight read-only reviewers on a frozen copy in build/audit; their
+  findings are in the workflow journal. Next: fix each with a red test first.
+- Resume: `build/partest.sh <tag>` (whole suite in several processes, about
+  3.5 minutes, summary in build/par-<tag>-summary.txt).
+- Second commit: QML as byte code in the program, unchanged rate files not
+  written. `build/partest.sh perf2`: 4,236 passed, 0 failed, 6 skipped.
+- Bug fixing (26.12.2026): six packages merged, each with a red test first
+  (tests/test_fix_engine, _freetext, _services, _qalc, _ui, _notepad.cpp);
+  version 0.17.0 in main.cpp, PKGBUILD, README, SPEC.
+- Official build, whole suite three times on 9771ea2 (4 and 5 processes at a
+  time, then every class at once): 4,926 passed, 0 failed, 6 skipped each.
+- Start, 0.16.0 against 0.17.0: 344 -> 226 ms with an empty sheet.
+- Three corpus lines changed with the user's consent (12 EUR/h * 40 h/week;
+  450 km / 6 l/100km twice), d873a47.
+- External review of d873a47: confirmed and fixed, each with a red test first:
+  F-001 (exchange rates turned round or multiplied), F-002 (Programmer's line
+  after a word size change), F-008 (a line taken back is not sent to the AI),
+  F-005 (SPEC). Refuted: F-003, F-004, F-006, F-009, F-010, F-011. Known, not
+  fixed: F-007 (saving the AI key waits for the keyring).
+- Re-audit of 32ab1fc: all of these confirmed as fixed; two neighbours of
+  F-001 found and fixed (F-012: 22 $/h / Kurs; F-013: Kurs ^ -1). 6,000
+  random lines: none changed by that.
+- `build/official.sh v0170d` on 502dfbf: 3 x 4,986 passed, 0 failed.
+  CodeRabbit on the fixes: no findings. Pull request #10.
+- cubic on #10: 18 comments, 12 taken (a client taken away while it waits
+  sends nothing, the entry the keyboard is on stays in view, a selection
+  colour of old themes, a sign in a Finance message, 2 ms of a time limit,
+  five tests, SPEC), 6 answered with the reason.
+- GitHub's run was red: NotepadFixTests left the real date behind for the
+  classes after it in the same process (a58e7b4). build/official.sh runs each
+  class on its own and cannot see that: run build/tests/calc_tests without
+  CALC_ONLY once before a push.
+- `build/official.sh v0170g` on d4ad679, the last commit with code: 3 x 4,988
+  passed, 0 failed, 6 skipped.
+- Next: merge #10, the package.
+- Resume: `build/official.sh <tag>` (official build and the three runs).
