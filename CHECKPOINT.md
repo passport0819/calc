@@ -668,5 +668,11 @@
   sends nothing, the entry the keyboard is on stays in view, a selection
   colour of old themes, a sign in a Finance message, 2 ms of a time limit,
   five tests, SPEC), 6 answered with the reason.
+- GitHub's run was red: NotepadFixTests left the real date behind for the
+  classes after it in the same process (a58e7b4). build/official.sh runs each
+  class on its own and cannot see that: run build/tests/calc_tests without
+  CALC_ONLY once before a push.
+- `build/official.sh v0170g` on d4ad679, the last commit with code: 3 x 4,988
+  passed, 0 failed, 6 skipped.
 - Next: merge #10, the package.
 - Resume: `build/official.sh <tag>` (official build and the three runs).
