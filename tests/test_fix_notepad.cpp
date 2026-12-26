@@ -24,6 +24,7 @@ class NotepadFixTests : public QObject {
     Q_OBJECT
 
     QTemporaryDir m_dir;
+    QDate m_today; // the day the tests are run as
     int m_count = 0;
 
     // A settings file of its own for each notepad.
@@ -84,6 +85,7 @@ class NotepadFixTests : public QObject {
 
 private slots:
     void initTestCase() {
+        m_today = RateTable::today();
         QVERIFY(m_dir.isValid());
         Qalc::instance().loadRates(m_dir.filePath("qalculate"), {});
         Notepad::setRetryDelay(0);
@@ -92,7 +94,7 @@ private slots:
         readAsAlways();
         Qalc::setTimeLimit(Qalc::TimeoutMs);
         Qalc::setReadingOutOfTime(false);
-        RateTable::setToday(QDate());
+        RateTable::setToday(m_today);
         Notepad::setRetryDelay(0);
     }
     void cleanupTestCase() {
