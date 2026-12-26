@@ -238,6 +238,17 @@ private slots:
         row("Kurs = 1,10 $/€\nPfundkurs = 0,90 £/$\n100 € * Kurs * Pfundkurs", "99 £");
         row("0,99 £/€ / (0,90 £/$)", "1.1 $/€");
         row("1,10 $/€ + 0,05 $/€", "1.15 $/€");
+        // By a power too, and a price divided by one like one multiplied.
+        row("Kurs = 1,10 $/€\nKurs ^ -1", "0.9090909090909091 €/$");
+        row("(1,10 $/€) ^ (-1)", "0.9090909090909091 €/$");
+        row("Kurs = 1,10 $/€\nKurs ^ -2", "<not understood>");
+        row("22 $/h / (1,10 $/€)", "20 €/h");
+        row("Kurs = 1,10 $/€\n22 $/h / Kurs", "20 €/h");
+        row("Kurs = 1,10 $/€\n22 $/h * Kurs ^ -1", "20 €/h");
+        row("Kurs = 1,10 $/€\n0,33 $/kWh / Kurs", "0.3 €/kWh");
+        row("22 $ / 2 h / (1,10 $/€)", "10 €/h");
+        row("30 ct/kWh * 100 € / 20 €/h", "0.0015 €/W"); // cents and euro are one currency
+        row("30 ct/L - 12 €/mL", "−11.9997 €/mL"); // nothing cancels in a sum
         // Nothing is left of the currencies, or nothing that means anything.
         row("Kurs = 1,10 $/€\nKurs / Kurs", "1");
         row("1,10 $/€ * 0,50 €/$", "0.55");

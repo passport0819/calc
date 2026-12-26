@@ -335,10 +335,13 @@ bool unitPowers(const MathStructure &m, UnitPowers &powers, bool sameUnits = fal
             return false;
         if (part.empty())
             return true;
-        if (!m[1].isNumber() || !m[1].number().isInteger() || !m[1].number().isLessThanOrEqualTo(1000)
-            || !m[1].number().isGreaterThanOrEqualTo(-1000))
+        // As typed, "^ -1" is the negative of 1.
+        const bool negated = m[1].isNegate() && m[1].size() == 1;
+        const MathStructure &power = negated ? m[1][0] : m[1];
+        if (!power.isNumber() || !power.number().isInteger() || !power.number().isLessThanOrEqualTo(1000)
+            || !power.number().isGreaterThanOrEqualTo(-1000))
             return false;
-        add(part, m[1].number().intValue());
+        add(part, negated ? -power.number().intValue() : power.number().intValue());
         return true;
     }
     case STRUCT_ADDITION:
@@ -2997,6 +3000,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         // With a unit typed in several prefixes (MWh and kWh) the first such
         // quotient gives them all: 300 €/MWh + 5 ct/kWh is 350 €/MWh.
         bool quotient = false, typedPerUnit = false, onePrefix = true, crossed = false;
+        std::set<Unit *> cancelledMoney; // currencies typed that the line comes to nothing of
         std::map<Unit *, Prefix *> quotientPrefixes;
         // The value printed as it is, or with libqalculate's prefixes, shows
         // a unit with a prefix nobody typed it with ("5.3 kB/ms").
@@ -3042,11 +3046,17 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             // (0.30 €/kWh × 2 kW, 20 €/h × 1.10 $/€), or watts per something
             // × hours (1,000 W/m² × 5 h): what is left is a quotient too.
             // Each unit left was typed with one prefix.
-            UnitPowers uncancelled;
+            UnitPowers uncancelled, sameUnits;
             unitPowers(parsed, uncancelled);
+            // A sum counts in the units of its first term: the other's have
+            // not cancelled (30 ct/L − 12 €/mL).
+            const bool noMixedSum = unitPowers(parsed, sameUnits, true);
             crossed = d->wattHour && powers.count(d->wattHour);
-            for (Unit *unit : typed)
+            for (Unit *unit : typed) {
                 crossed = crossed || !uncancelled.count(unit);
+                if (noMixedSum && unit->isCurrency() && !uncancelled.count(unit))
+                    cancelledMoney.insert(unit);
+            }
             crossed = crossed && onePrefix && !typedAsQuotient && !sameAsTyped;
             quotient = over && under && !quotientPrefixes.empty()
                        && (crossed || (typedAsQuotient && !sameAsTyped)
@@ -3131,7 +3141,7 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         //     for 1 kW / 1 s stays.
         //     Where rates were multiplied, also for the price in another
         //     currency than the line comes to (20 €/h × 1.10 $/€ is 22
-        //     $/h) and where a unit that cancels is left in another's place
+        //     $/h, 22 $/h / (1.10 $/€) is 20 €/h) and where a unit that cancels is left in another's place
         //     (40 h/week × 20 €/h is 800 €/week, not 4.76 €/h).
         if (!newer && !sixUnit && quotient) {
             std::map<Unit *, std::set<Prefix *>> sixPrefixes;
@@ -3145,8 +3155,17 @@ Qalc::Result Qalc::evaluate(const QString &english) {
             collectUnits(six, shownUnits);
             squaredUnits(parsed, squaredIn);
             squaredUnits(six, squaredOut);
+            // Euro and cents are one currency: 0.0015 €/W stays.
+            auto currencyLeft = [&](Unit *unit) {
+                bool rated = false, fixed = false;
+                const QString currency = currencyOf(unit, d->rates, rated, fixed);
+                return std::any_of(powers.begin(), powers.end(), [&](const auto &left) {
+                    return left.first->isCurrency() && currencyOf(left.first, d->rates, rated, fixed) == currency;
+                });
+            };
             for (Unit *unit : shownUnits)
-                newer = newer || !inputUnits.count(unit) || (crossed && unit->isCurrency() && !powers.count(unit));
+                newer = newer || !inputUnits.count(unit) || (cancelledMoney.count(unit) && !currencyLeft(unit))
+                        || (crossed && unit->isCurrency() && !powers.count(unit));
             for (Unit *unit : squaredOut)
                 newer = newer || !squaredIn.count(unit);
         }

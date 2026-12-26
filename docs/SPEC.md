@@ -439,7 +439,9 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   "0.967"), without a rates date. The name calculates as before (100 € ×
   Kurs = "110 $"). A ratio of two amounts (5 € / 5 $) stays a number.
   Rates turned round or multiplied are a rate as well: 1 / Kurs =
-  "0.9090909090909091 €/$", 1,10 $/€ × 0,90 £/$ = "0.99 £/€". Where no rate
+  "0.9090909090909091 €/$" (Kurs ^ −1 too), 1,10 $/€ × 0,90 £/$ = "0.99
+  £/€"; a price divided by one is in the other currency, 22 $/h / Kurs =
+  "20 €/h" (0.6.4 to 0.16.0: today's rate in it, in $/h). Where no rate
   of two currencies is left (Kurs × Kurs, 1,10 $/€ × 162 ¥/£) the line is
   "not understood", like money times money.
 - Watts typed with hours come back in watt-hours with the watt's prefix

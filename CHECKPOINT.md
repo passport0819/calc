@@ -659,5 +659,8 @@
   after a word size change), F-008 (a line taken back is not sent to the AI),
   F-005 (SPEC). Refuted: F-003, F-004, F-006, F-009, F-010, F-011. Known, not
   fixed: F-007 (saving the AI key waits for the keyring).
+- Re-audit of 32ab1fc: all of these confirmed as fixed; two neighbours of
+  F-001 found and fixed (F-012: 22 $/h / Kurs; F-013: Kurs ^ -1). 6,000
+  random lines: none changed by that.
 - Next: CodeRabbit on these fixes, the pull request, the package.
 - Resume: `build/official.sh <tag>` (official build and the three runs).
