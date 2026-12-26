@@ -99,6 +99,8 @@ AbstractButton {
     contentItem: Label {
         objectName: "keylabel"
         text: key.text
+        // A caption can hold typed text (a remembered answer): never markup.
+        textFormat: Text.PlainText
         color: key.textColor
         font.family: theme.fontFamily
         font.pixelSize: Math.max(6, Math.round(Math.min(theme.fontSize * key.textScale, key.height * 0.55)))

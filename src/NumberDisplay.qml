@@ -32,6 +32,8 @@ Item {
         anchors.rightMargin: 8
         anchors.topMargin: 4
         text: root.expression
+        // A notepad line put back from the history is text, never markup.
+        textFormat: Text.PlainText
         color: theme.muted
         font.pixelSize: Math.round(theme.fontSize * 1.15)
         horizontalAlignment: Text.AlignRight
@@ -50,6 +52,7 @@ Item {
         anchors.leftMargin: 8
         anchors.rightMargin: 8
         text: root.value
+        textFormat: Text.PlainText
         color: theme.foreground
         font.pixelSize: Math.max(8, Math.round(Math.min(root.maximumSize, height * 0.9)))
         font.weight: Font.DemiBold

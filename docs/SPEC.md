@@ -1074,7 +1074,8 @@ becomes "1,000 m in mm" = 1,000,000 mm without asking again
 takes it back and leaves what was typed (since 0.11.3: what a menu, the
 suggestion list or a rewriting key writes is one undo step of its own,
 `Notepad::writeAsOneStep`; before, a conversion written right behind typed
-text went back together with the typing, and a replacement took two steps).
+text went back together with the typing, and a replacement took two steps;
+since 0.17.0 what is typed right behind it is a step of its own too).
 A plain number offers no units, also when "a number before 'in' is in
 inches" is answered for always (since 0.11.3).
 No menu for a line without a finished result or one the AI read. A line
@@ -1232,7 +1233,8 @@ into the sheet shown then). `SheetList` holds one mode's sheets,
   the accent, named "Calculation 3 of 3: 9 + 1 = 10". ↑ ↓ Home End choose,
   the Menu key or Shift+F10 opens its "Copy"/"Delete" menu (named
   "Calculation"), Delete deletes it, Esc or Tab gives the keyboard back to
-  where typing goes; every other key goes on there as before.
+  where typing goes; every other key goes on there as before. A calculation
+  finished meanwhile leaves the mark on the entry it was on (0.17.0).
 - What comes in: Simple, Scientific and Programmer take every calculation
   that is complete where Windows completes a history line
   (`calculationDone` of the engines; "=" and a finished run of functions):
@@ -1900,7 +1902,9 @@ The date picker's header reads « ‹ Month Year › » (since 0.7.0). « and »
 step a year, ‹ and › a month. Clicking the title shows a page of 20 years to
 pick from, where ‹ and › step 20 years and « and » 100 years. Every step
 stops at the allowed range. Clicking a year shows that month of the chosen
-year. The picker always opens in the month view.
+year. The picker always opens in the month view. The day the keys act on
+goes along with every step made with the mouse (0.17.0; a day the month does
+not have becomes its last), so Enter picks in the month shown.
 
 Date calculation has no keys of its own (`DateCalc::handleKey` takes none):
 dates are picked with the mouse or, since 0.8.0, with the keyboard through
@@ -2069,7 +2073,7 @@ the answer with the keyboard, Esc keeps the window; nothing typed reaches the
 number behind it. It also keeps the keyboard over the AI settings, and Esc
 answers it first (R12).
 F6 in the notepad with no question open (audit, package C) moves the keyboard
-to the info bar's buttons ("Use AI line", "ask again", the remembered-answer
+to the info bar's buttons ("AI ✓", "ask again", the remembered-answer
 buttons); Esc or F6 goes back to the text. The sheet menu (F10) ends with "Go
 to the calculations": it puts the keyboard on the calculation list under the
 keypads, where ↑ ↓ Home End choose, the Menu key or Shift+F10 opens Copy and
@@ -2082,12 +2086,20 @@ current entry), the converter's unit lists, and on the date page the date
 fields, the calculation choice, Add/Subtract and the Years/Months/Days
 lists. The stop with the keyboard has an accent frame. Every key goes to
 the window's key handler first, so typed digits still reach the display.
-A unit list: the arrows choose, Space or Enter opens it. A date field,
-closed: ↑ a day later, ↓ a day earlier, Space or Enter opens the
+A unit list: the arrows choose, Space or Enter opens it, Tab and Shift+Tab
+close the open one with nothing chosen and go on (0.17.0). Characters typed
+within a second of each other look for an entry together (0.17.0: "12" in
+Years is 12, "mi" in a unit list Miles; before, each one alone, so 12 set 2).
+A date field, closed: ↑ a day later, ↓ a day earlier, Space or Enter opens the
 calendar; open: the arrows move a day or a week, PgUp/PgDn a month
 (Shift: a year), Home/End to the first or last day of the month, Space or
 Enter picks. Add/Subtract: ← and → choose. A click on a unit list never
 gives it the keyboard.
+Something no longer shown never keeps the keyboard (0.17.0): when the bit
+keypad, a date field, a list, "Update rates" or the side pane goes (another
+choice, another mode or tab, a narrower window), it goes back to where
+typing goes, so Enter is "=" again and Delete deletes nothing unseen. The
+same holds for a stop or an answer (F6) behind the history or memory sheet.
 Since the audit of 07.12.2026 (R23) Programmer has Tab stops too: the menu
 button, "Full keypad", "Bit toggling keypad", "Bit shift" and, while shown,
 the bits as one stop. Space or Enter presses a key (Enter there is no "=";
@@ -2097,7 +2109,8 @@ the four modes, Space or Enter picks the one reached, Esc closes it with
 nothing chosen and Tab closes it and goes on. On the bits ← is the next bit
 up, → the next down, ↑ sixteen bits up, ↓ sixteen down (as they are laid
 out; never past bit 0 or the word size); Space or Enter toggles the bit
-reached, which has the accent frame. The converter's "Update rates"
+reached, which has the accent frame and is still the one reached when the
+keypad comes back. The converter's "Update rates"
 (Currency) is a stop too (R44); Space or Enter fetches.
 
 Standard (the notepad): the keyboard types into the text; Enter starts a new
@@ -2230,7 +2243,9 @@ tests switch accessibility on the way a reader does and record Qt's events
     every mode" (R36); their menu is named "Calculation" (R45).
   - Text from the AI, a server or a file name is shown as text, never as
     markup: the reading under the notepad, the status lines, the tooltips
-    of tabs and AI notes (R01, R02, R13). The kind on the marked
+    of tabs and AI notes (R01, R02, R13); since 0.17.0 also a notepad line
+    in the history and above the number, the captions of keys and the
+    tooltip of "AI ✓". The kind on the marked
     suggestion is in the text colour (R50).
 - **Audit 07.12.2026, package D**: Programmer says "Display is …" only for a
   line closed by "=" (its expression ends with "="; the engine also finishes

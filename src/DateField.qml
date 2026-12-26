@@ -7,8 +7,9 @@ import QtQuick.Controls.Material
 // A QDate from datecalc arrives here as a JS Date at UTC midnight, so the
 // model's dates are read with the getUTC*() functions: the local getters
 // would give the day before in every time zone west of UTC. A picked day goes
-// back as new Date(y, m, d) in local time, which Qt turns into that same
-// calendar day.
+// back as noon of that day in local time (day()), which Qt turns into that
+// same calendar day. Not midnight: where summer time starts at midnight that
+// day has none, and the day before would come out (0.17.0).
 // By keyboard (the field is a tab stop): closed, ↑ and ↓ step a day and Space
 // or Enter opens the calendar; open, the arrows, PageUp/PageDown (Shift: a
 // year), Home and End move in it and Space or Enter picks.
@@ -26,8 +27,9 @@ CalcKey {
     leftPadding: 10
     text: datecalc.formatDate(date) + "  ▾"
     onClicked: {
-        calendar.year = date.getUTCFullYear()
-        calendar.month = date.getUTCMonth()
+        popup.built = true
+        popup.year = date.getUTCFullYear()
+        popup.month = date.getUTCMonth()
         popup.yearView = false
         cursor = date
         popup.toggle()
@@ -52,13 +54,32 @@ CalcKey {
         const time = Date.UTC(Math.floor(total / 12), total % 12, day + days)
         return new Date(Math.max(minimumDate.getTime(), Math.min(maximumDate.getTime(), time)))
     }
+    function day(y, m, d) {
+        return new Date(y, m, d, 12)
+    }
+    function localDay(a) {
+        return day(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate())
+    }
     function pick(a) {
-        picked(new Date(a.getUTCFullYear(), a.getUTCMonth(), a.getUTCDate()))
+        picked(localDay(a))
     }
     function moveCursor(months, days) {
         cursor = moved(cursor, months, days)
         popup.showMonth(modelMonth(cursor))
         popup.showPage(cursor.getUTCFullYear() - cursor.getUTCFullYear() % 20)
+    }
+
+    // The mouse has gone to a month (counted from year 0): the day the keys
+    // act on goes there too, so they pick and move in what is shown.
+    function goToMonth(total) {
+        cursor = moved(cursor, total - modelMonth(cursor), 0)
+        popup.showMonth(modelMonth(cursor))
+    }
+    // Or to another page of years; the month shown stays until a year is
+    // chosen.
+    function goToPage(start) {
+        cursor = moved(cursor, (start - popup.pageStart) * 12, 0)
+        popup.showPage(start)
     }
 
     // True when the key was for the calendar, or for the closed field.
@@ -85,7 +106,7 @@ CalcKey {
         }
         const inYears = popup.yearView
         if (move) {
-            const n = move[0] + move[1] * (inYears ? years.columns : 7)
+            const n = move[0] + move[1] * (inYears ? popup.yearColumns : 7)
             moveCursor(inYears ? 12 * n : 0, inYears ? 0 : n)
         } else if (key === Qt.Key_PageUp || key === Qt.Key_PageDown) {
             moveCursor((key === Qt.Key_PageUp ? -1 : 1) * (inYears ? 240 : event.modifiers & Qt.ShiftModifier ? 12 : 1), 0)
@@ -145,13 +166,21 @@ CalcKey {
         name: qsTr("Calendar")
         keyTarget: field
         keysName: qsTr("Calendar, %1").arg(yearView ? field.cursor.getUTCFullYear()
-                                                    : english.toString(new Date(field.cursor.getUTCFullYear(), field.cursor.getUTCMonth(),
-                                                                                field.cursor.getUTCDate()), "dddd, MMMM d, yyyy"))
+                                                    : english.toString(field.localDay(field.cursor), "dddd, MMMM d, yyyy"))
         readonly property var english: Qt.locale("en_US")
+
+        // The calendar (some 70 keys) is made when it is first opened, not
+        // with the page (0.17.0); from then on it stays.
+        property bool built: false
+        // The month shown (month: 0 to 11).
+        property int year: 2000
+        property int month: 0
+        readonly property int shownMonth: year * 12 + month
 
         // The year view shows the page of 20 years starting at pageStart.
         property bool yearView: false
         property int pageStart: 0
+        readonly property int yearColumns: 4
         readonly property int firstPage: field.minimumDate.getUTCFullYear() - field.minimumDate.getUTCFullYear() % 20
         readonly property int lastPage: field.maximumDate.getUTCFullYear() - field.maximumDate.getUTCFullYear() % 20
 
@@ -160,14 +189,22 @@ CalcKey {
         function showMonth(total) {
             const clamped = Math.max(field.modelMonth(field.minimumDate),
                                      Math.min(field.modelMonth(field.maximumDate), total))
-            calendar.year = Math.floor(clamped / 12)
-            calendar.month = clamped % 12
+            year = Math.floor(clamped / 12)
+            month = clamped % 12
         }
         function showPage(start) {
             pageStart = Math.max(firstPage, Math.min(lastPage, start))
         }
 
-        contentItem: Column {
+        contentItem: Loader {
+            active: popup.built
+            sourceComponent: calendarView
+        }
+    }
+
+    Component {
+        id: calendarView
+        Column {
             spacing: 4
 
             Item {
@@ -186,10 +223,10 @@ CalcKey {
                     width: height
                     height: parent.height
                     enabled: popup.yearView ? popup.pageStart > popup.firstPage
-                                            : calendar.year * 12 + calendar.month > field.modelMonth(field.minimumDate)
+                                            : popup.shownMonth > field.modelMonth(field.minimumDate)
                     Accessible.name: popup.yearView ? qsTr("Previous hundred years") : qsTr("Previous year")
-                    onClicked: popup.yearView ? popup.showPage(popup.pageStart - 100)
-                                              : popup.showMonth(calendar.year * 12 + calendar.month - 12)
+                    onClicked: popup.yearView ? field.goToPage(popup.pageStart - 100)
+                                              : field.goToMonth(popup.shownMonth - 12)
                 }
                 CalcKey {
                     id: previous
@@ -201,10 +238,10 @@ CalcKey {
                     width: height
                     height: parent.height
                     enabled: popup.yearView ? popup.pageStart > popup.firstPage
-                                            : calendar.year * 12 + calendar.month > field.modelMonth(field.minimumDate)
+                                            : popup.shownMonth > field.modelMonth(field.minimumDate)
                     Accessible.name: popup.yearView ? qsTr("Previous years") : qsTr("Previous month")
-                    onClicked: popup.yearView ? popup.showPage(popup.pageStart - 20)
-                                              : popup.showMonth(calendar.year * 12 + calendar.month - 1)
+                    onClicked: popup.yearView ? field.goToPage(popup.pageStart - 20)
+                                              : field.goToMonth(popup.shownMonth - 1)
                 }
                 // The title switches between the month and a page of years
                 // to pick from, like the header of the Windows date picker.
@@ -218,13 +255,14 @@ CalcKey {
                     kind: "flat"
                     textScale: 1.1
                     text: popup.yearView ? popup.pageStart + " – " + (popup.pageStart + 19)
-                                         : popup.english.standaloneMonthName(calendar.month) + " " + calendar.year
+                                         : popup.english.standaloneMonthName(popup.month) + " " + popup.year
                     Accessible.name: popup.yearView ? qsTr("Back to the month") : qsTr("Choose a year")
                     onClicked: {
                         if (popup.yearView) {
+                            field.goToMonth(popup.shownMonth)
                             popup.yearView = false
                         } else {
-                            popup.showPage(calendar.year - calendar.year % 20)
+                            popup.showPage(popup.year - popup.year % 20)
                             popup.yearView = true
                         }
                     }
@@ -239,10 +277,10 @@ CalcKey {
                     width: height
                     height: parent.height
                     enabled: popup.yearView ? popup.pageStart < popup.lastPage
-                                            : calendar.year * 12 + calendar.month < field.modelMonth(field.maximumDate)
+                                            : popup.shownMonth < field.modelMonth(field.maximumDate)
                     Accessible.name: popup.yearView ? qsTr("Next years") : qsTr("Next month")
-                    onClicked: popup.yearView ? popup.showPage(popup.pageStart + 20)
-                                              : popup.showMonth(calendar.year * 12 + calendar.month + 1)
+                    onClicked: popup.yearView ? field.goToPage(popup.pageStart + 20)
+                                              : field.goToMonth(popup.shownMonth + 1)
                 }
                 CalcKey {
                     id: nextYear
@@ -254,10 +292,10 @@ CalcKey {
                     width: height
                     height: parent.height
                     enabled: popup.yearView ? popup.pageStart < popup.lastPage
-                                            : calendar.year * 12 + calendar.month < field.modelMonth(field.maximumDate)
+                                            : popup.shownMonth < field.modelMonth(field.maximumDate)
                     Accessible.name: popup.yearView ? qsTr("Next hundred years") : qsTr("Next year")
-                    onClicked: popup.yearView ? popup.showPage(popup.pageStart + 100)
-                                              : popup.showMonth(calendar.year * 12 + calendar.month + 12)
+                    onClicked: popup.yearView ? field.goToPage(popup.pageStart + 100)
+                                              : field.goToMonth(popup.shownMonth + 12)
                 }
             }
 
@@ -288,6 +326,8 @@ CalcKey {
 
                     MonthGrid {
                         id: calendar
+                        year: popup.year
+                        month: popup.month
                         width: parent.width
                         height: Math.round(theme.fontSize * 15)
                         locale: popup.english
@@ -307,9 +347,9 @@ CalcKey {
                             textScale: 1.0
                             active: selected
                             ring: field.keyboardHere && field.sameDay(field.cursor, year, month, day)
-                            opacity: !enabled ? 0.35 : month === calendar.month ? 1 : 0.55
+                            opacity: !enabled ? 0.35 : month === popup.month ? 1 : 0.55
                             enabled: field.inRange(year, month, day)
-                            Accessible.name: popup.english.toString(new Date(year, month, day), "dddd, MMMM d, yyyy")
+                            Accessible.name: popup.english.toString(field.day(year, month, day), "dddd, MMMM d, yyyy")
                             // 0.15.0: the day the field shows, for a screen reader.
                             Accessible.selected: selected
                             background: Rectangle {
@@ -333,7 +373,7 @@ CalcKey {
                                 }
                             }
                             onClicked: {
-                                field.picked(new Date(year, month, day))
+                                field.picked(field.day(year, month, day))
                                 popup.close()
                             }
                         }
@@ -345,7 +385,7 @@ CalcKey {
                     id: years
                     anchors.fill: parent
                     visible: popup.yearView
-                    columns: 4
+                    columns: popup.yearColumns
                     spacing: 2
 
                     Repeater {
@@ -360,12 +400,12 @@ CalcKey {
                             textScale: 1.0
                             width: (years.width - years.spacing * (years.columns - 1)) / years.columns
                             height: (years.height - years.spacing * 4) / 5
-                            active: year === calendar.year
+                            active: year === popup.year
                             ring: field.keyboardHere && year === field.cursor.getUTCFullYear()
-                            Accessible.selected: year === calendar.year
+                            Accessible.selected: year === popup.year
                             enabled: year >= field.minimumDate.getUTCFullYear() && year <= field.maximumDate.getUTCFullYear()
                             onClicked: {
-                                popup.showMonth(year * 12 + calendar.month)
+                                field.goToMonth(year * 12 + popup.month)
                                 popup.yearView = false
                             }
                         }

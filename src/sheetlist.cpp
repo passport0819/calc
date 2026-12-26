@@ -140,14 +140,12 @@ QString SheetList::freeTitle() const {
 
 QString SheetList::cleanTitle(const QString &title) {
     QString clean = title.simplified();
-    if (clean.size() > MaxTitleLength) {
-        clean.truncate(MaxTitleLength);
-        // Never half of a character outside the BMP.
-        if (clean.at(clean.size() - 1).isHighSurrogate())
-            clean.chop(1);
-        clean = clean.trimmed();
-    }
-    return clean;
+    clean.truncate(MaxTitleLength);
+    // Never half of a character outside the BMP: the field a title is typed
+    // into cuts one in two at its 40th place as well.
+    if (!clean.isEmpty() && clean.back().isHighSurrogate())
+        clean.chop(1);
+    return clean.trimmed();
 }
 
 bool SheetList::switchSheet(int index) {

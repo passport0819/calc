@@ -313,6 +313,20 @@ Item {
         function onInsertRequested(text) { page.insertAtCursor(text) }
     }
 
+    // A menu has faded out, and Qt gives the keyboard back to where it was
+    // before: to what opened meanwhile (the question before a sheet closes,
+    // the rename field), else to the text, unless something covers it (the
+    // navigation pane, which then keeps its keys).
+    function menuClosed() {
+        if (sheetCloseConfirm.visible)
+            sheetCloseConfirm.contentItem.forceActiveFocus()
+        else if (sheetRename.visible) {
+            titleField.forceActiveFocus()
+            titleField.selectAll()
+        } else if (!page.sheetDialogOpen && !page.blocked)
+            editor.forceActiveFocus()
+    }
+
     // The notepad's own menu: what goes out of calc with the results.
     Menu {
         id: sheetMenu
@@ -321,10 +335,10 @@ Item {
         Material.roundedScale: theme.radius
         title: qsTr("Sheet menu")
         contentItem: MenuList { menu: sheetMenu }
-        // Not when it opened a sheet's popup, which has the keyboard then.
-        onClosed: if (!page.sheetDialogOpen) editor.forceActiveFocus()
+        onClosed: page.menuClosed()
         background: Rectangle {
-            implicitWidth: Math.round(theme.fontSize * 14)
+            // Room for the longest entries ("Save all sheets as …").
+            implicitWidth: Math.round(theme.fontSize * 18)
             color: theme.surface
             radius: Math.min(8, theme.radius)
             border.width: theme.borderWidth
@@ -384,7 +398,7 @@ Item {
         Material.roundedScale: theme.radius
         title: qsTr("Show %1 as").arg(page.resultMenuText)
         contentItem: MenuList { menu: resultMenu }
-        onClosed: editor.forceActiveFocus()
+        onClosed: page.menuClosed()
         // 0.11.4: as wide as its longest entry needs, and at most as wide
         // as the page, so a result with 16 digits shows whole.
         // No loop here: qmllint 6.12 cannot compile a loop in a binding and
@@ -1213,6 +1227,17 @@ Item {
                 contentWidth: width
                 contentHeight: editor.implicitHeight
                 ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                // The notepad gets lower when a question or a note opens
+                // under it and when the window does: the line with the
+                // cursor stays in view if it was; a view scrolled away from
+                // it stays where it is.
+                property real heightBefore: 0
+                onHeightChanged: {
+                    const r = editor.caretRect
+                    if (height < heightBefore && r.y + r.height > contentY && r.y < contentY + heightBefore)
+                        editor.showCaret()
+                    heightBefore = height
+                }
                 // Three lines of text per mouse wheel notch.
                 FastWheel { view: flick; row: editor.cursorRectangle.height > 0 ? editor.cursorRectangle.height : 22 }
 
@@ -1326,7 +1351,8 @@ Item {
                     }
                     onCursorPositionChanged: if (!restoring) notepad.cursorLine = notepad.lineAt(cursorPosition)
                     // Keeps the line with the cursor in view.
-                    onCaretRectChanged: {
+                    onCaretRectChanged: showCaret()
+                    function showCaret() {
                         const r = caretRect
                         if (r.y < flick.contentY)
                             flick.contentY = Math.max(0, r.y - topPadding)
@@ -1362,8 +1388,12 @@ Item {
                     // the whole sheet (review calc-2026-12-05-wip F-001).
                     // One value for both ("first:last"), so scrolling within the
                     // same lines changes nothing.
+                    // Not worked out again when the text changes, but when
+                    // the notepad has the new lines (linesShown): in between
+                    // the two do not fit together, and each key asked for
+                    // other lines for a moment (0.17.0).
                     readonly property string range: {
-                        editor.text; editor.width; editor.contentHeight; results.linesShown
+                        editor.width; editor.font.pixelSize; results.linesShown
                         const first = Math.max(0, notepad.lineAt(editor.positionAt(0, flick.contentY)) - results.spare)
                         const last = notepad.lineAt(editor.positionAt(flick.width, flick.contentY + flick.height)) + results.spare
                         return first + ":" + Math.max(first, last)
@@ -1624,8 +1654,20 @@ Item {
                     width: implicitContentWidth + 16
                     height: Math.round(theme.fontSize * 1.8)
                     Accessible.name: qsTr("Replace the line with the AI's reading")
-                    ToolTip.visible: hovered
-                    ToolTip.text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                    // The AI's words, as text (as in the tooltip of its note).
+                    ToolTip {
+                        id: useAiTip
+                        visible: useAiLine.hovered
+                        text: qsTr("Replace the line with %1").arg(infoBar.line.aiLine || "")
+                        contentItem: Label {
+                            objectName: "useAiLineTip"
+                            text: useAiTip.text
+                            textFormat: Text.PlainText
+                            font: useAiTip.font
+                            wrapMode: Text.Wrap
+                            color: useAiTip.Material.foreground
+                        }
+                    }
                     // Audit R41: reached with F6 like the answers.
                     tabStop: true
                     readonly property bool questionKey: true
