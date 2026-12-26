@@ -4,7 +4,7 @@ calc is an Omarchy desktop calculator modelled on the **Windows 11 Calculator**
 (microsoft/calculator, MIT, open source), built the way Omarchy's own apps are
 built (C++17 + Qt Quick 6.12, qmake6, one binary, Material style, follows the
 Omarchy theme live). Graphing mode is out of scope. All UI text is English.
-This spec describes calc 0.16.0.
+This spec describes calc 0.17.0.
 
 The user is not a programmer; he judges the app by using it. Behaviour must
 match the Windows Calculator wherever this spec does not say otherwise. When in
@@ -43,6 +43,8 @@ src/notepadexport.{h,cpp} The notepad with its results as text, Markdown or CSV 
 src/notepadimport.{h,cpp} A text or Markdown file read back as notepad lines (0.13.0, E15).
 src/notepadtemplates.{h,cpp} The formula templates of "Insert template …" (0.13.0, E14).
 src/notepaddates.{h,cpp} Date arithmetic in the notepad (0.13.0, E16).
+src/tls.{h,cpp}          The system's certificates, read in another thread before the
+                         first https request (0.17.0).
 src/quickeval.{h,cpp}    calc --eval and calc --quick, without a window (0.13.0, E17).
 src/freetext.{h,cpp}     Reads German and English input into libqalculate's
                          English: numbers, conversion words, units, operators.
@@ -197,7 +199,13 @@ as main-row keys. Both Return and Enter mean `=`.
   never blocks the start, even when it was written under another hostname; a
   lock held by a running calc is never taken (also one on another machine
   sharing the home folder, as long as the share supports file locking; on
-  NFS without locking it can be).
+  NFS without locking it can be). Since 0.17.0 a second start looks for that
+  lock before it loads anything (`Session::runningInstance`).
+- The start (0.17.0): libqalculate's definitions load in another thread while
+  the window is prepared (`Qalc::loadAhead`; whoever needs them earlier
+  waits), the QML is in the program as byte code, and the help, the
+  navigation pane, the bit keypad, the calendars and the history and memory
+  lists are built when they are first shown.
 - Further windows (0.12.0, G214): `calc --new-window` (Super+Calculator in
   Hyprland) opens a window beside a running calc, also a third or more. It
   starts in Standard with nothing in it, reads no `session.json`, takes no
@@ -262,9 +270,9 @@ as main-row keys. Both Return and Enter mean `=`.
   logout nobody could answer it. A second signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
-- `calc --version` (or `-v`) prints "calc 0.16.0" and exits without opening a
+- `calc --version` (or `-v`) prints "calc 0.17.0" and exits without opening a
   window or touching the session. The version is named once, in
-  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.16.0".
+  `src/main.cpp` (`Version`), and the help (F1) ends with "Calc 0.17.0".
 - Settings (`$XDG_CONFIG_HOME/calc/settings.json`, 0600): the "always"
   answers and the AI switch. Saving keeps keys calc does not know. If the
   file cannot be read (not valid JSON, not a JSON object, or a link whose
@@ -935,6 +943,14 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
 - Every line of a block above such a line keeps its result in its own
   reference slot, as a named line does, so a change above calculates the
   line again (Notepad::withAbove, recalculate).
+- A result is kept while nothing it depends on changes (0.17.0,
+  `Notepad::Calculated`, `reuseKey`): the line's text, the values it uses,
+  its answers, the rates, the day, the AI switch. So a line that only moves,
+  or whose sheet is hidden and shown again, is not calculated again, and it
+  keeps its reference slot. A new value always goes into a free slot, and
+  slots no line holds any more are given back after the whole pass
+  (`releaseSlots`): a line still to be calculated never finds another value
+  behind its reference. A new input of a result belongs in the key.
 
 ### Lines
 
@@ -2418,7 +2434,7 @@ Simple (since 0.11.0), Scientific, Programmer, Converter (since 0.8.0 with Ctrl+
 Date calculation (since 0.8.0 the keyboard: Tab, arrows, Space/Enter,
 PgUp/PgDn, Home/End) and Finance (Tab, Ctrl+C, since 0.10.2 Ctrl+Shift+Backspace and
 "Copy plan"); Standard names Ctrl+Shift+T since 0.10.2. It ends with the line "Calc <version>"
-(Qt's application version, "Calc 0.16.0"). "Everywhere" names F10 since 0.12.1;
+(Qt's application version, "Calc 0.17.0"). "Everywhere" names F10 since 0.12.1;
 Standard names Ctrl+O, dates and `calc --eval`/`--quick`, Scientific F / Shift+F
 since 0.13.0.
 
