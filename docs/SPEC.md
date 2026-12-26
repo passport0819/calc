@@ -141,7 +141,8 @@ as main-row keys. Both Return and Enter mean `=`.
   empty, MS stores a new item at the top). Index ≥ 0 targets one item
   (per-item MC removes it, M+ / M- change it, MR recalls it). Memory is
   shared between Standard and Scientific (one CalcEngine instance) and
-  separate for Programmer (Windows behaviour).
+  separate for Programmer (Windows behaviour). While nothing is stored MC
+  does nothing, by Ctrl+L either: a number being typed goes on.
 - History (Standard and Scientific share it): `history` QVariantList of
   `{expression: "5 + 3 =", result: "8"}`, newest first; `recallHistory(index)`
   puts that entry's expression and result back on screen (Windows behaviour);
@@ -152,6 +153,9 @@ as main-row keys. Both Return and Enter mean `=`.
   Since 0.7.0 a single entry can be deleted: a small trash button shows on
   the entry under the mouse, and a right-click on an entry offers "Delete".
   Neither recalls the entry; both work on entries Scientific cannot recall.
+  A finished run of functions ("√(9)") becomes an entry with its own value
+  when the next number starts (typed, pasted, CE, MR, π), and the expression
+  line above that number is empty.
   The list keeps its scroll position, Delete removes only the entry that was
   right-clicked, and the menu closes by itself if the history changes while
   it is open.
@@ -1402,7 +1406,11 @@ own (mode "simple", title "Simple"; `SimplePage.qml`).
   M− MS, and M▾ while the side pane is not shown) and the 6 × 4 pad, row by
   row: % CE C ⌫ / 1/x x² √x ÷ / 7 8 9 × / 4 5 6 − / 1 2 3 + / ± 0 . =.
   % is Windows's percent: with × or ÷ waiting x % is x / 100, with + or −
-  it is that share of the first number.
+  it is that share of the first number. A run of functions before % goes
+  into the history and the sheet with its own value ("√(16) = 4"; until
+  0.16.0, as ported from the Windows code, "√(16) = 0.04"), and a second %
+  replaces the first one's result without an entry: a deliberate step away
+  from the port (0.17.0).
 - It shares the engine object with Scientific and the notepad: the number
   shown stays on a switch between Simple and Scientific, and the memory and
   the history are the same list in both. Every switch of the window's mode
@@ -1432,7 +1440,18 @@ own (mode "simple", title "Simple"; `SimplePage.qml`).
 
 Same engine with precedence (×÷ before +−, xʸ highest, mod with ×÷), open/close
 parentheses (`(`, `)`, `openParens` int property, Windows shows the count on
-the `(` key), 32 digits, and these extra commands:
+the `(` key), 32 digits, and the extra commands below.
+
+The × may be left out beside a bracket, in Programmer too: "2 (", ") 2" and
+") (" are the × key with its precedence, so 1 + (2) 3 = is 7 and 10 − (2 + 3)
+4 = is −10. It works after every key that leaves a number (digits, point, ±,
+functions, π, e, rand, MR, Programmer's bit keys): −5 (2 + 3) = is −25,
+π (2) = is 2π. After "=" a "(" starts anew, and ± without a number does
+nothing. Both are deliberate steps away from the port of the Windows code
+(0.17.0): until 0.16.0 ") 2" forgot what waited before the bracket, and "("
+dropped the number before it after ±, π, e, rand and MR.
+
+The extra commands:
 
 `cube`, `cuberoot`, `pow` (xʸ, binary), `root` (ʸ√x, binary), `pow10` (10ˣ),
 `pow2` (2ˣ), `log`, `ln`, `exp` (eˣ), `logy` (logᵧx, binary: x logbase y),
@@ -1444,12 +1463,16 @@ acot`, hyperbolic `sinh cosh tanh sech csch coth`, inverse hyperbolic `asinh
 … acoth`, `angle` (cycles DEG → RAD → GRAD; property `angleUnit` "DEG"/"RAD"/"GRAD").
 Trig in degrees gives exact values at multiples of 90° (sin 180 = 0,
 cos 90 = 0, tan 90 = "Invalid input"); a trigonometric function of a value
-at or beyond 1e+100 is "Invalid input", as in Windows (in DEG and GRAD
-already from 2^256, see below).
+at or beyond 1e+100 is "Invalid input", as in Windows (sin, cos, tan and
+their reciprocals already from 2^256 in magnitude, see below).
 
-The number a value stands for (since 0.7.0). mod, floor, ceil, n! and the
-reduction of degree and gradian angles act on the number a value stands for,
-not on its binary rounding (`Real::denoised`, `Real::decimalRemainder`):
+The number a value stands for (since 0.7.0). mod, floor, ceil, n!, →dms,
+→deg, ln, log, logᵧ, the inverse functions with an edge at 1 (sin⁻¹, cos⁻¹,
+sec⁻¹, csc⁻¹, cosh⁻¹, sech⁻¹, tanh⁻¹, coth⁻¹), + and − (also M+ and M−) and
+the reduction of degree and gradian angles act on the number a value stands
+for, not on its binary rounding (`Real::denoised`, `Real::decimalRemainder`,
+`Real::decimalSum`): 0.9 ÷ 0.3 →dms is 3, sin⁻¹ of cos 60° × 2 is 90, ln of
+tan 45° is 0.
 One rule decides, in this order:
 1. A whole number below 2^256 in magnitude is exactly that number, however
    long: 2^200 mod 7 = 4, (10^61 + 7) mod 10 = 7, 50! mod 7 = 0, sin(2^140)
@@ -1467,19 +1490,27 @@ One rule decides, in this order:
    ((1/3)·10^40 mod 7 = 1.3333333333333333333333333333333). Typed numbers
    stand for what was typed (2.9999999 floor = 2).
 
++ and − add decimals and whole numbers up to 10^70 exactly and round once
+(10^20 + 0.1 − 10^20 − 0.1 = 0, 10^60 + 1 − 10^60 = 1); in any other sum a
+rest below 10⁻⁶⁰ of the larger operand is rounding noise and 0 (√2 + √3 −
+√2 − √3).
+
 Known and accepted limits: a value that differs from a short decimal only
-beyond its 60th significant digit counts as that decimal (1 + 10⁻⁶¹ ceil =
-1; (10^40 + 10⁻²⁵) mod 7 = 4); a value that is neither whole nor a short
-decimal and is very large next to the divisor can show wrong last digits,
-as in 0.6.4 (2^250 × 0.1 mod 7 = 4.400390625, true 4.4); a product of
-decimals between 2^255 and 2^256 is rounded to a whole number that may be
-off by one (8.9 × 10^76 mod 7 = 1, true 2, as in 0.6.4); a divisor that is
-no short decimal can leave the divisor instead of 0 (1 mod (1 ÷ 3) =
-0.333…, as in 0.6.4). A mod whose quotient needs more than 65536
-bits (about 10^19728) is "Invalid input". The rules depend only on the
-stored value, so a value restored from the session behaves the same. In DEG
-and GRAD the angle is reduced exactly modulo 360 / 400 before it is
-converted; RAD arguments are not reduced exactly.
+beyond its 60th significant digit counts as that decimal (1 + 10⁻⁶¹ ceil = 1
+and its ln 0; (10^40 + 10⁻²⁵) mod 7 = 4); a value that is neither whole nor a
+short decimal and is very large next to the divisor can show wrong last
+digits, as in 0.6.4 (2^250 × 0.1 mod 7 = 4.400390625, true 4.4); a product of
+decimals between 2^255 and 2^256 is rounded to a whole number that may be off
+by one (8.9 × 10^76 mod 7 = 1, true 2, as in 0.6.4); a divisor that is no
+short decimal can leave the divisor instead of 0 (1 mod (1 ÷ 3) = 0.333…, as
+in 0.6.4). A mod whose quotient needs more than 65536 bits (about 10^19728) is
+"Invalid input". The rules depend only on the stored value, so a value
+restored from the session behaves the same. In DEG and GRAD the angle is
+reduced exactly modulo 360 / 400 before it is converted. In RAD the sine of a
+whole number below 2^256 is right to the last digit (sin 10^65 = −0.638973…);
+of any other value a sine or cosine below 10⁻⁷⁵ of the angle is rounding noise
+and 0 (sin(π × 10^60)), from 10^73 on such an angle is "Invalid input", and
+from 2^256 on every angle is.
 
 The clear key (since 0.7.0) follows Windows's IsInputEmpty, as on the
 Programmer page (`CalcEngine::inputEmpty`): it reads CE while the last
@@ -1521,16 +1552,21 @@ digits not valid in it are in `disabledCommands`. Properties `hex`, `dec`,
 `oct`, `bin` (grouped: hex/bin in groups of 4 with spaces, dec with commas,
 oct in groups of 3) are always all visible. `bits` (QVariantList of
 `wordSize` bools, index 0 = least significant) for the bit-toggling keypad,
-`toggleBit(int)`. Precedence like Windows programmer mode. Commands: digits
-`0`–`9`, `A`–`F`, `+ - * /` (integer division truncating toward zero), `mod`
-(the % key), `and or xor not nand nor`, `lsh rsh` (Windows: Lsh/Rsh, binary
-operators: `5 lsh 2 =` → 20), `negate`, `(`, `)`, `CE`, `C`, `back`, `=`.
-`shiftMode`: "arithmetic" (default), "logical", "rotate" (circular),
+`toggleBit(int)`. A switch to a larger word keeps the sign of every number
+of the calculation and of the memory, not only of the one shown (0.17.0, a
+deliberate step away from the port of the Windows code): −100 + in DWORD,
+then QWORD 50 = gives −50, and a −5 stored in DWORD is −5 after a restart,
+which begins in QWORD. Precedence like Windows programmer mode; brackets nest
+25 deep as in Scientific, and a key that would need more is refused. Commands:
+digits `0`–`9`, `A`–`F`, `+ - * /` (integer division truncating toward zero),
+`mod` (the % key), `and or xor not nand nor`, `lsh rsh` (Windows: Lsh/Rsh,
+binary operators: `5 lsh 2 =` → 20), `negate`, `(`, `)`, `CE`, `C`, `back`,
+`=`. `shiftMode`: "arithmetic" (default), "logical", "rotate" (circular),
 "rotatecarry" (rotate through carry). In the rotate modes the shift keys are
 RoL/RoR and, as in Windows, unary: they rotate the shown value by one bit at
-once (`5 RoL` → 10, expression `RoL(5)`). Division by zero → "Cannot divide
-by zero". Memory as above (own list). The clear key reads CE or C by
-Windows's IsInputEmpty. Keys: see "Keyboard map".
+once (`5 RoL` → 10, expression `RoL(5)`). Division by zero → "Cannot divide by
+zero". Memory as above (own list). The clear key reads CE or C by Windows's
+IsInputEmpty. Keys: see "Keyboard map".
 
 ## Converter (Converter)
 

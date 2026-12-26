@@ -82,8 +82,31 @@ constexpr int IDC_EULER = 601;
 
 bool inRange(int op, int low, int high) { return op >= low && op <= high; }
 bool isBinOpCode(int op) { return inRange(op, IDC_AND, IDC_PWR) || inRange(op, IDC_LOGBASEY, IDC_BINARYEXTENDEDLAST); }
-bool isUnaryOpCode(int op) { return inRange(op, IDC_CHOP, IDC_PERCENT) || inRange(op, IDC_SEC, IDC_UNARYEXTENDEDLAST); }
+// →deg lies outside Windows's range test but is a function like →dms: a
+// finished "degrees(1.3)" becomes its history entry too.
+bool isUnaryOpCode(int op) {
+    return inRange(op, IDC_CHOP, IDC_PERCENT) || inRange(op, IDC_SEC, IDC_UNARYEXTENDEDLAST) || op == IDC_DEGREES;
+}
 bool isDigitOpCode(int op) { return inRange(op, IDC_0, IDC_F); }
+
+// Whether a "(" after this key follows a number, so that "2 (" means "2 × (".
+// Windows's list has only digits, the point, functions and ")"; with that
+// list the number shown after ±, π, e, rand and MR was dropped without a
+// trace, −5 (2 + 3) = was 5.
+bool endsANumber(int op) {
+    switch (op) {
+    case IDC_PNT:
+    case IDC_CLOSEP:
+    case IDC_SIGN:
+    case IDC_PI:
+    case IDC_EULER:
+    case IDC_RAND:
+    case IDC_RECALL:
+        return true;
+    default:
+        return isDigitOpCode(op) || isUnaryOpCode(op);
+    }
+}
 
 // Commands that only change a setting; Windows does not remember them as
 // "the last command", so e.g. "5 + MS" still counts as ending with "+".
@@ -800,6 +823,12 @@ void CalcEngine::memoryAction(const QString &command, int index) {
         publish();
         return;
     }
+    // MC is greyed out while nothing is stored, and Ctrl+L then does nothing
+    // either: it would cut off the number being typed.
+    if (command == "MC" && m_memory.isEmpty()) {
+        publish();
+        return;
+    }
     const int item = index < 0 ? 0 : index;
     if (command != "MR")
         ++m_stateRevision;
@@ -850,9 +879,9 @@ bool CalcEngine::memoryWithNumber(const QString &command, int index, const QStri
         if (m_memory.size() > MaxMemoryItems)
             m_memory.resize(MaxMemoryItems);
     } else if (command == QLatin1String("M+") && item < m_memory.size()) {
-        m_memory[item] = m_memory.at(item) + value;
+        m_memory[item] = m_memory.at(item).decimalSum(value);
     } else if (command == QLatin1String("M-") && item < m_memory.size()) {
-        m_memory[item] = m_memory.at(item) - value;
+        m_memory[item] = m_memory.at(item).decimalSum(-value);
     } else {
         return false;
     }
@@ -1318,38 +1347,27 @@ void CalcEngine::processCommand(int op) {
     if (m_bRecord) {
         if (isBinOpCode(op) || isUnaryOpCode(op) || inRange(op, IDC_FE, IDC_MMINUS)
             || inRange(op, IDC_OPENP, IDC_CLOSEP) || inRange(op, IDM_DEG, IDM_GRAD) || op == IDC_INV
-            || op == IDC_RAND || op == IDC_EULER || op == IDC_DEGREES) {
+            || op == IDC_RAND || op == IDC_EULER) {
             m_bRecord = false;
             m_currentVal = m_input.toReal();
             displayNum(); // turns "3.000" into "3" on the first operation
         }
     } else if (isDigitOpCode(op) || op == IDC_PNT) {
+        if (m_nLastCom == IDC_CLOSEP) {
+            // "(8)2" means "(8) × 2". It is the × key, as for "2 (", so what
+            // waits before the bracket keeps its place: 1 + (2) 3 = is 7. The
+            // ")" has just given back a place on the precedence stack, so ×
+            // always finds one.
+            processCommand(IDC_MUL);
+            if (m_bError)
+                return;
+            m_nLastCom = IDC_MUL;
+            m_nTempCom = op;
+        }
         m_bRecord = true;
         m_input.clear();
-        // "(8)2" goes on as an implicit multiplication instead of ending the
-        // equation.
-        if (m_nLastCom != IDC_CLOSEP)
-            checkAndAddLastBinOpToHistory();
+        checkAndAddLastBinOpToHistory();
     }
-
-    auto implicitMultiplicationAfterCloseParen = [this] {
-        m_nOpCode = IDC_MUL;
-        m_lastVal = m_currentVal;
-        m_holdVal = Real();
-        m_bNoPrevEqu = true;
-        if (!operandAddedToHistory()) {
-            addOpenBraceToHistory();
-            addOperandToHistory(m_numberString);
-            addCloseBraceToHistory();
-        }
-        addBinaryOperatorToHistory(m_nOpCode);
-        m_bChangeOp = true;
-        m_nPrevOpCode = 0;
-        while (m_precedenceOpCount > 0) {
-            --m_precedenceOpCount;
-            m_nPrecOp[m_precedenceOpCount] = 0;
-        }
-    };
 
     // Digits.
     if (isDigitOpCode(op)) {
@@ -1358,11 +1376,15 @@ void CalcEngine::processCommand(int op) {
             handleErrorCommand(op);
             return;
         }
-        if (m_nLastCom == IDC_CLOSEP)
-            implicitMultiplicationAfterCloseParen();
         displayNum();
         return;
     }
+
+    // An operator that has to park the one waiting takes a place on the
+    // precedence stack.
+    const auto needsPlace = [this](int next) {
+        return m_bChangeOp && m_fPrecedence && precedenceOf(next) > precedenceOf(m_nOpCode);
+    };
 
     // Binary operators.
     if (isBinOpCode(op)) {
@@ -1387,8 +1409,7 @@ void CalcEngine::processCommand(int op) {
         // An operator that would need one more place on a full precedence
         // stack is refused as a whole; dropping the pending "1 +" instead
         // would give a wrong result.
-        if (m_bChangeOp && m_fPrecedence && precedenceOf(op) > precedenceOf(m_nOpCode)
-            && m_precedenceOpCount >= MaxPrecedenceDepth) {
+        if (needsPlace(op) && m_precedenceOpCount >= MaxPrecedenceDepth) {
             handleErrorCommand(op);
             return;
         }
@@ -1448,14 +1469,23 @@ void CalcEngine::processCommand(int op) {
     }
 
     // Unary operators.
-    if (isUnaryOpCode(op) || op == IDC_DEGREES) {
+    if (isUnaryOpCode(op)) {
         // Right after an operator, a function applies to the number before it,
         // so 5 + √ gives √(5) instead of √(0).
         if (isBinOpCode(m_nLastCom))
             m_currentVal = m_lastVal;
 
-        // Percent is not written into the expression; its result is.
-        if (op != IDC_PERCENT) {
+        // Percent is not written into the expression; its result is. A run of
+        // functions before it, √(16) in "√(16) %", ends here and becomes its
+        // entry with its own value, so before the percentage is worked out,
+        // or the entry said "√(16) = 0.04". The result of another % is no
+        // calculation of its own and is only replaced.
+        if (op == IDC_PERCENT) {
+            if (m_nLastCom != IDC_PERCENT)
+                checkAndAddLastBinOpToHistory();
+            else if (operandAddedToHistory())
+                removeLastOperandFromHistory();
+        } else {
             if (!operandAddedToHistory())
                 addOperandToHistory(m_numberString);
             addUnaryOperatorToHistory(op, m_bInv);
@@ -1472,10 +1502,8 @@ void CalcEngine::processCommand(int op) {
             return;
 
         displayNum();
-        if (op == IDC_PERCENT) {
-            checkAndAddLastBinOpToHistory();
+        if (op == IDC_PERCENT)
             addOperandToHistory(m_numberString, true);
-        }
         m_bInv = false;
         return;
     }
@@ -1556,18 +1584,20 @@ void CalcEngine::processCommand(int op) {
         break;
 
     case IDC_OPENP:
-    case IDC_CLOSEP:
-        // Only '(' needs a place on the precedence stack (its mark); ')'
-        // only takes from it, so a full stack never refuses it.
+    case IDC_CLOSEP: {
+        // "2 (" means "2 × (".
+        const bool times = op == IDC_OPENP && endsANumber(m_nLastCom);
+        // Only '(' needs a place on the precedence stack (its mark), and one
+        // more when its × parks an operator; ')' only takes from it, so a
+        // full stack never refuses it.
         if ((m_openParenCount >= MaxPrecedenceDepth && op == IDC_OPENP) || (m_openParenCount == 0 && op != IDC_OPENP)
-            || (m_precedenceOpCount >= MaxPrecedenceDepth && op == IDC_OPENP)) {
+            || (op == IDC_OPENP
+                && m_precedenceOpCount + (times && needsPlace(IDC_MUL) ? 1 : 0) >= MaxPrecedenceDepth)) {
             handleErrorCommand(op);
             break;
         }
         if (op == IDC_OPENP) {
-            // "2 (" means "2 × (".
-            if (isDigitOpCode(m_nLastCom) || isUnaryOpCode(m_nLastCom) || m_nLastCom == IDC_PNT
-                || m_nLastCom == IDC_CLOSEP)
+            if (times)
                 processCommand(IDC_MUL);
 
             checkAndAddLastBinOpToHistory();
@@ -1616,6 +1646,7 @@ void CalcEngine::processCommand(int op) {
         if (!m_bError)
             displayNum();
         break;
+    }
 
     case IDM_DEG:
     case IDM_RAD:
@@ -1625,7 +1656,13 @@ void CalcEngine::processCommand(int op) {
 
     case IDC_SIGN:
         if (m_bRecord) {
-            // On a number being typed, ± only flips its sign.
+            // On a number being typed, ± only flips its sign. Without one
+            // there is no sign to flip and no number for "± (" to multiply,
+            // so it is as if the key had not been pressed.
+            if (m_input.isEmpty()) {
+                handleErrorCommand(op);
+                break;
+            }
             m_input.tryToggleSign();
             displayNum();
             break;
@@ -1648,11 +1685,11 @@ void CalcEngine::processCommand(int op) {
         break;
 
     case IDC_MPLUS:
-        m_memoryValue = (m_memoryValue + m_currentVal).snapped(qMax(m_memoryValue.abs(), m_currentVal.abs()));
+        m_memoryValue = m_memoryValue.decimalSum(m_currentVal);
         break;
 
     case IDC_MMINUS:
-        m_memoryValue = (m_memoryValue - m_currentVal).snapped(qMax(m_memoryValue.abs(), m_currentVal.abs()));
+        m_memoryValue = m_memoryValue.decimalSum(-m_currentVal);
         break;
 
     case IDC_STORE:
@@ -1692,8 +1729,6 @@ void CalcEngine::processCommand(int op) {
         break;
 
     case IDC_PNT:
-        if (m_nLastCom == IDC_CLOSEP)
-            implicitMultiplicationAfterCloseParen();
         if (m_bRecord && m_input.tryAddDecimalPoint()) {
             displayNum();
             break;
@@ -1743,8 +1778,12 @@ void CalcEngine::checkAndAddLastBinOpToHistory(bool addToHistory) {
         // entry when a new number starts.
         if ((isUnaryOpCode(m_nLastCom) || m_nLastCom == IDC_SIGN || m_nLastCom == IDC_CLOSEP)
             && m_openParenCount == 0) {
-            if (addToHistory)
+            if (addToHistory) {
                 completeHistoryLine(groupDigits(m_numberString));
+                // The line goes with its number: "√(9)" above a new 5 would
+                // read as √9 = 5.
+                clearExpressionDisplay();
+            }
         } else {
             removeLastOperandFromHistory();
         }
@@ -1893,7 +1932,6 @@ Real CalcEngine::binaryMath(int op, const Real &lhs, const Real &rhs) const {
     // before the operator, lhs the one after it.
     const Real a = rhs;
     const Real b = lhs.isZero() ? Real() : lhs;
-    const Real scale = qMax(a.abs(), b.abs());
     Real result;
 
     auto naturalLog = [](const Real &x) {
@@ -1945,11 +1983,13 @@ Real CalcEngine::binaryMath(int op, const Real &lhs, const Real &rhs) const {
     };
 
     switch (op) {
+    // Only sums and differences can cancel down to pure rounding noise
+    // (√2² − 2); a tiny product or quotient such as 1 ÷ 10^70 is real.
     case IDC_ADD:
-        result = a + b;
+        result = a.decimalSum(b);
         break;
     case IDC_SUB:
-        result = a - b;
+        result = a.decimalSum(-b);
         break;
     case IDC_MUL:
         result = a * b;
@@ -1993,8 +2033,9 @@ Real CalcEngine::binaryMath(int op, const Real &lhs, const Real &rhs) const {
         break;
     }
     case IDC_LOGBASEY: {
-        const Real top = naturalLog(a);
-        const Real bottom = naturalLog(b);
+        // Of the numbers a and b stand for, as ln and log below.
+        const Real top = naturalLog(a.denoised());
+        const Real bottom = naturalLog(b.denoised());
         if (bottom.isZero())
             throw top.isZero() ? Error::Indefinite : Error::DivideByZero;
         result = top / bottom;
@@ -2008,10 +2049,6 @@ Real CalcEngine::binaryMath(int op, const Real &lhs, const Real &rhs) const {
         throw Error::Domain;
     if (!result.isFinite())
         throw Error::Overflow;
-    // Only sums and differences can cancel down to pure rounding noise
-    // (√2² − 2); a tiny product or quotient such as 1 ÷ 10^70 is real.
-    if (op == IDC_ADD || op == IDC_SUB)
-        return result.snapped(scale);
     return result;
 }
 
@@ -2060,23 +2097,33 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
     };
     // Ratpak's _sinrat and _cosrat set any result at or below rat_smallest,
     // 10^-precision, to zero, so sin 1e-35 and the sine of π typed to 32
-    // digits show 0. The relative snap stays for huge arguments, where the
-    // multiple of π itself carries more rounding than 10^-precision.
+    // digits show 0.
     Real smallest;
     mpfr_ui_pow_ui(smallest.raw(), 10, static_cast<unsigned long>(m_precision), MPFR_RNDN);
     smallest = Real(1) / smallest;
-    auto ratpakSnap = [&](const Real &value, const Real &radians) {
-        if (value.abs() <= smallest)
-            return Real();
-        return value.snapped(radians.abs());
-    };
+    // In radians a huge multiple of π carries more rounding than that: some
+    // |x| × 10^-77, taken as |x| × 10^-75 for a few steps of calculating.
+    // Where this is no longer small next to a turn no digit of the sine is
+    // known, and the angle is refused. A whole number below 2^256 is held
+    // exactly and has no rounding (Real::denoised), and from there on its
+    // last digits are gone, as for degrees above.
+    if (m_angle == 1 && !inverse) {
+        static const Real unit = Real(2).pow(Real(256));
+        static const Real rounding = Real::parse(QStringLiteral("1e-75"));
+        static const Real tooMuch = Real::parse(QStringLiteral("0.01"));
+        const Real blur = x.isInteger() ? Real() : x.abs() * rounding;
+        if (x.abs() >= unit || blur >= tooMuch)
+            throw Error::Domain;
+        smallest = qMax(smallest, blur);
+    }
+    auto ratpakSnap = [&](const Real &value) { return value.abs() <= smallest ? Real() : value; };
     auto sinA = [&](const Real &angle) {
         const Real turn = reduce(angle);
         int q = 0;
         if (quarterTurn(turn, &q))
             return Real(q == 1 ? 1 : q == 3 ? -1 : 0);
         const Real radians = toRadians(turn);
-        return ratpakSnap(radians.sin(), radians);
+        return ratpakSnap(radians.sin());
     };
     auto cosA = [&](const Real &angle) {
         const Real turn = reduce(angle);
@@ -2084,7 +2131,7 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
         if (quarterTurn(turn, &q))
             return Real(q == 0 ? 1 : q == 2 ? -1 : 0);
         const Real radians = toRadians(turn);
-        return ratpakSnap(radians.cos(), radians);
+        return ratpakSnap(radians.cos());
     };
     // Ratpak's _tanrat divides the snapped sine by the snapped cosine and
     // refuses a zero cosine.
@@ -2097,25 +2144,29 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
             return Real();
         }
         const Real radians = toRadians(turn);
-        const Real cosine = ratpakSnap(radians.cos(), radians);
-        if (cosine.isZero())
+        if (ratpakSnap(radians.cos()).isZero())
             throw Error::Domain;
-        const Real sine = ratpakSnap(radians.sin(), radians);
-        if (sine.isZero())
+        if (ratpakSnap(radians.sin()).isZero())
             return Real();
-        return radians.tan().snapped(radians.abs());
+        return radians.tan();
     };
     auto inv = [](const Real &v) {
         if (v.isZero())
             throw Error::DivideByZero;
         return Real(1) / v;
     };
-    auto asinA = [&](const Real &v) {
+    // Functions with an edge at 1 take the number their argument stands for
+    // (Real::denoised): a 1 out of a calculation, cos 60° × 2, may be a hair
+    // above or below 1 inside, which is no reason to refuse it or to show
+    // 10^-37 for 0.
+    auto asinA = [&](const Real &argument) {
+        const Real v = argument.denoised();
         if (v.abs() > Real(1))
             throw Error::Domain;
         return fromRadians(v.asin());
     };
-    auto acosA = [&](const Real &v) {
+    auto acosA = [&](const Real &argument) {
+        const Real v = argument.denoised();
         if (v.abs() > Real(1))
             throw Error::Domain;
         return fromRadians(v.acos());
@@ -2137,13 +2188,15 @@ Real CalcEngine::trig(int op, bool inverse, const Real &x) const {
             throw Error::Domain;
         return v;
     };
-    auto acoshR = [](const Real &v) {
+    auto acoshR = [](const Real &argument) {
+        const Real v = argument.denoised();
         if (v < Real(1))
             throw Error::Domain;
         return v.acosh();
     };
     // atanh(x) = ln((1 + x) / (1 − x)) / 2, with ratpak's errors.
-    auto atanhR = [](const Real &v) {
+    auto atanhR = [](const Real &argument) {
+        const Real v = argument.denoised();
         if (v == Real(1))
             throw Error::DivideByZero;
         if (v.abs() >= Real(1))
@@ -2217,7 +2270,8 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
     case IDC_LOG:
         if (x <= Real(0))
             throw Error::Domain;
-        result = x.log10();
+        // As ln: of the number x stands for, so the 1 of tan 45° gives 0.
+        result = x.denoised().log10();
         break;
     case IDC_POW10:
         result = powerOf(Real(10));
@@ -2231,7 +2285,7 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
                 throw Error::Domain;
             result = x.exp();
         } else {
-            result = naturalLog(x);
+            result = naturalLog(x.denoised());
         }
         break;
     case IDC_FAC:
@@ -2262,8 +2316,10 @@ Real CalcEngine::unaryMath(int op, const Real &x) {
             const Real nearest = v.round();
             return (v - nearest).abs() < Real::parse("1e-50") * qMax(v.abs(), Real(1)) ? nearest : v;
         };
-        const Real degrees = x.trunc();
-        Real minutes = whole((x - degrees) * first);
+        // Cut as floor cuts (below): the 3 of 0.9 ÷ 0.3 is 3°, not 2°59'60".
+        const Real angle = x.denoised();
+        const Real degrees = angle.trunc();
+        Real minutes = whole((angle - degrees) * first);
         Real seconds = minutes;
         minutes = minutes.trunc();
         seconds = (seconds - minutes) * first;
