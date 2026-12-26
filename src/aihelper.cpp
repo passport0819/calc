@@ -579,17 +579,39 @@ int englishNumber(const QStringList &words) {
     return i == words.size() ? v : -1;
 }
 
+// The number and a half one German word writes, as plain letters: "2.5" for
+// "zweieinhalb" and "zweiundeinhalb", "1.5" for "eineinhalb" and
+// "anderthalb", "2500" for "zweieinhalbtausend"; empty for any other word.
+QString germanHalves(const QString &w) {
+    QString base = w;
+    const bool thousands = base.endsWith(QLatin1String("tausend"));
+    if (thousands)
+        base.chop(7);
+    int whole = base == QLatin1String("anderthalb") ? 1 : -1;
+    if (base.endsWith(QLatin1String("einhalb"))) {
+        base.chop(7);
+        if (base.endsWith(QLatin1String("und")))
+            base.chop(3);
+        whole = base == QLatin1String("ein") ? 1 : base == QLatin1String("eins") ? -1 : germanNumber(base);
+    }
+    if (whole < 1 || whole > 99)
+        return {};
+    return thousands ? QString::number(whole * 1000 + 500) : QString::number(whole) + QStringLiteral(".5");
+}
+
+// The count in "dreimal"; -1 for any other word. "einmal" is no count,
+// "hundertmal" may mean often.
+int germanCount(const QString &w) {
+    const int count = w.endsWith(QLatin1String("mal")) ? germanNumber(w.chopped(3)) : -1;
+    return count >= 2 && count <= 99 ? count : -1;
+}
+
 // True when a word, as plain letters, writes a number in any form the
 // line's number words take: "drei", "seven", "dreimal", "zweieinhalb",
 // "twenty-three", "fuenf-zwanzig". "ein" and "einmal" are wording.
 bool numberLike(const QString &plain) {
-    if (germanNumber(plain) >= 0 || englishWord(plain) >= 0)
+    if (germanNumber(plain) >= 0 || englishWord(plain) >= 0 || germanCount(plain) >= 0 || !germanHalves(plain).isEmpty())
         return true;
-    for (const QString &ending : {QStringLiteral("mal"), QStringLiteral("einhalb")}) {
-        const int base = plain.endsWith(ending) ? germanNumber(plain.chopped(ending.size())) : -1;
-        if (base >= 2 && base <= 99)
-            return true;
-    }
     const QStringList parts = plain.split(QLatin1Char('-'));
     return parts.size() > 1 && std::all_of(parts.cbegin(), parts.cend(), [](const QString &p) {
                return germanNumber(p) >= 0 || englishWord(p) >= 0;
@@ -620,7 +642,13 @@ QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> 
         int start;
         int end;
         QString plain;         // lower case, "ß" and umlauts in letters
-        bool capital = false;  // in the middle of a sentence
+        bool capital = false;
+        // Written as a word of its kind may be: small, in capitals, or with
+        // a capital first letter; AsNoun is that capital in the middle of a
+        // sentence ("eine Vier in Mathe").
+        enum { Mixed, AsNoun, Plain } written = Mixed;
+        bool free = false;     // no part of a longer word, a decimal number or a range
+        bool named = false;    // part of a name of the notepad
         int german = -1;       // its German number
         int englishParts = 0;  // how many English number words it holds
         QString suffixed;      // "2.5" for "zweieinhalb", "3" for "dreimal"
@@ -660,7 +688,16 @@ QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> 
         const bool first = before < 0 || QStringLiteral(".!?:;").contains(line.at(before))
                            || (before == 0 && (isMinus(line.at(0)) || QStringLiteral("*•").contains(line.at(0))));
         w.capital = typed.at(0).isUpper();
-        const bool spelled = typed.mid(1) == typed.mid(1).toLower() && (!w.capital || first);
+        const bool capitals = typed.size() > 1 && std::none_of(typed.cbegin(), typed.cend(), [](QChar c) {
+                                  return c.isLower() && c.unicode() != 0x00DF; // "DREIßIG"
+                              });
+        const QStringList typedParts = typed.split(QLatin1Char('-')); // "Twenty-Three"
+        const bool titled = std::all_of(typedParts.cbegin(), typedParts.cend(),
+                                        [](const QString &t) { return t.mid(1) == t.mid(1).toLower(); });
+        if (capitals || (titled && (first || typed == typed.toLower())))
+            w.written = Word::Plain;
+        else if (titled)
+            w.written = Word::AsNoun;
         // Alone: no part of a longer word, a decimal number or a range.
         static const QString open = QStringLiteral("([\"'„“»«+*×·=~≈<>€$£");
         const bool signBefore = w.start > 0 && isMinus(line.at(w.start - 1)) && isSpaceOr(w.start - 2, QStringLiteral("("));
@@ -668,37 +705,9 @@ QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> 
         static const QString close = QStringLiteral(")]\"“”»«%€$£+*×·=;?!");
         const bool rightFree = isSpaceOr(w.end, close)
                                || (QStringLiteral(".,:…").contains(line.at(w.end)) && isSpaceOr(w.end + 1, QStringLiteral(")\"“”")));
-        const bool named = std::any_of(taken.cbegin(), taken.cend(),
-                                       [&w](const QPair<int, int> &t) { return w.start < t.second && t.first < w.end; });
-        if (spelled && leftFree && rightFree && !named) {
-            w.german = germanNumber(w.plain);
-            if (w.german < 0) {
-                // "dreimal" is "3mal", "zweieinhalb" 2.5; "einmal" is no
-                // count, "hundertmal" may mean often.
-                for (const QString &ending : {QStringLiteral("mal"), QStringLiteral("einhalb")}) {
-                    const int base = w.plain.endsWith(ending) ? germanNumber(w.plain.chopped(ending.size())) : -1;
-                    if (base < 2 || base > 99)
-                        continue;
-                    const bool half = ending == QLatin1String("einhalb");
-                    w.suffixed = QString::number(base) + (half ? QStringLiteral(".5") : QString());
-                    w.suffix = half ? 0 : 3;
-                }
-                const QStringList parts = w.plain.split(QLatin1Char('-'));
-                if (std::all_of(parts.cbegin(), parts.cend(), [](const QString &p) { return englishWord(p) >= 0; })
-                    && (parts.size() == 1 || (parts.size() == 2 && englishNumber(parts) > 20 && englishNumber(parts) < 100)))
-                    w.englishParts = int(parts.size());
-                // Numbers joined by a hyphen and no number together:
-                // "zwei-drei", "two-three".
-                if (parts.size() > 1 && w.englishParts == 0
-                    && std::all_of(parts.cbegin(), parts.cend(),
-                                   [](const QString &p) { return germanNumber(p) >= 0 || englishWord(p) >= 0; }))
-                    *unread = true;
-            }
-        } else if (spelled && !named && numberLike(w.plain)) {
-            // A number word glued to a sign or a digit: "zwei,fünf",
-            // "zwei/drei", "5-drei", "dreimal/2", "twenty-three/2".
-            *unread = true;
-        }
+        w.free = leftFree && rightFree;
+        w.named = std::any_of(taken.cbegin(), taken.cend(),
+                              [&w](const QPair<int, int> &t) { return w.start < t.second && t.first < w.end; });
         all << w;
     }
     const auto isNumber = [&all](int i) {
@@ -736,6 +745,59 @@ QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> 
     static const QSet<QString> operatorAfter{"plus",  "minus",   "mal",        "durch", "geteilt", "hoch",
                                              "times", "divided", "multiplied"};
     static const QSet<QString> measure{"prozent", "percent", "euro", "euros", "dollar", "dollars", "cent", "cents", "grad", "degrees"};
+    static const QSet<QString> round{"hundert", "tausend", "hundred", "thousand"};
+    // An amount goes on right after word i: a unit, a currency or a percent
+    // ("Vier Stunden", "Zehn %", not "Vier in Mathe"), or the hundreds and
+    // thousands it counts ("Acht Hundert Euro").
+    const auto counts = [&](int i) {
+        int right = all.at(i).end;
+        while (right < line.size() && line.at(right).isSpace())
+            ++right;
+        if (right < line.size() && QStringLiteral("%€$£¥").contains(line.at(right)))
+            return true;
+        const QString after = next(i);
+        if (after.isEmpty() || measure.contains(after))
+            return !after.isEmpty();
+        if (round.contains(after))
+            return isNumber(i + 1);
+        const Word &unit = all.at(i + 1);
+        return after != QLatin1String("in") && !unitOf(line.mid(unit.start, unit.end - unit.start)).isEmpty();
+    };
+    // Which words are numbers, the last first: whether one written as a noun
+    // is depends on what follows it.
+    for (int i = int(all.size()) - 1; i >= 0; --i) {
+        Word &w = all[i];
+        if (w.named || w.written == Word::Mixed || !numberLike(w.plain))
+            continue;
+        // "die Elf", "eine Vier in Mathe": a noun, unless an amount goes on
+        // after it. No noun is spelled like a number above twelve.
+        const int small = qMax(germanNumber(w.plain), englishWord(w.plain));
+        if (w.written == Word::AsNoun && small >= 0 && small <= 12 && !counts(i))
+            continue;
+        if (!w.free) {
+            // A number word glued to a sign or a digit: "zwei,fünf",
+            // "zwei/drei", "5-drei", "dreimal/2", "twenty-three/2".
+            *unread = true;
+            continue;
+        }
+        w.german = germanNumber(w.plain);
+        if (w.german >= 0)
+            continue;
+        // "dreimal" is "3mal", "zweieinhalb" 2.5.
+        w.suffixed = germanHalves(w.plain);
+        if (const int count = germanCount(w.plain); count >= 0) {
+            w.suffixed = QString::number(count);
+            w.suffix = 3;
+        }
+        const QStringList parts = w.plain.split(QLatin1Char('-'));
+        if (std::all_of(parts.cbegin(), parts.cend(), [](const QString &p) { return englishWord(p) >= 0; })
+            && (parts.size() == 1 || (parts.size() == 2 && englishNumber(parts) > 20 && englishNumber(parts) < 100)))
+            w.englishParts = int(parts.size());
+        // Numbers joined by a hyphen and no number together: "zwei-drei",
+        // "two-three".
+        if (parts.size() > 1 && w.englishParts == 0)
+            *unread = true;
+    }
     // A number that cannot be read safely here: the line stays home.
     const auto unsafe = [unread]() {
         *unread = true;
@@ -768,7 +830,6 @@ QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> 
         QStringList words;
         for (int i = first; i <= last; ++i)
             words << all.at(i).plain.split(QLatin1Char('-'));
-        static const QSet<QString> round{"hundert", "tausend", "hundred", "thousand"};
         // "ein paar hundert", "a couple of hundred", "ein paar hundert
         // tausend"; not "ein paar hundert fünf".
         if (round.contains(words.first())
@@ -830,9 +891,9 @@ QList<NumberWord> numberWords(const QString &line, const QList<QPair<int, int>> 
             const Word &w = all.at(first);
             const bool half = w.german < 0 && !w.suffixed.isEmpty() && w.suffix == 0;
             const double many = half ? w.suffixed.toDouble() : w.german;
-            if (many >= 2 && many < 10 && words.last() == QLatin1String("hundert"))
+            if (many > 1 && many < 10 && words.last() == QLatin1String("hundert"))
                 return QString::number(std::llround(many * 100));
-            if (many >= 2 && many < 1000 && words.last() == QLatin1String("tausend"))
+            if (many > 1 && many < 1000 && words.last() == QLatin1String("tausend"))
                 return QString::number(std::llround(many * 1000));
             return unsafe(); // "zehn zwanzig", "zwei fünf"
         }
@@ -1357,8 +1418,24 @@ Masked mask(const QString &line, const QStringList &names) {
     m.text = line;
     const QList<QPair<int, int>> digits = FreeText::numberSpans(line);
     QList<NumberWord> all = numberWords(line, digits, names, &m.unread);
-    for (const auto &span : digits)
-        all << NumberWord{span.first, span.second, line.mid(span.first, span.second)};
+    int before = -1; // where the number before ends, when that is one to three digits
+    for (const auto &span : digits) {
+        QString typed = line.mid(span.first, span.second);
+        // Digits that look like thousands but are not read as one number
+        // ("10 000,500", "12  500"): two placeholders would hide from the
+        // model that they may belong together, so the line stays here.
+        static const QRegularExpression first(QStringLiteral("^[0-9]{1,3}$"));
+        static const QRegularExpression group(QStringLiteral("^[0-9]{3}(?![0-9])"));
+        if (before >= 0 && group.match(typed).hasMatch()
+            && std::all_of(line.cbegin() + before, line.cbegin() + span.first,
+                           [](QChar c) { return c.isSpace() || c.category() == QChar::Other_Format; }))
+            m.unread = true;
+        before = first.match(typed).hasMatch() ? span.first + span.second : -1;
+        // One number typed with its thousands apart ("12 500") goes back
+        // into the answer as one ("12500").
+        typed.removeIf([](QChar c) { return c.isSpace(); });
+        all << NumberWord{span.first, span.second, typed};
+    }
     std::sort(all.begin(), all.end(), [](const NumberWord &a, const NumberWord &b) { return a.start < b.start; });
     // From the back, so earlier positions stay valid; numbered from the front.
     for (int i = int(all.size()) - 1; i >= 0; --i)
@@ -2085,9 +2162,9 @@ AiClient::AiClient(const QUrl &endpoint, QObject *parent)
     });
 }
 
-void AiClient::setKey(const QString &key) {
+bool AiClient::setKey(const QString &key) {
     if (key == m_key)
-        return;
+        return false;
     m_key = key;
     // The last request's header holds the old key.
     m_request = QNetworkRequest();
@@ -2096,6 +2173,7 @@ void AiClient::setKey(const QString &key) {
     // key" answer still in the queue: the new key would make it stale.
     if (m_timer.isActive() || m_queued)
         ask(m_asked, m_names);
+    return true;
 }
 
 void AiClient::cancel() {
@@ -2218,19 +2296,24 @@ void AiClient::finish(QNetworkReply *reply) {
     } else if (m_tooLarge) {
         a.status = Failed;
         a.detail = QStringLiteral("AI answer too large");
-    } else if (http == 401 || http == 403) {
+    } else if (http == 401) {
         a.status = BadKey;
     } else if (http == 402) {
         a.status = Limit;
     } else if (http == 0) {
         a.status = Offline;
     } else if (http != 200) {
-        a.status = Failed;
         // OpenRouter says why ("No endpoints found that ...").
-        QString why = QJsonDocument::fromJson(body).object().value("error").toObject().value("message").toString();
-        a.detail = QStringLiteral("AI error %1").arg(http);
-        if (!why.isEmpty())
-            a.detail += QStringLiteral(": ") + why.left(160).simplified();
+        const QString why = QJsonDocument::fromJson(body).object().value("error").toObject().value("message").toString();
+        // 403 is no wrong key (that is 401): the key's own spending limit
+        // is used up, or the text was refused.
+        static const QRegularExpression limit(QStringLiteral("\\blimit\\b"), QRegularExpression::CaseInsensitiveOption);
+        a.status = http == 403 && why.contains(limit) ? Limit : Failed;
+        if (a.status == Failed) {
+            a.detail = QStringLiteral("AI error %1").arg(http);
+            if (!why.isEmpty())
+                a.detail += QStringLiteral(": ") + why.left(160).simplified();
+        }
     } else {
         const Ai::Parsed p = Ai::parseReply(body, m_options.form, m_names);
         a.provider = p.provider;

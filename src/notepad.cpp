@@ -10,12 +10,14 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLockFile>
+#include <QMutexLocker>
 #include <QRegularExpression>
 #include <QQuickTextDocument>
 #include <QSaveFile>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextStream>
+#include <QThread>
 #include <QTimer>
 
 #include <algorithm>
@@ -410,6 +412,10 @@ Notepad::Notepad(const QString &settingsPath, QObject *parent)
 }
 
 Notepad::~Notepad() {
+    if (m_keyReceiver) {
+        const QMutexLocker lock(&m_keyReceiver->mutex);
+        m_keyReceiver->pad = nullptr;
+    }
     // Only given back: nothing reads their values any more, and the next
     // line that takes one writes it first.
     for (const Calculated &c : std::as_const(m_calculated))
@@ -484,8 +490,10 @@ void Notepad::setCursorLine(int line) {
     lineLeft(left);
     int from = int(m_lines.size());
     // The line just left is finished: now the AI may be asked about it.
-    if (left >= 0 && left < m_lines.size() && m_lines.at(left).toMap().value("aiHint").toBool())
+    if (left >= 0 && left < m_lines.size() && m_lines.at(left).toMap().value("aiHint").toBool()) {
         from = left;
+        m_aiNoKey.remove(m_lines.at(left).toMap().value("aiKey").toString());
+    }
     // A line the cursor comes back to is being typed again: a question not
     // yet sent waits until it is left (aiSendNext drops the job).
     const QVariantMap entered = m_lines.value(line).toMap();
@@ -513,8 +521,10 @@ void Notepad::edit(const QString &text, int cursorPosition) {
         ++from;
     // Leaving a line by typing (Enter) finishes it like leaving it with
     // the cursor.
-    if (line != left && leftHint)
+    if (line != left && leftHint) {
         from = qMin(from, left);
+        m_aiNoKey.remove(m_lines.at(left).toMap().value("aiKey").toString());
+    }
     m_lineTexts = lines;
     m_lineStartsStale = true;
     const bool moved = line != m_cursorLine;
@@ -1002,16 +1012,25 @@ QVariantMap Notepad::evaluateLine(int index, const QString &line, const Names &e
     if (index == m_cursorLine) {
         // Still being typed: nothing goes out yet.
         map["aiHint"] = true;
+        map["aiKey"] = key;
         return map;
     }
-    if (!aiHasKey()) {
+    // Without a key: one may have been saved elsewhere since. Until the key
+    // store has answered the line waits like one that is asked about.
+    if (!m_aiHasKey && !m_aiNoKey.contains(key)) {
+        if (!m_aiKeyFresh)
+            lookUpAiKey();
+        if (!m_aiHasKey && !m_aiKeyLookup)
+            m_aiNoKey.insert(key);
+    }
+    if (!m_aiHasKey && m_aiNoKey.contains(key)) {
         map["message"] = plainMessage + QStringLiteral(" (no OpenRouter key for the AI)");
         map["aiNote"] = QStringLiteral("no AI key");
         return map;
     }
     if (m_aiAsking != key && std::none_of(m_aiQueue.cbegin(), m_aiQueue.cend(), [&](const AiJob &j) { return j.key == key; })) {
         m_aiQueue << AiJob{key, masked.text, names};
-        QMetaObject::invokeMethod(this, &Notepad::aiSendNext, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(this, [this] { aiSendNext(); }, Qt::QueuedConnection);
     }
     asking();
     return map;
@@ -1778,7 +1797,8 @@ void Notepad::setAi(AiClient *client) {
         m_ai->disconnect(this);
     m_ai = client;
     // The new client needs the key too.
-    m_aiKeyChecked = false;
+    m_aiKeyChecked = m_aiHasKey = false;
+    m_aiNoKey.clear();
     if (m_ai) {
         m_ai->setOptions(Ai::optionsFor(m_aiModel));
         connect(m_ai, &AiClient::answered, this, &Notepad::aiAnswered);
@@ -1816,14 +1836,85 @@ void Notepad::applyAiEnabled(bool enabled) {
 }
 
 bool Notepad::aiHasKey() {
-    if (!m_aiKeyChecked) {
-        m_aiKeyChecked = true;
-        const QString key = m_keyLoad ? m_keyLoad() : QString();
-        m_aiHasKey = !key.isEmpty();
-        if (m_ai)
-            m_ai->setKey(key);
-    }
+    if (!m_aiKeyChecked)
+        lookUpAiKey();
     return m_aiHasKey;
+}
+
+void Notepad::lookUpAiKey() {
+    if (m_aiKeyLookup)
+        return;
+    if (!m_keyLoad || m_keyStoreKind == KeyStore::AnswersAtOnce) {
+        const bool known = m_aiKeyChecked;
+        // Asked for one line that is being calculated, maybe: the others
+        // follow once the event is over.
+        if (takeAiKey(m_keyLoad ? m_keyLoad() : QString()))
+            QMetaObject::invokeMethod(this, [this, known] {
+                emit aiChanged();
+                if (known)
+                    recalculate(0);
+            }, Qt::QueuedConnection);
+        return;
+    }
+    if (!m_keyReceiver) {
+        m_keyReceiver = std::make_shared<KeyReceiver>();
+        m_keyReceiver->pad = this;
+    }
+    m_aiKeyLookup = ++m_aiKeyLookups;
+    // A thread of its own that nobody waits for, not one of the thread pool:
+    // calc must be able to end while the keyring waits for the user.
+    QThread *thread = QThread::create([load = m_keyLoad, receiver = m_keyReceiver, lookup = m_aiKeyLookup] {
+        const QString key = load();
+        const QMutexLocker lock(&receiver->mutex);
+        if (Notepad *pad = receiver->pad)
+            QMetaObject::invokeMethod(pad, [pad, lookup, key] { pad->aiKeyFound(lookup, key); }, Qt::QueuedConnection);
+    });
+    connect(thread, &QThread::finished, thread, &QObject::deleteLater);
+    thread->start();
+}
+
+bool Notepad::takeAiKey(const QString &key) {
+    const bool known = m_aiKeyChecked, had = m_aiHasKey;
+    m_aiKeyChecked = true;
+    m_aiHasKey = !key.isEmpty();
+    const bool another = m_ai && m_ai->setKey(key);
+    if (m_aiHasKey) {
+        m_aiNoKey.clear();
+        // A new key may succeed where the old one failed.
+        if (known && another)
+            m_aiFailed.clear();
+    }
+    return !known || another || had != m_aiHasKey;
+}
+
+void Notepad::aiKeyFound(quint64 lookup, const QString &key) {
+    // The user has saved or removed the key since it was asked for.
+    if (lookup != m_aiKeyLookup)
+        return;
+    m_aiKeyLookup = 0;
+    const bool changed = takeAiKey(key);
+    if (changed)
+        emit aiChanged();
+    if (!m_aiHasKey) {
+        if (changed || !m_aiQueue.isEmpty())
+            aiGoesWithout();
+        return;
+    }
+    // Lines that went without a key, and "ask again".
+    if (changed)
+        recalculate(0);
+    aiSendNext(true);
+}
+
+void Notepad::aiGoesWithout() {
+    m_aiQueue.clear();
+    // A click on "ask again" sent nothing: the earlier outcome stays.
+    if (m_aiAgain != m_aiAsking)
+        m_aiAgain.clear();
+    m_aiKeyFresh = true;
+    recalculate(0);
+    m_aiKeyFresh = false;
+    historyFromAi();
 }
 
 bool Notepad::setAiKey(const QString &key) {
@@ -1840,14 +1931,19 @@ bool Notepad::removeAiKey() {
 bool Notepad::storeAiKey(const QString &key) {
     if (!m_keyStore || !m_keyStore(key))
         return false;
-    m_aiHasKey = !key.isEmpty();
-    m_aiKeyChecked = true;
-    if (m_ai)
-        m_ai->setKey(key);
+    // A lookup under way may bring what was there before.
+    m_aiKeyLookup = 0;
+    takeAiKey(key);
     // A new key may succeed where the old one failed.
     m_aiFailed.clear();
     emit aiChanged();
-    recalculate(0);
+    if (m_aiHasKey) {
+        recalculate(0);
+        // What waited for that lookup.
+        aiSendNext(true);
+    } else {
+        aiGoesWithout();
+    }
     return true;
 }
 
@@ -1930,10 +2026,13 @@ QVariantMap Notepad::aiReplacement(int line) {
     return QVariantMap{{"start", start}, {"end", end}, {"text", aiLine}, {"cursor", start + int(aiLine.size())}};
 }
 
-void Notepad::setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store) {
+void Notepad::setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store, KeyStore kind) {
     m_keyLoad = std::move(load);
     m_keyStore = std::move(store);
-    m_aiKeyChecked = false;
+    m_keyStoreKind = kind;
+    m_aiKeyLookup = 0;
+    m_aiKeyChecked = m_aiHasKey = false;
+    m_aiNoKey.clear();
     emit aiChanged();
 }
 
@@ -1949,7 +2048,7 @@ bool Notepad::aiJobStillWanted(const QString &key) const {
     return false;
 }
 
-void Notepad::aiSendNext() {
+void Notepad::aiSendNext(bool keyFresh) {
     if (!m_ai || !m_aiAsking.isEmpty() || m_aiQueue.isEmpty())
         return;
     // Another window may have switched the AI off since (F-019).
@@ -1962,6 +2061,16 @@ void Notepad::aiSendNext() {
         m_aiQueue.removeFirst();
     if (m_aiQueue.isEmpty())
         return;
+    // The key too: a removed one is never used again, one saved in another
+    // window is. What the key store says goes on here (aiKeyFound).
+    if (!keyFresh)
+        lookUpAiKey();
+    if (m_aiKeyLookup)
+        return;
+    if (!m_aiHasKey) {
+        aiGoesWithout();
+        return;
+    }
     const AiJob job = m_aiQueue.takeFirst();
     m_aiAsking = job.key;
     m_ai->ask(job.masked, job.names);

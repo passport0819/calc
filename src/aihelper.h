@@ -28,10 +28,11 @@ namespace Ai {
 
 struct Masked {
     QString text;         // "N1 Prozent Mehrwertsteuer auf N2 Euro"
-    QStringList numbers;  // {"19", "240"}, as typed; "30" for "dreißig"
+    QStringList numbers;  // {"19", "240"}, as typed; "30" for "dreißig", "12500" for "12 500"
     // A number word mask() could not read as a number ("zehn zwanzig",
-    // "zwei Komma fünf", "5 hundert"): it stayed in text, so the line must
-    // not be sent (clean() is false).
+    // "zwei Komma fünf", "5 hundert"): it stayed in text; or digits that may
+    // be one number with its thousands apart, but are not read as one
+    // ("10 000,500"). The line must not be sent (clean() is false).
     bool unread = false;
 };
 
@@ -41,7 +42,9 @@ struct Masked {
 // Only clear number words: not the article ("ein"), not a word that may be
 // another ("die Elf", "Mehl sieben", "one of the 5"), that stands in a
 // longer one ("drei-Zimmer-Wohnung", "zweite"), a clock time ("halb drei")
-// or a vague amount ("ein paar hundert"); those stay wording. A count ends
+// or a vague amount ("ein paar hundert"); those stay wording. In capitals
+// they are numbers too, and with a capital inside a sentence above twelve or
+// right before a unit, currency or percent ("Vier Stunden"). A count ends
 // its number ("dreimal fünf" is N1mal N2). Number words that cannot be read
 // as numbers here ("5 hundert", "zwei Komma fünf", "zehn zwanzig",
 // "zwei,fünf") set unread: the line is not sent. names: the notepad names
@@ -206,8 +209,9 @@ public:
 
     // A new key also takes over a request under way (audit R03): it is
     // asked again with the new key, or answered NoKey when the key was
-    // removed; the old key is never sent again.
-    void setKey(const QString &key);
+    // removed; the old key is never sent again. False when it is the key
+    // the client has already.
+    bool setKey(const QString &key);
     bool hasKey() const { return !m_key.isEmpty(); }
     void setOptions(const Ai::Options &options) { m_options = options; }
     const Ai::Options &options() const { return m_options; }

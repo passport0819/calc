@@ -998,6 +998,16 @@ bool Converter::paste(const QString &text) {
             fraction.chop(1);
         point = fraction.isEmpty() ? QString() : QStringLiteral(".");
     }
+    // A currency without decimals ("¥1,500", 15.000 won): a separator before
+    // three digits can only group thousands there; read as the decimal sign
+    // it would leave 1 yen.
+    if (m_category == Currency && m.capturedLength(5) <= 0 && fraction.size() == 3 && integer.size() <= 3
+        && !integer.startsWith('0') && !integer.isEmpty()
+        && currencyFractionDigits(m_currencies.at(activeUnit()).code) == 0) {
+        integer += fraction;
+        point.clear();
+        fraction.clear();
+    }
     while (integer.size() > 1 && integer.startsWith('0'))
         integer.remove(0, 1);
     if (integer.isEmpty())

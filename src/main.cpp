@@ -50,7 +50,7 @@ constexpr char Version[] = "0.16.0";
 // session is written and the lock released (logout, pkill, Ctrl+C, a closed
 // terminal). A signal handler may do almost nothing safely, so it only
 // writes the signal's number into a socket; the event loop reads it there
-// and quits. The handler also puts the default back, so a second signal
+// and ends. The handler also puts the default back, so a second signal
 // ends a calc that hangs at once.
 int s_signalSockets[2] = {-1, -1};
 
@@ -74,7 +74,10 @@ void quitOnTerminationSignals(QCoreApplication *app) {
             return;
         const char *name = number == SIGTERM ? "SIGTERM" : number == SIGINT ? "SIGINT" : "SIGHUP";
         qInfo("calc: received %s, saving and quitting", name);
-        app->quit();
+        // Not quit(), which asks every window first: one whose session
+        // cannot be saved asks the user, and at a logout nobody answers.
+        // The session tries to save once more as it goes.
+        app->exit(0);
     });
     struct sigaction action {};
     action.sa_handler = onTerminationSignal;
@@ -210,7 +213,8 @@ int main(int argc, char *argv[]) {
     session.attachSheets(&sheets);
     // Lines calc does not understand go (masked) to a model at OpenRouter.
     AiClient ai;
-    notepad.setKeyStore(&AiKey::load, &AiKey::store);
+    // The keyring may wait until the user unlocks it.
+    notepad.setKeyStore(&AiKey::load, &AiKey::store, Notepad::KeyStore::MayBlock);
     notepad.setAi(&ai);
     rates.start();
     KeepOnTop keepOnTop;

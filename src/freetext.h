@@ -155,8 +155,7 @@ public:
     // Where the numbers are in a line, as FreeText reads them: each is
     // {start, length} of a number as typed ("12,50", "1e5"). The AI
     // fallback replaces exactly these with placeholders before anything
-    // leaves the computer. A number grouped with spaces ("10 000") counts as
-    // its groups here.
+    // leaves the computer. A number grouped with spaces ("10 000") is one.
     static QList<QPair<int, int>> numberSpans(const QString &input);
     // Whether a digit stands outside a word ("5", "5 kg", "3D", but not
     // "H2O" or "A4"): where translate() would find a number. One pass over

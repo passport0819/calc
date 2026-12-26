@@ -327,8 +327,15 @@ bool Session::flush() {
     if (!m_writable)
         return false;
     const QByteArray data = serialize();
-    if (data == m_written)
+    if (data == m_written) {
+        // What could not be saved was taken back: the file holds what the
+        // window shows.
+        if (m_failing) {
+            m_failing = false;
+            emit saveFailedChanged();
+        }
         return true;
+    }
     QString error;
     QSaveFile file(filePath());
     if (!QDir().mkpath(m_dir)) {
