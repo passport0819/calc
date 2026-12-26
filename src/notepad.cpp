@@ -1121,7 +1121,7 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     // typed date only once it was answered "a date"), with the Date mode's
     // rules. A name of a date line is a date here, wherever it is used.
     const NotepadDates::Result dated = NotepadDates::evaluate(withReferences, resolved.dates, placeholders,
-                                                              !t.date.isEmpty(), RateTable::today());
+                                                              !t.date.isEmpty(), RateTable::today(), choices);
     if (dated.matched && !(dated.bareWord && parts.name.isEmpty())) {
         map["dateLine"] = true;
         if (dated.partial) {

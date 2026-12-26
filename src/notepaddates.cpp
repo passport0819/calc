@@ -126,7 +126,7 @@ QString plural(qint64 n, const char *one, const char *many) {
 } // namespace
 
 Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const QHash<QString, QString> &names,
-                bool typedDates, QDate today) {
+                bool typedDates, QDate today, const QMap<QString, QString> &choices) {
     Result r;
     // Written tight, with nothing glued on, as FreeText finds the spellings
     // it asks about.
@@ -138,6 +138,17 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
     static const QRegularExpression word(QStringLiteral("[\\p{L}_][\\p{L}\\p{N}_]*"),
                                          QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression number(QStringLiteral("\\d+"));
+    // Thousands in groups, as FreeText reads them: "1 000", "1.000.000",
+    // and "1.000" or "1,000" when the line's answer says so.
+    static const QRegularExpression grouped(
+        QStringLiteral("[1-9]\\d{0,2}([ \u00A0\u202F.,])\\d{3}(?:\\1\\d{3})*(?![.,\\s]?\\d)"));
+    auto thousands = [&choices](const QRegularExpressionMatch &m) {
+        const QChar separator = m.captured(1).at(0);
+        if (separator.isSpace() || m.captured().count(separator) > 1)
+            return true;
+        return choices.value(separator == QLatin1Char(',') ? QStringLiteral("comma3") : QStringLiteral("dot3"))
+               == QLatin1String("thousands");
+    };
 
     QList<Token> tokens;
     for (int i = 0; i < expr.size();) {
@@ -182,7 +193,12 @@ Result evaluate(const QString &expr, const QHash<QString, QDate> &dates, const Q
         } else if (n.hasMatch()) {
             t.kind = Kind::Number;
             t.typed = n.captured();
-            i += int(n.capturedLength());
+            const QRegularExpressionMatch g = grouped.match(expr, i, QRegularExpression::NormalMatch,
+                                                            QRegularExpression::AnchorAtOffsetMatchOption);
+            const bool whole = g.hasMatch() && thousands(g);
+            if (whole)
+                t.typed = g.captured().remove(g.captured(1));
+            i += int(whole ? g.capturedLength() : n.capturedLength());
         } else {
             t.typed = c;
             if (c == QLatin1Char('+'))

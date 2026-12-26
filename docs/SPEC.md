@@ -628,12 +628,27 @@ fit.
   (share), "340 + 19 %" (libqalculate's percent increase), ":" and "÷".
   A "%" or "‰" with no value before it is not understood (since 0.16.0):
   "5 + %", "(%) * 3", and at the start of a line "% von 340",
-  "Prozent von 50", "‰ von 1000", "% of 50".
+  "Prozent von 50", "‰ von 1000", "% of 50". So is a second "%" or "‰"
+  right after the first (since 0.17.0): "200 € + 10 %%", "10 % Prozent".
+  "x" is the multiplication also after inches typed as "in" ("12 in x 8 in"
+  = "96 in²") and before a sign written right at its number ("5 x -3" =
+  −15); "5x - 3" and "5 x - 3" stay not understood.
   English words (since 0.7.0): "divided by", "multiplied by", "times",
   "squared", "cubed", "to the power of", "square root of", "cube root of",
   "mod"/"modulo". The remainder of mod has the sign of the divisor, like
   Scientific's Mod key: −7 mod 3 = 2, 7 mod −3 = −2. "**" typed together is
   the power ("2**3" = 8).
+- Divided by a price or rate (since 0.17.0 for every unit): a rate written
+  tight after a division is one amount, as a name for it would be: "100 km /
+  50 km/h" = "2 h", "90 € / 0,30 €/kWh" = "300 kWh", "90 € / 1,80 € pro
+  Liter" = "50 L". A rate per more than one unit only with spaces around
+  the division ("900 kg / 15 kg/m²/h" = "60 h·m²"); one per a number of units
+  is still divided from the left when typed ("60 L / 6 L/100 km"), a name
+  for it or parentheses give 1,000 km.
+  With spaces around every slash the line divides from left to right ("100
+  € / 5 € / m²" = "20 m^−2"). An unspaced fraction is the number of its
+  unit: "1/2 kWh/m²" = "0.5 kWh/m²", and after a spaced × too: "200 € *
+  1/2 %" = "1 €", "20 €/h * 1/2 h" = "10 €".
 - Refused as unclear (since 0.7.0), "not understood": two binary operators
   in a row ("5 / / 2", "5 * * 2", "2 * * 3"; only a sign may follow an
   operator, "2 * −3"); a number right after ², ³, "im Quadrat", "squared"
@@ -655,10 +670,15 @@ fit.
   ("10²³", "2³²") are not understood, and since 0.8.0 so is a raised digit
   behind a gap (any space, also an invisible one) after another power
   ("2² ³", "2^3 ²"): it could be (2²)³, 2^(2³) or a slip. "2^3²", "(2^3) ²"
-  = 64 and "2² squared" = 16 have one reading. A power after a percent applies to the whole percentage ("10 %²" =
-  "10 % im Quadrat" = 0.01). A function name without parentheses takes the
-  number together with the power, factorial or parenthesised exponent after
-  it ("log 10^3" = 3, "log 10^(1+2)" = 3, "sqrt 3!" = √6). A root without
+  = 64 and "2² squared" = 16 have one reading. A power after a percent applies
+  to the whole percentage ("10 %²" = "10 % im Quadrat" = 0.01), and since
+  0.17.0 a percent in an exponent belongs to the exponent ("100 ^ 50 %" = 10).
+  A function name without parentheses takes the number, a name or a constant,
+  with its sign, together with the power, factorial or parenthesised exponent
+  after it ("log 10^3" = 3, "log 10^(1+2)" = 3, "sqrt 3!" = √6), and with its
+  angle unit ("sin -30°" = −0.5, "cos pi rad" = −1). An angle unit further on
+  ("sin pi/6 rad", "sin 30/2°", "cos 2pi rad") leaves open what the sine is
+  of: not understood; "sin(pi/6 rad)" is clear. A root without
   parentheses (√, Wurzel aus/von, Quadratwurzel, Kubikwurzel, sqrt, cbrt)
   takes the number with its percent ("Wurzel aus 25 %" = 0.5), and the unit
   after its number only when that is one unit with an optional power ("m²",
@@ -693,7 +713,8 @@ fit.
   a number before the amounts ("1 1/2 h 15 min"), a fraction or power in
   front of the leading fraction or power ("1/2^2 kg 500 g", "1/2/2 kg
   500 g"), and a closing parenthesis before unit, number, unit ("(2) kg
-  500 g", "(1,5) h 30 min").
+  500 g", "(1,5) h 30 min"). Since 0.17.0 a name may be the first number
+  (with n = 2, "n kg 500 g" = "2.5 kg").
 - Euros and cents (since 0.8.0): a whole number of euros followed by
   exactly two digits is euros and cents: "5 € 50" = "5.50 €", "5 Euro 50"
   = "5.50 €", "1 euro 20" = "1.20 €", "5 € 50 + 2 €" = "7.50 €". Only the
@@ -725,7 +746,12 @@ fit.
   stands before a number or an opening parenthesis and is not itself the
   unit of an amount ("Bar 50 €", "Min. 5 €", "Bar (50 €)", "- qm 20",
   "(Bar 50 €)") is not understood, since there it is more likely a label. Words of 0.6.4 keep their reading there: "kg 5" = "5 kg",
-  "EUR 20" = "20 €", "$20" = "20 $".
+  "EUR 20" = "20 €", "$20" = "20 $". A unit or currency before its number is
+  read as if it stood behind it, also in a division (since 0.17.0):
+  "€1200/€400" = 3, "$60/12 months" = "5 $/month", "kg 5/kg 2" = 2.5.
+- Written in two words or with a hyphen (since 0.17.0): "20 Quadrat Meter"
+  = "20 m²" (a unit of length only; "5 Quadrat kg" is not understood), "50
+  Euro-Cent" = "50 ct".
 - Money beside a unit (since 0.8.0): money and a unit next to each other
   with no operator between them would be multiplied by libqalculate, and
   nobody means that product. The line shows "“45 € Bar”: write × or /
@@ -1334,7 +1360,9 @@ wherever it stands ("24.12.2026 - in 3 Tagen" is the days to that day;
 and "1 Tag in h" stay conversions, "in 3 Tagen Zahnarzt" a note. A name the
 file defines that is spelled like a weekday stays that name. A weekday alone in a line
 stays a note like "heute"; "nächster Freitag" or "in 3 Tagen" alone show
-the date. A saved line with any of these words counts from today when the
+the date. The number of days may have its thousands grouped, read as in
+every other line ("heute + 1 000 Tage"; "heute + 1.000 Tage" asks first,
+since 0.17.0). A saved line with any of these words counts from today when the
 file is opened (`NotepadDates::countsFromToday`).
 Not supported: "am Freitag", "day after tomorrow", converting a difference
 ("… in weeks"), and a date with a time. A difference line keeps its
