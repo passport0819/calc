@@ -16,6 +16,12 @@ Popup {
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 3) : 0
     closePolicy: Popup.CloseOnPressOutside | Popup.CloseOnEscape
+    // Asked about only from the first opening on: a locked keyring wants to be
+    // unlocked, which starting calc is no reason for.
+    property bool asked: false
+    readonly property bool hasKey: asked && notepad.aiHasKey
+    // aiHasKey first: reading it asks, and a store that answers at once has.
+    readonly property bool keyKnown: asked && (notepad.aiHasKey || notepad.aiKeyKnown)
     // Unlike help and the flyouts it takes the keyboard: Esc closes it, and
     // typing or pasting goes into the key field, never into the notepad or
     // the number behind it (a key pasted there would be saved with the
@@ -25,8 +31,11 @@ Popup {
     // Ready for typing as soon as it shows, not only after its opening
     // animation: what is typed meanwhile must not be lost or go elsewhere.
     onAboutToShow: {
-        // Another calc window may have switched the AI on or off (0.12.1).
+        // Another calc window may have switched the AI on or off (0.12.1),
+        // or saved or removed the key.
         notepad.syncAiSwitch()
+        notepad.lookUpAiKey()
+        asked = true
         keyField.text = ""
         // Audit R11: a message from an earlier try is not about now.
         keyState.text = ""
@@ -109,9 +118,11 @@ Popup {
             id: keyLabel
             objectName: "aiKeyState"
             Layout.fillWidth: true
-            color: notepad.aiHasKey ? theme.foreground : theme.error
-            text: notepad.aiHasKey ? qsTr("OpenRouter key: saved in the keyring")
-                                   : qsTr("OpenRouter key: none yet")
+            // A locked keyring answers once the user has unlocked it.
+            color: dialog.hasKey || !dialog.keyKnown ? theme.foreground : theme.error
+            text: dialog.hasKey ? qsTr("OpenRouter key: saved in the keyring")
+                  : dialog.keyKnown ? qsTr("OpenRouter key: none yet")
+                                       : qsTr("OpenRouter key: asking the keyring…")
         }
 
         RowLayout {
@@ -128,7 +139,7 @@ Popup {
                 Layout.fillWidth: true
                 echoMode: TextInput.Password
                 inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
-                placeholderText: notepad.aiHasKey ? qsTr("Paste a new key to replace it") : qsTr("Paste your OpenRouter key")
+                placeholderText: dialog.hasKey ? qsTr("Paste a new key to replace it") : qsTr("Paste your OpenRouter key")
                 // Enter in an empty field does nothing (it must never
                 // remove the saved key).
                 onAccepted: if (keyField.text.trim().length > 0) saveButton.clicked()
@@ -175,7 +186,7 @@ Popup {
                 objectName: "aiKeyRemove"
                 text: qsTr("Remove key")
                 flat: true
-                visible: notepad.aiHasKey
+                visible: dialog.hasKey
                 // Audit R11: a keyring that refuses says so; the key stays.
                 onClicked: {
                     const removed = notepad.removeAiKey()

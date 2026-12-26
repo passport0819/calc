@@ -1,5 +1,7 @@
 #pragma once
 
+#include <utility>
+
 #include <QColor>
 #include <QList>
 #include <QFileSystemWatcher>
@@ -116,6 +118,8 @@ private:
     int m_fontSize = DefaultFontSize;
 
     QFileSystemWatcher m_watcher;
+    QString m_beside;                      // the folder that holds m_directory, while that is there
+    std::pair<quint64, quint64> m_folder;  // which folder m_directory was at the last reload()
     QTimer m_debounce;
     QString m_hyprctl;
     int m_radius = 0;

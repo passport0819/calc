@@ -243,16 +243,19 @@ as main-row keys. Both Return and Enter mean `=`.
 - Unsaved session (0.12.1, F-021): while `session.json` cannot be written
   (`Session::saveFailed`), the top bar shows "not saved" in the error colour
   with a tooltip; closing tries once more and then asks ("Keep open", the
-  default for Enter and Esc, or "Close anyway").
+  default for Enter and Esc, or "Close anyway"). Taking the change back
+  that could not be saved clears the note too (0.17.0): the file then holds
+  what the window shows.
 - Rates and further windows (0.12.1, F-022): before an automatic fetch of a
   stale source, the table reads the shared cache again and takes rates that
   another window fetched meanwhile instead of asking the source, unless
   they are of an earlier day than the rates in use.
 - Very large currency amounts (0.12.1, F-010): from 1e30 on an amount shows
   in e-notation without the currency's decimals ("1.25e+35 BTC").
-- Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit like
-  closing the window (the session is written, the lock released); a second
-  signal ends calc at once. A signal that was set to be ignored when calc
+- Signals (since 0.7.0): SIGTERM, SIGINT and SIGHUP save and quit (the
+  session is written, the lock released), since 0.17.0 also when the session
+  cannot be saved: the question of a window closed by hand is not asked, at a
+  logout nobody could answer it. A second signal ends calc at once. A signal that was set to be ignored when calc
   started stays ignored (`nohup calc &` survives its terminal; a `calc &`
   started from a script is not ended by Ctrl+C on that script).
 - `calc --version` (or `-v`) prints "calc 0.16.0" and exits without opening a
@@ -1567,7 +1570,10 @@ typing after a click there would.
 Paste (Ctrl+V; since 0.7.0) reads the clipboard with the same number rule as
 Scientific (`NumberText::plain`): "1.234,56" and "1,234.56" are 1234.56,
 "1,234,567" and "1.000.000" group thousands, a single separator is the
-decimal sign ("2,5" = 2.5, "1,234" = 1.234; so "1,000" is 1). An exponent is
+decimal sign ("2,5" = 2.5, "1,234" = 1.234; so "1,000" is 1). Only in a
+currency without decimals (yen, won) does a single separator before exactly
+three digits group thousands (since 0.17.0: "¥1,500" is 1,500 yen, not 1;
+"0,500" is still a decimal). An exponent is
 written out ("1.5e3" = 1500, "25e-2" = 0.25) only when the number then fits
 the 15-digit input ("1e15" is refused). A minus is accepted only where
 negative values are allowed (Temperature). A currency sign must name the
@@ -1645,7 +1651,8 @@ calculates; calc calculates its line like a typed one.
   German or English, are numbers too and become placeholders the same way:
   "zwei mal dreißig" goes out as "N1 mal N2", "zweihundertdreiundzwanzig
   Euro plus 5" as "N1 Euro plus N2", "twenty-three percent of 80" as "N1
-  percent of N2" (compounds and "zweieinhalb" included); the placeholder
+  percent of N2" (compounds, "zweieinhalb" and, since 0.17.0, "eineinhalb"
+  and "anderthalb" included); the placeholder
   stands for the numeral (30, 223, 23) and is checked like a typed one. A
   count ends its number: "dreimal fünf Euro" goes as "N1mal N2 Euro" (3
   and 5); "zweieinhalb tausend" is one number, N1 = 2500; a minus glued to
@@ -1661,6 +1668,14 @@ calculates; calc calculates its line like a typed one.
   on its own: a number word beside one ("halb drei fünf Euro", "ein paar
   hundert fünf Euro") or glued to a sign ("dreimal/2 Euro") keeps the
   line home, and the names of the notepad. (0.6.0 to 0.7.0 sent number words as typed.)
+  Since 0.17.0 the same holds for number words in capitals ("FÜNFHUNDERT
+  EURO") and for those with a capital inside a sentence: above twelve
+  always ("Achthundert Euro"), up to twelve only right before a unit, a
+  currency or a percent ("Vier Stunden", but "eine Vier in Mathe"). A
+  number typed with its thousands apart ("12 500 €", see FreeText) is one
+  placeholder and goes back into the answer as 12500; groups of three digits
+  calc does not read as one number ("10 000,500", "12  500") keep the line
+  home.
   Other words go as typed, and so do the unit spellings with a digit
   m2, m3, km2, cm2, cm3, mm2, mm3, dm2, dm3 and CO2, in any case and
   wherever they stand ("BMW M3" too); "²" and "³" go out only directly after
@@ -1786,7 +1801,9 @@ calculates; calc calculates its line like a typed one.
   positionToRectangle(cursorPosition), asked again whenever the text may
   rewrap: Qt's TextEdit does not signal a new cursorRectangle after a
   rewrap, and the style's cursor stayed behind until the next key.
-- **Failures:** no key, key not accepted, offline, OpenRouter limit (402),
+- **Failures:** no key, key not accepted (401), offline, OpenRouter limit
+  (402, and since 0.17.0 a 403 that speaks of a limit, the key's own; any
+  other 403 shows its reason, "AI error 403: …"),
   too slow, a broken answer, no provider list: the line stays "not
   understood (reason)" with the detail ("AI error 404: No endpoints found …",
   "AI error: no allowed providers"); the same wording is not asked again in
@@ -1814,7 +1831,17 @@ calculates; calc calculates its line like a typed one.
   (`secret-tool store --label='Calc OpenRouter key' app calc key openrouter`
   stores the same), entered in the settings dialog (hidden field), never in
   a file, never shown. Enter in the empty field does nothing; only "Remove
-  key" removes it (`Notepad::removeAiKey`). After "too many requests" (429)
+  key" removes it (`Notepad::removeAiKey`). Since 0.17.0 the keyring is
+  looked in from another thread, because a locked one answers only once the
+  user has unlocked it (`Notepad::KeyStore::MayBlock`): typing and the
+  window go on, a line that needs the key shows "asking the AI…" and goes
+  out when the key is there, and the settings say "asking the keyring…".
+  The key is looked up again before each line goes out and when the settings
+  open, so a key removed in another window (or with `secret-tool`) is not
+  used again and one saved there is found. A line that went without a key is
+  asked about once a key is found, but looks for one again only after the
+  cursor was in it. Quitting does not wait for the keyring. After "too many
+  requests" (429)
   calc tries once more after a second, only for that same request.
 - **Settings dialog:** it takes the keyboard when it shows: Esc closes it,
   typing and Ctrl+V go into the key field only, the window's shortcuts
@@ -1967,7 +1994,9 @@ end in %). One rule more than elsewhere: a single `.` or `,` before exactly
 three digits ("200.000", "1,250") is thousands in one convention and a
 decimal in the other, and a wrong guess here is a wrong loan, so it is
 refused: "“200.000” is unclear: type 200000 or 200" (what it says to type
-is always read: "1.234" gets "type 1234 or 1.2340"). Only an amount can be
+is always read: "1.234" gets "type 1234 or 1.2340"), with any kind of space
+and currency signs around it ("200.000 €" from a web page has a no-break
+space). Only an amount can be
 unclear: a rate and years are at most 100, so there the separator can only
 be a decimal ("3.125" % and "7,250" years are read as such). Limits: amounts 0 …
 1e15, rate 0 … 100 %, years more than 0 and at most 100, a term, savings
@@ -2225,7 +2254,11 @@ tests switch accessibility on the way a reader does and record Qt's events
 
 Windows 11 Calculator layout, drawn in Omarchy's style: background
 `theme.background`, text `theme.foreground`, font `theme.fontFamily`
-(JetBrains Mono via fontconfig), keys like Omarchy shell controls
+(JetBrains Mono via fontconfig). A theme without Omarchy's names for its
+colours (only the terminal's, as older ones) is read by the rule of
+`omarchy-theme-color` (since 0.17.0): light or dark by `mode`, `theme_type`,
+a file `light.mode` or the background's brightness, menus on the theme's own
+background, `color8` as its grey. Keys like Omarchy shell controls
 (fill `theme.controlColor` at `theme.normalFillAlpha`, 1px border
 `theme.borderColor` at `theme.normalBorderAlpha`, hover/pressed alphas from
 the theme), digit keys slightly stronger fill than function keys, `=` in

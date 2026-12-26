@@ -839,11 +839,18 @@ QStringList FreeText::englishNames() {
 
 QList<QPair<int, int>> FreeText::numberSpans(const QString &input) {
     QList<QPair<int, int>> spans;
-    int position = 0;
-    for (const Token &t : tokenize(input)) {
-        if (t.kind == Kind::Number)
-            spans << qMakePair(position, int(t.text.size()));
-        position += t.text.size();
+    const QList<Token> tokens = tokenize(input);
+    for (int i = 0; i < tokens.size(); ++i) {
+        if (tokens.at(i).space || tokens.at(i).kind != Kind::Number)
+            continue;
+        // The numbers side by side: one with its thousands apart, or each.
+        int last = i;
+        const int end = spaceGrouped(tokens, i, &last) ? last : i;
+        spans << qMakePair(tokens.at(i).at, tokens.at(end).at + int(tokens.at(end).text.size()) - tokens.at(i).at);
+        for (int j = end + 1; j <= last; ++j)
+            if (!tokens.at(j).space)
+                spans << qMakePair(tokens.at(j).at, int(tokens.at(j).text.size()));
+        i = last;
     }
     return spans;
 }

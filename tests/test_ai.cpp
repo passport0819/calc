@@ -1951,7 +1951,13 @@ private slots:
         Notepad pad(m_dir.filePath("settings.json"));
         QStringList stored;
         bool accept = true;
-        pad.setKeyStore([] { return QString(); }, [&](const QString &k) { stored << k; return accept; });
+        QString kept; // looked up again before a line goes out
+        pad.setKeyStore([&] { return kept; }, [&](const QString &k) {
+            stored << k;
+            if (accept)
+                kept = k;
+            return accept;
+        });
         pad.setAi(&client);
         QVERIFY(!pad.aiHasKey());
         QVERIFY(!pad.setAiKey(""));

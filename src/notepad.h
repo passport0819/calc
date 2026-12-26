@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QMap>
+#include <QMutex>
 #include <QObject>
 #include <QSet>
 #include <QString>
@@ -85,6 +86,8 @@ class Notepad : public QObject {
     // False while what was set last could not be written to settings.json.
     Q_PROPERTY(bool settingsSaved READ settingsSaved NOTIFY aiChanged)
     Q_PROPERTY(bool aiHasKey READ aiHasKey NOTIFY aiChanged)
+    // False until the key store has answered: nobody knows yet.
+    Q_PROPERTY(bool aiKeyKnown READ aiKeyKnown NOTIFY aiChanged)
     Q_PROPERTY(QString aiModel READ aiModel NOTIFY aiChanged)
     // The sheets (G154): their titles in order, and the one shown.
     Q_PROPERTY(QStringList sheets READ sheets NOTIFY sheetsChanged)
@@ -232,8 +235,13 @@ public:
     // The switch as the settings file says now (another window may have
     // changed it); before anything goes out and when the AI settings open.
     Q_INVOKABLE void syncAiSwitch();
-    // Looks in the keyring once; true when a key is there.
+    // Whether there is a key, as the key store last said; asks it when it
+    // was not asked yet.
     bool aiHasKey();
+    bool aiKeyKnown() const { return m_aiKeyChecked; }
+    // Asks the key store again: another window may have saved or removed the
+    // key. When the AI settings open, and by itself before a line goes out.
+    Q_INVOKABLE void lookUpAiKey();
     QString aiModel() const { return m_aiModel; }
     // Stores the OpenRouter key in the keyring; an empty key is refused.
     Q_INVOKABLE bool setAiKey(const QString &key);
@@ -252,7 +260,12 @@ public:
     Q_INVOKABLE bool askAgain(int line);
     // Where the key comes from and goes to: the keyring in the app
     // (AiKey), nothing unless set, so tests never touch the real keyring.
-    void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store);
+    // MayBlock: load may take its time (a locked keyring waits for the
+    // user), so it is called in another thread, and what needs the key
+    // waits, never the window.
+    enum class KeyStore { AnswersAtOnce, MayBlock };
+    void setKeyStore(std::function<QString()> load, std::function<bool(const QString &)> store,
+                     KeyStore kind = KeyStore::AnswersAtOnce);
     QString aiCachePath() const { return m_aiCachePath; }
     // The line calc calculates for a model's answer (with placeholders) to
     // the masked line, or empty, with *why set, when the answer fails a
@@ -447,7 +460,13 @@ private:
     bool aiJobStillWanted(const QString &key) const;
     bool storeAiKey(const QString &key);
     void aiAnswered(const QString &masked, const AiClient::Answer &answer);
-    void aiSendNext();
+    // keyFresh: the key store has just answered; it is asked first otherwise.
+    void aiSendNext(bool keyFresh = false);
+    // Takes over what the key store said; true when anything is different.
+    bool takeAiKey(const QString &key);
+    void aiKeyFound(quint64 lookup, const QString &key);
+    // There is no key: nothing waits any longer, and the lines say so.
+    void aiGoesWithout();
     void dropAskAgain();
     void loadAiCache();
     void saveAiCache();
@@ -554,8 +573,21 @@ private:
     bool m_aiCacheKept = true;
     bool m_aiSwitchUnsaved = false; // this window's switch is not in the file yet
     QString m_aiModel;
-    bool m_aiKeyChecked = false;
-    bool m_aiHasKey = false;
+    bool m_aiKeyChecked = false;          // the key store has answered
+    bool m_aiHasKey = false;              // what it said last
+    quint64 m_aiKeyLookup = 0;            // the lookup under way in another thread, 0 for none
+    quint64 m_aiKeyLookups = 0;           // counts them; the answer to an older one is dropped
+    bool m_aiKeyFresh = false;            // it has just said that there is none
+    // Masked lines that went without a key, so that not every recalculation
+    // looks for one again; a line is looked up again once it is typed in.
+    QSet<QString> m_aiNoKey;
+    // Where a lookup's thread finds this notepad, as long as it is there.
+    struct KeyReceiver {
+        QMutex mutex;
+        Notepad *pad = nullptr;
+    };
+    std::shared_ptr<KeyReceiver> m_keyReceiver;
+    KeyStore m_keyStoreKind = KeyStore::AnswersAtOnce;
     QString m_aiCachePath;
     QHash<QString, AiCached> m_aiCache;   // masked line (+ names) -> answer
     quint64 m_aiCacheOrder = 0;           // the order of the newest answer
