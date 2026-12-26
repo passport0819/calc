@@ -550,6 +550,10 @@ private:
     mutable std::unique_ptr<Notepad> m_exporter;
     // "this time" answers, by the text of the line they were given for.
     QHash<QString, QMap<QString, QString>> m_lineChoices;
+    void giveAnswers(const QString &from, const QString &to);
+    // The first line that got an answer that way and is not calculated with
+    // it yet; past the end for none.
+    int m_answeredFrom = std::numeric_limits<int>::max();
     // The line with the cursor was typed in since the cursor came to it;
     // m_editedText is its text after the last change.
     bool m_edited = false;

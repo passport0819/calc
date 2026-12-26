@@ -539,7 +539,12 @@ Errors (exact texts):
   beyond the printable limit) is calculated once more 2 seconds after the
   last change, when the machine is likely quieter (since 0.10.1); if it
   runs out again it stays "Too complex" until it or a value it uses
-  changes, or its sheet is shown again (`Notepad::retryOutOfTime`).
+  changes, or its sheet is shown again (`Notepad::retryOutOfTime`). Since
+  0.17.0 this holds from the first step to the last: a line that ran out of
+  time while it was still being read ("√16 m²", "2 kg 500 g" ask
+  libqalculate about their units), or whose number of days or hours could
+  not be worked out, is "Too complex" too and tried again, never read or
+  shown as something else.
 - "Too long: more than 2,000 characters" (see "Lines").
 
 Under the notepad, for the line with the cursor: "read as: …" (libqalculate's
@@ -796,6 +801,8 @@ and single spaces, each word starting with a letter; it can be used in the
 lines below it in any case, the latest definition winning. Where a name is
 typed in a spelling that is one of calc's own words, that word keeps its
 meaning (with "M = 5", "3 m" is three metres and "M * 2" is 10).
+Since 0.17.0 a name may be glued to a number, as units are ("3Miete" is
+"3 Miete", "5N" below "N = 3" is 15 like "5 N"); "1e5" stays a number.
 
 - Refused as names: a word calc read in 0.6.4 already ("kg", "h", "x",
   "Stunden", "Liter", "m", "bar", "bit", "PS"), and kb, Mb, Gb, Tb, Pfund and
@@ -851,7 +858,7 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   With no line above in the block the line means what it always did
   ("+ 5" = 5).
 - "prev" or "vorher" in a line with an operator is that result
-  ("prev × 2"); without a line above: "Nothing above to carry on from". In a
+  ("prev × 2", glued to a number "2prev + 1"); without a line above: "Nothing above to carry on from". In a
   line without an operator the words stay text ("was war vorher" is a note).
 - A line that is only "Summe", "sum", "total", "gesamt" or "insgesamt" adds
   up the results above it in the block; "Mittel", "Mittelwert",
@@ -897,7 +904,8 @@ without a name (models: Soulver, Numi; chosen by the owner on 26 Nov 2026):
   would give. New rates, turning the AI on or off, and loading the notepad
   recalculate every line.
 
-Answers: "this time" holds for that line (by its text, saved in the session);
+Answers: "this time" holds for that line (by its text, saved in the session;
+every line of the sheet with that text follows at once, also one further up);
 "always" holds for every line and is kept in
 `$XDG_CONFIG_HOME/calc/settings.json` (`freetext.always`, 0600).
 Since 0.11.4 an answer given for one line shows under that line's reading
@@ -910,7 +918,7 @@ left behind by changing the line's text.
 
 The keys write into the line with the cursor (`Notepad::applyKey`, one
 undoable edit): digits and "." as typed; + − × ÷ with spaces; % appended;
-⌫ deletes a character or a whole spaced operator; CE empties the line; C
+⌫ deletes a character (an emoji as a whole) or a whole spaced operator; CE empties the line; C
 empties the notepad (Ctrl+Z brings it back); = starts a new line below; ±,
 1/x, x² and √x work on what the line calculates (after a name or label):
 "−850", "1 ÷ (…)", "(…)²", "√(…)", a single number or name without
@@ -919,7 +927,13 @@ conversion word ("5 kg in lb" with ± gives "−(5 kg) in lb", with x²
 "(5 kg)² in lb", shown in lb²); the conversion word is found the way the
 line is calculated, so an "in" inside a name ("Gewicht in kg") is never
 taken for one. On a line ending in "=" they work on the calculation before
-the "=". A key that would leave a line calc cannot read does nothing.
+the "=". On a line that carries on from the line above they name its result,
+since 0.17.0: "+ 20 %" below "100" with x² gives "(prev + 20 %)²" = 14,400
+("vorher" where "prev" is a name of the user's); "Summe" and "Mittel" cannot
+be part of a calculation, so there they do nothing. A key that would leave a
+line calc cannot read, or one without a value, does nothing: x² on "100 €",
+1/x on "0" (the Windows Calculator writes "Cannot divide by zero" there), any
+of them on a note or an unfinished "5 +". On an empty line they begin one.
 
 ### Suggestions while typing (since 0.10.0, gate G157)
 
@@ -1002,7 +1016,9 @@ A click on a history entry puts its result at the cursor. A value put into
 the notepad is written so the notepad reads it as the same number: no
 thousands commas, an exponent as "e+"/"e-" ("1e+18", "3e-20"), a negative
 amount in parentheses ("(−8)"), and "1.234" as "1.2340" so that no thousands
-question is asked. It is the number as shown (16 significant digits), not
+question is asked. Since 0.17.0 also: "0xFF" and "0b101" as the decimal
+number, "m⁴" as "m^4", a fraction in parentheses ("(3/4)"). A result in
+coulombs is not read back. It is the number as shown (16 significant digits), not
 the exact value: 1/3 from memory is 0.3333333333333333.
 The keyboard belongs to the notepad's text in this mode; Ctrl+C/V copy and
 paste text; F1 opens help ("?" is typed); Ctrl+H shows the history.
@@ -1369,7 +1385,12 @@ outside the Date mode's range (1601 to 9999) gives "Date out of Bound".
   999 days). The column must be of the kind the line gives (a date beside a line that gives a
   date, days beside one that gives days; "24.12.2026  14 days" keeps its
   14 days). A note with the word "rates" marks calc's column only beside
-  a line that calculates with exchange rates. Trying the answers goes through the sheet each time, so the
+  a line that calculates with exchange rates. A line that uses such a line,
+  by name or as the line above ("Preis × 2", "+ 19 %", "Summe"), has another
+  result than the saved one too: since 0.17.0 its column is taken off when
+  it is of the kind of its result now (the same unit, or both plain
+  numbers). Below a line the AI read ("AI read as: …") any column that begins with a
+  number is. Trying the answers goes through the sheet each time, so the
   tries of one file have a budget (`NotepadImport::MaxAnswerTryLines`,
   500,000 lines gone through; 1,000 to 5,000 rows with a question each
   open in 5 to 6 s, before: 2,000 rows 66 s); a row beyond it keeps its

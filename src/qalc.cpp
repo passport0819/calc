@@ -1293,10 +1293,24 @@ int &timeLimit() {
     static int limit = Qalc::TimeoutMs;
     return limit;
 }
+bool s_readingOutOfTime = false;
+
+// What FreeText asks while it reads a line: at most TimeoutMs, less when
+// the limit is lower. False, with the mark set, when that was too short.
+bool calculateForReading(MathStructure &out, const std::string &expression, const EvaluationOptions &eo) {
+    const int ms = qMin(timeLimit(), Qalc::TimeoutMs);
+    // (libqalculate reads 0 as "do not wait".)
+    if (ms >= 1 && CALCULATOR->calculate(&out, expression, ms, eo))
+        return true;
+    s_readingOutOfTime = true;
+    return false;
+}
 } // namespace
 
 void Qalc::setTimeLimit(int ms) { timeLimit() = qMax(0, ms); }
 int Qalc::currentTimeLimit() { return timeLimit(); }
+void Qalc::setReadingOutOfTime(bool out) { s_readingOutOfTime = out; }
+bool Qalc::readingOutOfTime() { return s_readingOutOfTime; }
 
 struct Qalc::Private {
     EvaluationOptions eo;
@@ -2013,7 +2027,7 @@ double Qalc::unitRatio(const QString &a, const QString &b) {
     const std::string expression = QStringLiteral("(%1)/(%2)").arg(a, b).toStdString();
     // Out of time (a busy machine) says nothing about the units: asked
     // again the next time, never remembered as "not of one kind".
-    if (!CALCULATOR->calculate(&ratio, expression, TimeoutMs, eo))
+    if (!calculateForReading(ratio, expression, eo))
         return 0;
     const bool same = !d->takeMessages(message) && ratio.isNumber() && ratio.number().isReal()
                       && ratio.number().isPositive();
@@ -2041,7 +2055,7 @@ bool Qalc::rootIsPlain(const QString &unit, int degree) {
     std::set<Unit *> units;
     QString why;
     // As in unitRatio(): out of time is no answer to remember.
-    if (!CALCULATOR->calculate(&root, expression, TimeoutMs, eo))
+    if (!calculateForReading(root, expression, eo))
         return false;
     const bool plain = !d->takeMessages(message) && isPlain(root, why);
     collectUnits(root, units);

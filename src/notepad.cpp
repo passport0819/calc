@@ -12,6 +12,7 @@
 #include <QLockFile>
 #include <QMutexLocker>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QQuickTextDocument>
 #include <QSaveFile>
 #include <QTextCursor>
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -190,7 +192,7 @@ AboveUse aboveUse(const QString &expr, int *wordEnd = nullptr) {
         if (QStringLiteral("-−–").contains(c) && at + 1 < expr.size() && expr.at(at + 1).isSpace())
             return AboveUse::Operator;
     }
-    static const QRegularExpression previous(QStringLiteral("(?<![\\p{L}\\p{Nd}_])(?:prev|vorher)(?![\\p{L}\\p{Nd}_])"),
+    static const QRegularExpression previous(QStringLiteral("(?<![\\p{L}\\p{Nd}_])\\p{Nd}*(?:prev|vorher)(?![\\p{L}\\p{Nd}_])"),
                                              QRegularExpression::CaseInsensitiveOption
                                                  | QRegularExpression::UseUnicodePropertiesOption);
     static const QRegularExpression operatorSign(QStringLiteral("[+\\-−–×*/÷^]"));
@@ -286,8 +288,9 @@ bool wrapsWhole(const QString &expr, int open) {
 // reads it back as the same number wherever it is put: without the
 // thousands commas, "1.e+18" (Windows' form) as "1e+18", the exponent's
 // "−" as "-" ("3e−20" would be 3 × e − 20), a "1.234" that would ask
-// whether the point groups thousands as "1.2340", and a negative amount in
-// parentheses, so that after "10 " its sign is no minus of 10.
+// whether the point groups thousands as "1.2340", "0xFF" and "0b101" as the
+// decimal number, "m⁴" as "m^4", a fraction in parentheses ("8 / (3/4)"),
+// and a negative amount too, so that after "10 " its sign is no minus of 10.
 QString insertable(QString shown) {
     shown = shown.trimmed();
     // A date ("Friday, December 25, 2026") as day.month.year, which the
@@ -301,6 +304,20 @@ QString insertable(QString shown) {
     shown.replace(pointBeforeExponent, QStringLiteral("\\1"));
     static const QRegularExpression exponentMinus(QStringLiteral("([eE])\\x{2212}"));
     shown.replace(exponentMinus, QStringLiteral("\\1-"));
+    static const QRegularExpression based(QStringLiteral("^([−-]?)0(?:x([0-9A-F]+)|b([01]+))$"));
+    if (const QRegularExpressionMatch m = based.match(shown); m.hasMatch()) {
+        bool ok = false;
+        const quint64 value = m.captured(2).isEmpty() ? m.captured(3).toULongLong(&ok, 2) : m.captured(2).toULongLong(&ok, 16);
+        if (ok)
+            shown = m.captured(1) + QString::number(value);
+    }
+    // FreeText reads the raised digits up to ³.
+    for (int i = int(shown.size()) - 1; i >= 0; --i)
+        if (const char16_t c = shown.at(i).unicode(); c >= u'⁴' && c <= u'⁹')
+            shown.replace(i, 1, QStringLiteral("^%1").arg(c - u'⁴' + 4));
+    static const QRegularExpression fraction(QStringLiteral("^\\d+/\\d+$"));
+    if (fraction.match(shown).hasMatch())
+        shown = QLatin1Char('(') + shown + QLatin1Char(')');
     // One to three digits, a point and exactly three: FreeText asks then.
     static const QRegularExpression askingPoint(QStringLiteral("^[−-]?[1-9]\\d{0,2}\\.\\d{3}(?![\\d.])"));
     const QRegularExpressionMatch asking = askingPoint.match(shown);
@@ -346,17 +363,35 @@ constexpr int MaxLineLength = 20000;
 
 // A letter, a decimal digit or '_' (the characters of a name), as one
 // code point at i; length: its UTF-16 length.
-bool wordCharAt(const QString &text, int i, int &length) {
+// digit: whether it is a digit.
+bool wordCharAt(const QString &text, int i, int &length, bool *digit = nullptr) {
     char32_t c = text.at(i).unicode();
     length = 1;
     if (QChar::isHighSurrogate(c) && i + 1 < text.size() && text.at(i + 1).isLowSurrogate()) {
         c = QChar::surrogateToUcs4(text.at(i), text.at(i + 1));
         length = 2;
     }
-    return c == U'_' || QChar::isLetter(c) || QChar::category(c) == QChar::Number_DecimalDigit;
+    const bool isDigit = QChar::category(c) == QChar::Number_DecimalDigit;
+    if (digit)
+        *digit = isDigit;
+    return isDigit || c == U'_' || QChar::isLetter(c);
 }
 
-// The words of a text as {start, end}: runs of letters, digits and '_'.
+// Whether the letters at `letters`, right behind the digits from start, are
+// part of that number: "1e5", "1E-5", and "0xFF" or "0b101", which calc does
+// not read but nobody means as 0 times a name.
+bool numberGoesOn(const QString &text, int start, int letters) {
+    if (!QStringLiteral("eExXbB").contains(text.at(letters)))
+        return false;
+    static const QRegularExpression number(
+        QStringLiteral("\\G(?:\\d+[eE](?:[+\\-−]?\\d+)|0(?:[xX][0-9a-fA-F]+|[bB][01]+))(?![\\p{L}\\p{Nd}_])"),
+        QRegularExpression::UseUnicodePropertiesOption);
+    return number.match(text, start).hasMatch();
+}
+
+// The words of a text as {start, end}: runs of letters, digits and '_'. A
+// word glued to a number ("3Miete") starts at its first letter, as in the
+// suggestion list; no name begins with a digit.
 QList<QPair<int, int>> wordsOf(const QString &text) {
     QList<QPair<int, int>> words;
     int i = 0;
@@ -366,9 +401,16 @@ QList<QPair<int, int>> wordsOf(const QString &text) {
             i += length;
             continue;
         }
-        const int start = i;
-        while (i < text.size() && wordCharAt(text, i, length))
+        int start = i;
+        int letters = -1; // where the first one is that is no digit
+        bool digit = false;
+        while (i < text.size() && wordCharAt(text, i, length, &digit)) {
+            if (letters < 0 && !digit)
+                letters = i;
             i += length;
+        }
+        if (letters > start && !numberGoesOn(text, start, letters))
+            start = letters;
         words << qMakePair(start, i);
     }
     return words;
@@ -641,7 +683,7 @@ std::optional<Notepad::Names> Notepad::withAbove(const QString &expr, const Name
         bool undefined = false;
         for (const QString &w : {QStringLiteral("prev"), QStringLiteral("vorher")})
             if (!names.latest.contains(w)
-                && QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{Nd}_])%1(?![\\p{L}\\p{Nd}_])").arg(w),
+                && QRegularExpression(QStringLiteral("(?<![\\p{L}\\p{Nd}_])\\p{Nd}*%1(?![\\p{L}\\p{Nd}_])").arg(w),
                                       QRegularExpression::CaseInsensitiveOption
                                           | QRegularExpression::UseUnicodePropertiesOption)
                        .match(expr)
@@ -811,10 +853,12 @@ Notepad::Resolved Notepad::resolve(const QString &typed, const Names &names) con
     }
     if (rewritten) {
         if (names.abovePrefix > 0) {
-            // "+ 20 %": the reference in front stands for nothing typed.
+            // "+ 20 %": the reference in front stands for nothing typed, so
+            // it lies before the line's start (below 0). With the space
+            // behind it left out, typedAt() would be one place too far on.
             for (Resolved::Span &span : r.spans) {
-                span.typedStart = qMax(0, span.typedStart - names.abovePrefix);
-                span.typedEnd = qMax(0, span.typedEnd - names.abovePrefix);
+                span.typedStart -= names.abovePrefix;
+                span.typedEnd -= names.abovePrefix;
             }
         } else {
             // "Summe": all of it stands for the one word typed; in "Summe in
@@ -875,9 +919,12 @@ QString Notepad::reuseKey(const QString &line, const Names &names, bool stored) 
         refused.sort();
         key += refused.join(QLatin1Char(' '));
     }
+    // Also whose answer it is: the line offers to take back its own, or
+    // the one for every line.
     const QMap<QString, QString> choices = choicesFor(line);
+    const QMap<QString, QString> once = m_lineChoices.value(line);
     for (auto it = choices.cbegin(); it != choices.cend(); ++it)
-        key += sep + it.key() + QLatin1Char('=') + it.value();
+        key += sep + it.key() + QLatin1Char(once.contains(it.key()) ? ':' : '=') + it.value();
     return key;
 }
 
@@ -1097,8 +1144,20 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
     const QString &withReferences = resolved.text;
     const QHash<QString, QString> &placeholders = resolved.placeholders;
 
+    // Out of its time before calc knew what the line is or comes to: said so,
+    // and calculated once more (recalculate()), never kept as something else.
+    const auto outOfTime = [&map] {
+        map["state"] = QStringLiteral("error");
+        map["message"] = QStringLiteral("Too complex");
+        map["outOfTime"] = true;
+        return map;
+    };
+
     const QMap<QString, QString> choices = choicesFor(choiceKey);
+    Qalc::setReadingOutOfTime(false);
     const FreeText::Translation t = FreeText::translate(withReferences, choices, resolved.context);
+    if (Qalc::readingOutOfTime())
+        return outOfTime();
     // Words as typed: a name stands where its reference was put (with a
     // space on each side) for the calculation.
     auto asTyped = [&placeholders](QString words) {
@@ -1152,6 +1211,14 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
             map["message"] = dated.error;
             return map;
         }
+        // A number of days, stored as that number for a name of the
+        // line ("Dauer * 8 h"): the last calculation is what is stored.
+        Qalc::Result days;
+        if (!dated.isDate) {
+            days = Qalc::instance().evaluate(QString::number(dated.days));
+            if (Qalc::instance().lastOutOfTime())
+                return outOfTime();
+        }
         map["state"] = QStringLiteral("ok");
         map["result"] = dated.text;
         map["readAs"] = dated.readAs;
@@ -1160,9 +1227,6 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
             map["date"] = dated.date.toString(Qt::ISODate);
             map["hasUnit"] = true;
         } else {
-            // A number of days, stored as that number for a name of the
-            // line ("Dauer * 8 h"): the last calculation is what is stored.
-            const Qalc::Result days = Qalc::instance().evaluate(QString::number(dated.days));
             map["number"] = days.ok ? days.number : QString::number(dated.days);
         }
         return map;
@@ -1180,6 +1244,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         if (!t.refusedConstant) {
             // The unit's long name, from "1 hour".
             const Qalc::Result unit = Qalc::instance().evaluate(QStringLiteral("1 ") + t.refusedEnglish);
+            if (Qalc::instance().lastOutOfTime())
+                return outOfTime();
             static const QRegularExpression one(QStringLiteral("^1(?:\\s*[×·])?\\s*"));
             if (unit.ok)
                 reading = QString(unit.readAs).remove(one);
@@ -1227,6 +1293,8 @@ QVariantMap Notepad::evaluatePlain(int index, const QString &line, const Names &
         if (hours.ok && hours.time) {
             hours.readAs = r.readAs;
             r = hours;
+        } else if (Qalc::instance().lastOutOfTime()) {
+            return outOfTime();
         } else {
             // What a name of the line holds is the last calculation's.
             r = Qalc::instance().evaluate(t.english);
@@ -1347,6 +1415,9 @@ void Notepad::recalculate(int from) {
         m_lineTexts << QString();
         m_lineStartsStale = true;
     }
+    // A line whose text was given an answer meanwhile (giveAnswers()).
+    from = qMin(from, m_answeredFrom);
+    m_answeredFrom = std::numeric_limits<int>::max();
     from = qBound(0, from, int(qMin(m_lines.size(), m_lineTexts.size())));
     // The lines that a line below uses without a name ("+ 20 %", "prev",
     // "Summe") keep their result in a slot, like a named line.
@@ -1529,8 +1600,10 @@ void Notepad::answer(int line, const QString &key, const QString &option, bool a
         });
         recalculate(0);
     } else {
-        m_lineChoices[m_lineTexts.at(line)].insert(key, option);
-        recalculate(line);
+        // It holds for every line of that text, also one further up.
+        const QString text = m_lineTexts.at(line);
+        m_lineChoices[text].insert(key, option);
+        recalculate(int(m_lineTexts.indexOf(text)));
     }
     emit stateChanged();
 }
@@ -1551,13 +1624,27 @@ void Notepad::forget(const QString &key) {
 void Notepad::unanswer(int line, const QString &key) {
     if (line < 0 || line >= m_lineTexts.size())
         return;
-    const auto own = m_lineChoices.find(m_lineTexts.at(line));
+    const QString text = m_lineTexts.at(line);
+    const auto own = m_lineChoices.find(text);
     if (own == m_lineChoices.end() || !own->remove(key))
         return;
     if (own->isEmpty())
         m_lineChoices.erase(own);
-    recalculate(line);
+    recalculate(int(m_lineTexts.indexOf(text)));
     emit stateChanged();
+}
+
+// The "this time" answers of a line for the text that is about to take its
+// place. They are kept by text, so a line further up that reads like it has
+// them too: the change that writes the text calculates that one as well.
+void Notepad::giveAnswers(const QString &from, const QString &to) {
+    const QMap<QString, QString> once = m_lineChoices.value(from);
+    if (once.isEmpty())
+        return;
+    for (auto it = once.cbegin(); it != once.cend(); ++it)
+        m_lineChoices[to].insert(it.key(), it.value());
+    if (const int same = int(m_lineTexts.indexOf(to)); same >= 0)
+        m_answeredFrom = qMin(m_answeredFrom, same);
 }
 
 // Reads the settings file. A file that is there but cannot be read as a
@@ -2018,9 +2105,7 @@ QVariantMap Notepad::aiReplacement(int line) {
     // the sentence; they are kept by line text, so calc's own line takes
     // them over and does not ask again.
     const QString replaced = text.left(parts.exprStart) + aiLine + text.mid(parts.exprEnd);
-    const QMap<QString, QString> once = m_lineChoices.value(text);
-    for (auto it = once.cbegin(); it != once.cend(); ++it)
-        m_lineChoices[replaced].insert(it.key(), it.value());
+    giveAnswers(text, replaced);
     const int start = lineStart(line) + parts.exprStart;
     const int end = lineStart(line) + parts.exprEnd;
     return QVariantMap{{"start", start}, {"end", end}, {"text", aiLine}, {"cursor", start + int(aiLine.size())}};
@@ -2840,7 +2925,10 @@ QVariantList Notepad::showAs(int line) const {
     bool converted = false;
     {
         const Resolved resolved = resolve(lineText.mid(parts.exprStart, calculated - parts.exprStart), namesFor(lineText));
+        Qalc::setReadingOutOfTime(false);
         const FreeText::Translation read = FreeText::translate(resolved.text, choicesFor(lineText), resolved.context);
+        if (Qalc::readingOutOfTime())
+            return {};
         // "5 in cm" answered as inches: the target follows "5 in".
         const int at = read.conversionBaseEnd > 0 ? read.conversionBaseEnd : read.conversionAt;
         const int typedAt = at > 0 ? resolved.typedAt(at) : -1;
@@ -2966,11 +3054,8 @@ QVariantMap Notepad::useShowAs(int line, const QVariantMap &entry) {
         return {};
     // As aiReplacement() does: the answers are kept by line text.
     const QString changed = QString(text).replace(start, end - start, entry.value("text").toString());
-    const QMap<QString, QString> once = m_lineChoices.value(text);
-    if (changed == text || once.isEmpty())
-        return entry;
-    for (auto it = once.cbegin(); it != once.cend(); ++it)
-        m_lineChoices[changed].insert(it.key(), it.value());
+    if (changed != text)
+        giveAnswers(text, changed);
     return entry;
 }
 
@@ -3018,7 +3103,10 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
         const QString before = m_text.mid(qMax(0, cursor - 3), qMin(3, cursor));
         if (before.size() == 3 && spacedOperator.match(before).hasMatch())
             return replace(cursor - 3, cursor, QString(), cursor - 3);
-        return replace(cursor - 1, cursor, QString(), cursor - 1);
+        // A character outside the BMP ("🍕") takes two places.
+        const bool pair = cursor > 1 && m_text.at(cursor - 1).isLowSurrogate() && m_text.at(cursor - 2).isHighSurrogate();
+        const int from = cursor - (pair ? 2 : 1);
+        return replace(from, cursor, QString(), from);
     }
     if (command == QLatin1String("CE"))
         return lineText.isEmpty() ? QVariantMap() : replace(start, end, QString(), start);
@@ -3035,10 +3123,11 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
     if (equals.hasMatch())
         calculated = parts.exprStart + int(equals.capturedStart());
     // The names of the lines above, as the line is calculated with them.
-    Names env;
-    for (int i = 0; i < line && i < m_calculated.size(); ++i)
-        if (!m_calculated.at(i).env.name.isEmpty())
-            env.add(m_calculated.at(i).env);
+    const Names names = namesAbove(line);
+    const auto namesFor = [&names](const QString &text) {
+        std::optional<Names> above = withAbove(calculatedPart(text), names);
+        return above ? *above : names;
+    };
     // "5 kg in lb": on the amount before the conversion word, which FreeText
     // finds as it does when it reads the line: with the names taken out, so
     // the "in" of a name "Gewicht in kg" is no conversion ("Gewicht in kg /
@@ -3047,8 +3136,11 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
     // (Not in a line too long to be calculated at all.)
     int conversionAt = -1;
     if (calculated - parts.exprStart <= MaxExpressionLength) {
-        const Resolved resolved = resolve(lineText.mid(parts.exprStart, calculated - parts.exprStart), env);
-        const int at = FreeText::translate(resolved.text, choicesFor(lineText)).conversionAt;
+        const Resolved resolved = resolve(lineText.mid(parts.exprStart, calculated - parts.exprStart), namesFor(lineText));
+        Qalc::setReadingOutOfTime(false);
+        const int at = FreeText::translate(resolved.text, choicesFor(lineText), resolved.context).conversionAt;
+        if (Qalc::readingOutOfTime())
+            return {};
         if (at > 0)
             conversionAt = resolved.typedAt(at);
     }
@@ -3059,25 +3151,50 @@ QVariantMap Notepad::applyKey(const QString &command, int cursor, int selectionS
     }
     const int exprStart = start + parts.exprStart;
     const int exprEnd = start + calculated;
-    const QString expr = m_text.mid(exprStart, exprEnd - exprStart);
+    QString expr = m_text.mid(exprStart, exprEnd - exprStart);
+    // Whether a calculated part goes on from the lines above without saying
+    // so by name: "+ 20 %" and "Summe", not "prev × 2".
+    const auto carriesOn = [&names](const QString &part) {
+        return aboveUse(part) != AboveUse::Word && withAbove(part, names).has_value();
+    };
+    if (const QString part = calculatedPart(lineText); carriesOn(part)) {
+        // In parentheses the operator is no longer at the start, so the
+        // result above has to be named: "−(prev + 20 %)". A sum or an
+        // average cannot be part of a calculation.
+        const QString word = !names.latest.contains(QStringLiteral("prev"))     ? QStringLiteral("prev ")
+                             : !names.latest.contains(QStringLiteral("vorher")) ? QStringLiteral("vorher ")
+                                                                                : QString();
+        if (aboveUse(part) != AboveUse::Operator || word.isEmpty())
+            return {};
+        expr.prepend(word);
+    }
     auto wrap = [&](const QString &text) {
         const QVariantMap r = replace(exprStart, exprEnd, text, exprStart + int(text.size()));
-        if (conversionAt <= 0)
+        // The key begins a calculation: nothing to read yet.
+        if (expr.isEmpty())
             return r;
-        // A conversion line stays one calc can read: libqalculate converts
-        // into the target's powers itself ("(5 kg)² in lb" is in lb²), but
-        // "(3 kg)² in %" has no reading, and then the key does nothing.
+        // The line stays one calc can read: "(3 kg)² in %", "√(5 €)" or
+        // "−(5 +)" is none, and then the key does nothing. (libqalculate
+        // converts into the target's powers itself, "(5 kg)² in lb" is lb².)
         QString changed = lineText;
         changed.replace(parts.exprStart, calculated - parts.exprStart, text);
-        const QVariantMap after = evaluatePlain(line, changed, env, lineText);
-        return after.value("state").toString() == QLatin1String("error") ? QVariantMap() : r;
+        const QString after = evaluatePlain(line, changed, namesFor(changed), lineText).value("state").toString();
+        return after == QLatin1String("error") || after == QLatin1String("note") ? QVariantMap() : r;
     };
 
     if (command == QLatin1String("negate")) {
         if (expr.isEmpty())
             return wrap(QStringLiteral("−"));
-        if (expr.startsWith(QStringLiteral("−(")) && wrapsWhole(expr, 1))
-            return wrap(expr.mid(2, expr.size() - 3));
+        if (expr.startsWith(QStringLiteral("−(")) && wrapsWhole(expr, 1)) {
+            // Not "−(- 5)" below a result: "- 5" would carry on from it.
+            const QString inner = expr.mid(2, expr.size() - 3);
+            bool below = false;
+            if (aboveUse(inner) == AboveUse::Operator)
+                for (int i = line - 1; i >= 0 && !below && !infoOf(m_lineTexts.at(i)).blank; --i)
+                    below = m_calculated.at(i).usable;
+            if (!below && !carriesOn(inner))
+                return wrap(inner);
+        }
         if (isSimpleOperand(expr)) {
             if (expr.startsWith(QStringLiteral("−")) || expr.startsWith(QLatin1Char('-')))
                 return wrap(expr.mid(1));
@@ -3224,11 +3341,74 @@ QStringList Notepad::importedLines(const QString &text) const {
         };
         return tryAnswers(0);
     };
+    // Such a line hands its other value on to the lines that use it, by
+    // name or as the line above ("Preis × 2", "+ 19 %", "Summe"): their
+    // results differ from the saved ones too, without a note or a date.
+    // Moved: calc has a new value for the line; the column beside it is
+    // calc's when it is of the same kind ("185.02 €" beside a line in €).
+    // Unread: the AI read it, or one it uses, so there is none to compare;
+    // its note says that calc wrote the file.
+    enum Change { None, Moved, Unread };
+    const bool canChange = fromToday.contains(true) || std::any_of(splits.cbegin(), splits.cend(), [](const auto &split) {
+        return split && (split->note.contains(QLatin1String("rates")) || split->note.startsWith(QLatin1String("AI read as: ")));
+    });
+    const auto kindOf = [](QString result) {
+        static const QRegularExpression number(
+            QStringLiteral("(?<![\\p{L}^−-])[−-]?\\d[\\d,]*(?:\\.\\d+)?(?:e[+−-]?\\d+)?"),
+            QRegularExpression::UseUnicodePropertiesOption);
+        return result.replace(number, QStringLiteral("#"));
+    };
+    static const QRegularExpression beginsWithNumber(QStringLiteral("^[−-]?\\(?\\d"));
     // A row given back its result can change the rows below it (a name
     // that has no value then); decided again until nothing changes.
     for (int round = 0; round < 20; ++round) {
         bool changed = false;
+        // What the rows so far hand on: by the slot of their value, by name
+        // (a name without a value has nothing in its slot), and to a line
+        // that uses the block above it.
+        const QList<bool> store = canChange ? other.linesUsedBelow() : QList<bool>();
+        Names names;
+        QHash<int, Change> bySlot;
+        QSet<QString> unreadNames;
+        bool unreadAbove = false, unreadInBlock = false;
+        const auto changeAbove = [&](const LineInfo &info) {
+            if (info.expr.size() > MaxExpressionLength || (bySlot.isEmpty() && unreadNames.isEmpty() && !unreadInBlock))
+                return None;
+            const std::optional<Names> above = info.use == AboveUse::None ? std::nullopt : withAbove(info.expr, names);
+            const Resolved uses = other.resolve(info.expr, above ? *above : names);
+            Change change = None;
+            for (const int slot : uses.used)
+                change = qMax(change, bySlot.value(slot, None));
+            const bool sum = info.use == AboveUse::Sum || info.use == AboveUse::Average;
+            if (unreadNames.contains(uses.unusable.toLower()) || (above && sum && unreadInBlock)
+                || (above && info.use == AboveUse::Word && unreadAbove) || (info.use == AboveUse::Operator && unreadAbove))
+                change = Unread;
+            return change;
+        };
+        const auto handOn = [&](int i, const LineInfo &info, Change change) {
+            if (info.blank)
+                unreadAbove = unreadInBlock = false;
+            other.addLineTo(names, i, store.at(i));
+            const Calculated &c = other.m_calculated.at(i);
+            if (c.slot >= 0 && change != None)
+                bySlot.insert(c.slot, change);
+            const QString name = c.env.name.toLower();
+            if (change == Unread) {
+                unreadAbove = unreadInBlock = true;
+                if (!name.isEmpty())
+                    unreadNames.insert(name);
+            } else {
+                unreadAbove = unreadAbove && !c.usable;
+                unreadNames.remove(name);
+            }
+        };
         for (int i = 0; i < rows.size(); ++i) {
+            const LineInfo info = canChange ? infoOf(other.m_lineTexts.at(i)) : LineInfo();
+            Change change = canChange ? changeAbove(info) : None;
+            const auto next = qScopeGuard([&] {
+                if (canChange)
+                    handOn(i, info, change);
+            });
             if (!splits.at(i) || lines.at(i) == rows.at(i))
                 continue;
             const NotepadImport::Split &split = *splits.at(i);
@@ -3245,9 +3425,19 @@ QStringList Notepad::importedLines(const QString &text) const {
             const bool dated = state == QLatin1String("ok") && dateResult(i, map, split.result);
             // A question: calc calculates the line once it is answered.
             const bool asks = !same && state == QLatin1String("question") && answerGives(i, split.result);
-            if (!same && !rates && !ai && !dated && !asks) {
+            const bool uses = (change == Moved && state == QLatin1String("ok")
+                               && kindOf(map.value("result").toString()) == kindOf(split.result))
+                              || (change == Unread && (state == QLatin1String("ok") || state == QLatin1String("error"))
+                                  && beginsWithNumber.match(split.result).hasMatch());
+            if (!same && !rates && !ai && !dated && !asks && !uses) {
                 lines[i] = rows.at(i);
                 changed = true;
+            } else if (ai && state != QLatin1String("ok")) {
+                change = Unread;
+            } else if (rates || ai || (dated && !same)
+                       || (asks && other.m_lines.value(i).toMap().value("result").toString() != split.result)) {
+                // Rounded to cents the converted amount may look the same.
+                change = qMax(change, Moved);
             }
         }
         if (!changed)

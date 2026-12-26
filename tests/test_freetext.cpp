@@ -2404,7 +2404,8 @@ private slots:
         const QString weight = "Gewicht in kg = 80 kg\n";
         QCOMPARE(key(weight + "Gewicht in kg / Tag", "inverse"),
                  P(weight + "1 ÷ (Gewicht in kg / Tag)", "0.0125 d/kg"));
-        QCOMPARE(key(weight + "Gewicht in kg / Tag", "sqrt").first, weight + "√(Gewicht in kg / Tag)");
+        // (√(80 kg/d) has no plain result, so there the key does nothing.)
+        QCOMPARE(key(weight + "Gewicht in kg / Tag", "sqrt"), P(weight + "Gewicht in kg / Tag", "(nothing)"));
         QCOMPARE(key(weight + "Gewicht in kg / Tag", "negate"), P(weight + "−(Gewicht in kg / Tag)", "−80 kg/d"));
         QCOMPARE(key(weight + "Gewicht in kg / Tag", "square"), P(weight + "(Gewicht in kg / Tag)²", "6,400 kg²/d²"));
         // Controls: a real conversion after such a name is still one, and
