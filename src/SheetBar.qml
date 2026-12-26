@@ -377,6 +377,7 @@ Item {
             id: keepLabel
             objectName: "keylabel"
             text: keepKey.text
+            textFormat: Text.PlainText
             color: theme.foreground
             font.family: theme.fontFamily
             font.pixelSize: Math.round(theme.fontSize * 1.0)
@@ -414,9 +415,12 @@ Item {
         // and gives the keyboard back to where it was: the popup takes it
         // again (found by the UI probe in 0.12.0).
         onClosed: {
-            if (sheetRename.visible)
+            // Leaving the field took its selection: a title typed now
+            // replaces the old one, as without the menu.
+            if (sheetRename.visible) {
                 titleField.forceActiveFocus()
-            else if (sheetCloseConfirm.visible)
+                titleField.selectAll()
+            } else if (sheetCloseConfirm.visible)
                 sheetCloseConfirm.contentItem.forceActiveFocus()
             else if (bar.entriesWanted) {
                 bar.entriesWanted = false
@@ -424,12 +428,15 @@ Item {
             }
         }
         background: Rectangle {
-            implicitWidth: Math.round(theme.fontSize * 14)
+            // Room for the longest entries ("Go to the calculations").
+            implicitWidth: Math.round(theme.fontSize * 18)
             color: theme.surface
             radius: Math.min(8, theme.radius)
             border.width: theme.borderWidth
             border.color: Qt.rgba(theme.borderColor.r, theme.borderColor.g, theme.borderColor.b, theme.normalBorderAlpha)
         }
+        // An entry that does not apply here is not shown, and not enabled
+        // either: the arrows pass over disabled entries only.
         PlainMenuItem {
             objectName: "sheetMenuCopy"
             text: qsTr("Copy with results")
@@ -454,6 +461,7 @@ Item {
             objectName: "sheetMenuPlans"
             text: qsTr("Include plans")
             visible: bar.plansItem
+            enabled: bar.plansItem
             height: visible ? implicitHeight : 0
             checkable: true
             checked: bar.list !== null && bar.list.withPlans
@@ -463,6 +471,7 @@ Item {
             objectName: "sheetMenuRename"
             text: qsTr("Rename sheet …")
             visible: bar.tabs
+            enabled: bar.tabs
             height: visible ? implicitHeight : 0
             onTriggered: bar.renameSheet(bar.list.currentSheet)
         }
@@ -487,7 +496,7 @@ Item {
             text: qsTr("Clear the list")
             visible: !bar.tabs
             height: visible ? implicitHeight : 0
-            enabled: bar.list !== null && bar.list.entries.length > 0
+            enabled: !bar.tabs && bar.list !== null && bar.list.entries.length > 0
             onTriggered: bar.list.clearEntries()
         }
         // Audit R36: the calculations of the list by keyboard (SheetTape).

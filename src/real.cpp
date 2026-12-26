@@ -374,6 +374,37 @@ Real Real::decimalRemainder(const Real &divisor, bool *known) const {
     return result;
 }
 
+Real Real::decimalSum(const Real &other) const {
+    const Real sum = *this + other;
+    if (!isFinite() || !other.isFinite())
+        return sum;
+    const Real scale = qMax(abs(), other.abs());
+    // From about 2^240 on a product may be a whole number only because it
+    // was rounded to one (8.9 × 10^76), so its last units prove nothing.
+    static const Real largest = parse(QStringLiteral("1e70"));
+    QByteArray leftText;
+    QByteArray rightText;
+    const auto exact = [](Reading r) { return r == Reading::Whole || r == Reading::Decimal; };
+    if (scale > largest || !exact(reading(m_value, &leftText)) || !exact(reading(other.m_value, &rightText)))
+        return sum.snapped(scale);
+    // Read again with 512 bits: two numbers of at most 70 digits that are
+    // not equal differ in a digit those bits still hold.
+    mpfr_t left, right;
+    mpfr_inits2(512, left, right, static_cast<mpfr_ptr>(nullptr));
+    const auto read = [](mpfr_ptr to, const QByteArray &decimal, mpfr_srcptr stored) {
+        if (decimal.isEmpty())
+            mpfr_set(to, stored, Rnd);
+        else
+            mpfr_set_str(to, decimal.constData(), 10, Rnd);
+    };
+    read(left, leftText, m_value);
+    read(right, rightText, other.m_value);
+    Real result;
+    mpfr_add(result.m_value, left, right, Rnd);
+    mpfr_clears(left, right, static_cast<mpfr_ptr>(nullptr));
+    return result;
+}
+
 Real Real::pow(const Real &exponent) const {
     Real r;
     mpfr_pow(r.m_value, m_value, exponent.m_value, Rnd);

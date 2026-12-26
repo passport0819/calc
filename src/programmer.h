@@ -193,6 +193,9 @@ private:
 
     quint64 mask() const;
     bool isNegative(quint64 value) const;
+    // The value cut to the word size and, when negative there, filled up
+    // with ones to 64 bits, so that it is the same number in any larger word.
+    quint64 signExtended(quint64 value) const;
     QString valueString(quint64 value, int radix) const;
     static QString groupDigits(const QString &number, int radix);
     static QString padBinary(const QString &grouped);

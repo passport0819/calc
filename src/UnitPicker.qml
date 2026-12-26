@@ -16,6 +16,23 @@ ComboBox {
     // Enter is released, so the list opens no earlier than that.
     property bool enterDown: false
     Keys.onPressed: (event) => {
+        if (picker.searchKey(event)) {
+            event.accepted = true
+            return
+        }
+        searched = ""
+        // As with the calendar: Tab closes the open list and goes on. It
+        // closes at once: after fading out Qt would give the keyboard back
+        // to the drop-down.
+        if (popup.visible && (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab)) {
+            const fade = popup.exit
+            popup.exit = null
+            popup.close()
+            popup.exit = fade
+            picker.nextItemInFocusChain(event.key === Qt.Key_Tab).forceActiveFocus(Qt.TabFocusReason)
+            event.accepted = true
+            return
+        }
         if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && !popup.visible) {
             enterDown = true
             event.accepted = true
@@ -27,6 +44,65 @@ ComboBox {
         enterDown = false
         event.accepted = true
         popup.open()
+    }
+
+    // Typing looks for an entry: characters typed within a second of each
+    // other together ("12" is 12, "mi" Miles); Qt takes each one alone. The
+    // same letter again goes on to the next entry with it, as before. True
+    // when the key was a character for this (Space opens the list).
+    property string searched: ""
+    Timer {
+        id: searchEnd
+        interval: 1000
+        onTriggered: picker.searched = ""
+    }
+    function searchKey(event) {
+        if ((event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) || event.text.length !== 1
+                || event.text.charCodeAt(0) <= 32 || event.text.charCodeAt(0) === 127)
+            return false
+        const letter = event.text.toLowerCase()
+        searched += letter
+        searchEnd.restart()
+        const from = popup.visible ? highlightedIndex : currentIndex
+        let index = -1
+        // An entry that is just what was typed goes first ("1" before "10").
+        for (let i = 0; i < count && index < 0; ++i)
+            if (textAt(i).toLowerCase() === searched)
+                index = i
+        if (index < 0)
+            index = nextStartingWith(searched, searched.length > 1 ? from : from + 1)
+        if (index < 0 && searched === letter.repeat(searched.length))
+            index = nextStartingWith(letter, from + 1)
+        if (index >= 0)
+            goTo(index)
+        return true
+    }
+    // The first entry from `from` on, then from the top, that starts so.
+    function nextStartingWith(text, from) {
+        for (let i = 0; i < count; ++i) {
+            const at = (Math.max(0, from) + i) % count
+            if (textAt(at).toLowerCase().startsWith(text))
+                return at
+        }
+        return -1
+    }
+    // Marks an entry of the open list, or chooses it in the closed one. Qt
+    // lets the mark move by single steps only, so the list and what is read
+    // out follow once it has arrived (`marked`).
+    property int marked: highlightedIndex
+    function goTo(index) {
+        if (!popup.visible) {
+            if (index !== currentIndex) {
+                currentIndex = index
+                activated(index)
+            }
+            return
+        }
+        const steps = index - highlightedIndex
+        marked = highlightedIndex
+        for (let i = 0; i < Math.abs(steps); ++i)
+            steps > 0 ? incrementCurrentIndex() : decrementCurrentIndex()
+        marked = Qt.binding(() => picker.highlightedIndex)
     }
     flat: true
     hoverEnabled: true
@@ -90,7 +166,7 @@ ComboBox {
         clip: true
         implicitHeight: contentHeight
         model: picker.delegateModel
-        currentIndex: picker.highlightedIndex
+        currentIndex: picker.marked
         highlightMoveDuration: 0
         boundsBehavior: Flickable.StopAtBounds
         ScrollIndicator.vertical: ScrollIndicator {}
@@ -112,8 +188,8 @@ ComboBox {
             popup: picker.popup
             target: picker
             // Audit R42: the entry the arrows have reached is said too.
-            name: picker.highlightedIndex >= 0
-                  ? qsTr("%1, %2").arg(picker.Accessible.name).arg(picker.textAt(picker.highlightedIndex))
+            name: picker.marked >= 0
+                  ? qsTr("%1, %2").arg(picker.Accessible.name).arg(picker.textAt(picker.marked))
                   : picker.Accessible.name
         }
     }

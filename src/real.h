@@ -124,6 +124,12 @@ public:
     // becomes false for a dividend of 2^256 or more (rule 2), and for a
     // quotient beyond about 10^19728.
     Real decimalRemainder(const Real &divisor, bool *known) const;
+    // The sum of the numbers this value and `other` stand for. Decimals and
+    // whole numbers up to 10^70 are added exactly and rounded once, so
+    // 10^20 + 0.1 − 10^20 is 0.1 to the last bit and 10^60 + 1 − 10^60 is 1.
+    // Any other sum is that of the stored values, snapped (see below): what
+    // is left of √2² + √3 − 2 − √3 is 0.
+    Real decimalSum(const Real &other) const;
 
     // Zero when this value is pure rounding noise next to `scale`, for
     // example sin(π) or √2² − 2: anything below scale × 10⁻⁶⁰ snaps to 0.
