@@ -646,6 +646,12 @@
   3.5 minutes, summary in build/par-<tag>-summary.txt).
 - Second commit: QML as byte code in the program, unchanged rate files not
   written. `build/partest.sh perf2`: 4,236 passed, 0 failed, 6 skipped.
-- Bug fixing stopped half-way by a usage limit: packages engine, freetext and
-  services are uncommitted in worktrees wf_619cac15-06d-1 to -3 (patches in
-  build/wip); notepad, qalc and ui not begun.
+- Bug fixing (26.12.2026): six packages merged, each with a red test first
+  (tests/test_fix_engine, _freetext, _services, _qalc, _ui, _notepad.cpp);
+  version 0.17.0 in main.cpp, PKGBUILD, README, SPEC.
+- Official build, whole suite three times on 9771ea2 (4 and 5 processes at a
+  time, then every class at once): 4,926 passed, 0 failed, 6 skipped each.
+- Start, 0.16.0 against 0.17.0: 344 -> 226 ms with an empty sheet.
+- Next: decide on three corpus lines (12 EUR/h * 40 h/week; 450 km / 6 l/100km
+  twice), then the review stage, the pull request and the package.
+- Resume: `build/official.sh <tag>` (official build and the three runs).
