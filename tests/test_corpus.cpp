@@ -67,7 +67,15 @@ class CorpusTests : public QObject {
     Row calculate(const QString &line) {
         Notepad pad(m_dir.filePath("none.json"));
         pad.setText(line);
-        const QVariantMap map = pad.lines().constFirst().toMap();
+        QVariantMap map = pad.lines().constFirst().toMap();
+        // Out of time on a busy machine: once more, as calc does by itself
+        // a moment later (Notepad::retryOutOfTime). A notepad of its own, or
+        // the first result might be kept.
+        if (map.value("outOfTime").toBool()) {
+            Notepad again(m_dir.filePath("none.json"));
+            again.setText(line);
+            map = again.lines().constFirst().toMap();
+        }
         const QString state = map.value("state").toString();
         return Row{line, state, state == QLatin1String("error") ? QString() : map.value("result").toString()};
     }
