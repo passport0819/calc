@@ -498,6 +498,26 @@ private slots:
         setMode("date");
         QTRY_VERIFY2(belowView(need("sheetTapeList")) <= 1, qPrintable(QString::number(belowView(need("sheetTapeList")))));
 
+        // While the keyboard is on an entry, that one stays in view.
+        resize(700, 640);
+        press(Qt::Key_F10);
+        QTRY_VERIFY(find("sheetMenuEntries"));
+        click(need("sheetMenuEntries"));
+        QTRY_COMPARE(focusName(), QString("sheetEntryKeysFocus"));
+        for (int i = 0; i < 6; ++i)
+            press(Qt::Key_Up);
+        for (const QSize size : {QSize(400, 640), QSize(700, 640), QSize(400, 500)}) {
+            resize(size.width(), size.height());
+            const auto entryInView = [&] {
+                QQuickItem *row = find("sheetEntry_5"), *view = need("sheetTapeList");
+                const qreal y = row ? row->mapToItem(view, QPointF(0, 0)).y() : -1000;
+                return y >= -0.5 && y + qMin(row ? row->height() : 0, view->height()) <= view->height() + 0.5;
+            };
+            QTRY_VERIFY2(entryInView(), qPrintable(QString("at width %1").arg(size.width())));
+        }
+        press(Qt::Key_Escape);
+        QTRY_COMPARE(focusName(), QString("keyHandler"));
+
         // A restart in Finance.
         setMode("finance");
         reopenWindow();

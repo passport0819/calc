@@ -662,5 +662,11 @@
 - Re-audit of 32ab1fc: all of these confirmed as fixed; two neighbours of
   F-001 found and fixed (F-012: 22 $/h / Kurs; F-013: Kurs ^ -1). 6,000
   random lines: none changed by that.
-- Next: CodeRabbit on these fixes, the pull request, the package.
+- `build/official.sh v0170d` on 502dfbf: 3 x 4,986 passed, 0 failed.
+  CodeRabbit on the fixes: no findings. Pull request #10.
+- cubic on #10: 18 comments, 12 taken (a client taken away while it waits
+  sends nothing, the entry the keyboard is on stays in view, a selection
+  colour of old themes, a sign in a Finance message, 2 ms of a time limit,
+  five tests, SPEC), 6 answered with the reason.
+- Next: merge #10, the package.
 - Resume: `build/official.sh <tag>` (official build and the three runs).

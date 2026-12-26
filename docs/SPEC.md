@@ -143,8 +143,8 @@ as main-row keys. Both Return and Enter mean `=`.
   empty, MS stores a new item at the top). Index ≥ 0 targets one item
   (per-item MC removes it, M+ / M- change it, MR recalls it). Memory is
   shared between Standard and Scientific (one CalcEngine instance) and
-  separate for Programmer (Windows behaviour). While nothing is stored MC
-  does nothing, by Ctrl+L either: a number being typed goes on.
+  separate for Programmer (Windows behaviour). While nothing is stored,
+  MC (and Ctrl+L) does nothing, and a number being typed goes on.
 - History (Standard and Scientific share it): `history` QVariantList of
   `{expression: "5 + 3 =", result: "8"}`, newest first; `recallHistory(index)`
   puts that entry's expression and result back on screen (Windows behaviour);

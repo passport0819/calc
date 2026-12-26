@@ -1501,6 +1501,7 @@ struct Qalc::Private {
         waited.start();
         while (CALCULATOR->busy() && waited.nsecsElapsed() < 2000000)
             QThread::usleep(20);
+        ms -= int(waited.elapsed());
         for (; ms > 0 && CALCULATOR->busy(); --ms)
             QThread::msleep(1);
         if (CALCULATOR->busy()) {

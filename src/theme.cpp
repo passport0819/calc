@@ -246,7 +246,8 @@ void Theme::reload() {
     color(m_foreground, colors, {}, {"foreground", "fg", "color7"}, DefaultForeground);
     color(m_themeMuted, colors, {}, {"muted", "dark_foreground", "dark_fg", "color8"}, DefaultMuted);
     color(m_accent, colors, {}, {"accent", "color4"}, DefaultAccent);
-    color(m_selection, colors, {}, {"selection", "selection_background", "color8"}, DefaultSelection);
+    color(m_selection, colors, {},
+          {"selection", "selection_background", "color8", "color0", "background", "bg"}, DefaultSelection);
     color(m_error, colors, {}, {"red", "color1"}, DefaultError);
     color(m_controlColor, shell, "controls", {"normal-color"}, DefaultControl);
     color(m_borderColor, shell, "controls", {"normal-border"}, DefaultBorder);

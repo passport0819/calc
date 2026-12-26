@@ -186,8 +186,16 @@ Rectangle {
         onHeightChanged: Qt.callLater(entryList.showNewest)
         // In Date and Finance the entries wrap, so the width changes their
         // heights (also when the page gets its final width).
-        onWidthChanged: if (tape.stacked && !entryKeys.visible) Qt.callLater(entryList.showNewest)
+        onWidthChanged: if (tape.stacked) Qt.callLater(entryList.showNewest)
+        // The newest entry, or the one the keyboard is on.
         function showNewest() {
+            if (entryKeys.visible) {
+                forceLayout()
+                positionViewAtIndex(currentIndex, ListView.Contain)
+                forceLayout()
+                positionViewAtIndex(currentIndex, ListView.Contain)
+                return
+            }
             // The entries in view are laid out first, then those that came
             // into view with the new place.
             forceLayout()

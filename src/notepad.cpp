@@ -1883,7 +1883,13 @@ void Notepad::syncAiSwitch() {
 void Notepad::setAi(AiClient *client) {
     if (m_ai) {
         m_ai->disconnect(this);
+        // What it still waits to send is not sent; the line asks the next.
+        if (!m_aiAsking.isEmpty())
+            m_ai->cancel();
         m_ai->setWanted({});
+        if (m_aiAgain == m_aiAsking)
+            m_aiAgain.clear();
+        m_aiAsking.clear();
     }
     m_ai = client;
     // The new client needs the key too.

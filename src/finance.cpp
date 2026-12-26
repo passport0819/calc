@@ -209,7 +209,7 @@ namespace {
 
 // "“200.000” is unclear: type 200000 or 200".
 QString unclearReason(const QString &text) {
-    static const QRegularExpression parts(QStringLiteral("([-\\x{2212}]?)[^0-9]*([0-9]+)[.,]([0-9]{3})"));
+    static const QRegularExpression parts(QStringLiteral("^[^-\\x{2212}0-9]*([-\\x{2212}]?)[^0-9]*([0-9]+)[.,]([0-9]{3})"));
     const QRegularExpressionMatch m = parts.match(text);
     const QString sign = m.captured(1).isEmpty() ? QString() : QStringLiteral("-");
     const QString whole = sign + m.captured(2) + m.captured(3);

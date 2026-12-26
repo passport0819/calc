@@ -161,9 +161,9 @@ private slots:
         QCOMPARE(lines, 20 + 30 + 60);
         QCOMPARE(taken.size(), lines);
         // A line without a name keeps no value.
-        a.setText("2 + 2");
+        a.setText("2 + 2\n3 + 3");
         QCOMPARE(a.referenceSlot(0), -1);
-        QCOMPARE(a.referenceSlot(5), -1);
+        QCOMPARE(a.referenceSlot(1), -1);
     }
 
     // Saving all sheets calculates them in a notepad of its own; the sheet

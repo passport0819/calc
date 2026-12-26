@@ -214,6 +214,8 @@ private slots:
         Notepad pad(settings());
         QCOMPARE(pad.openFile(file), QString());
         QCOMPARE(pad.text(), text);
+        // Calculated with the rate of that day, not the 160 € of the file.
+        QCOMPARE(shown(pad, 1), QString("181.82 €"));
     }
 
     void ownNumbersBesideRatesStay() {

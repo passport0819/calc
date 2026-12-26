@@ -276,7 +276,7 @@ private slots:
         QTRY_VERIFY(k->lookups > 0);
         // Not "none": nobody knows yet.
         QVERIFY(!pad.aiKeyKnown());
-        pad.edit(QString(Sentence) + "\n5 + 3\n", int(qstrlen(Sentence)) + 7);
+        pad.edit(QString(Sentence) + "\n5 + 3\n", int(qstrlen(Sentence)) + 6);
         QCOMPARE(line(pad, 1).value("result").toString(), QString("8"));
         QCOMPARE(state(pad, 0), QString("asking"));
         QCOMPARE(server.requests, 0);
@@ -348,6 +348,33 @@ private slots:
         QTRY_COMPARE(answered.count(), 1);
         QCOMPARE(answered.at(0).at(0).toString(), QString("Trinkgeld N1 Prozent auf N2 Euro"));
         QTRY_COMPARE(state(pad, 1), QString("error"));
+        pad.setAi(nullptr);
+    }
+
+    // Nor when the client is taken away from the notepad meanwhile; a client
+    // given to it later is asked.
+    void clientTakenAwayWhileTheCertificatesAreRead() {
+        const auto readerBack = qScopeGuard([] { Tls::setReader({}); });
+        auto go = std::make_shared<QSemaphore>();
+        auto reads = std::make_shared<std::atomic<int>>(0);
+        Tls::setReader([go, reads] {
+            ++*reads;
+            go->acquire();
+        });
+        const auto letGo = qScopeGuard([&] { go->release(100); });
+        QTemporaryDir dir;
+        AiClient client(QUrl("https://127.0.0.1:1/")), later(QUrl("https://127.0.0.1:1/"));
+        QSignalSpy answered(&client, &AiClient::answered), laterAnswered(&later, &AiClient::answered);
+        Notepad pad(dir.filePath("settings.json"));
+        use(pad, keyring("k"));
+        pad.setAi(&client);
+        pad.setText(QString(Sentence) + "\n");
+        pad.setCursorLine(1);
+        QTRY_VERIFY(*reads > 0);
+        pad.setAi(&later);
+        go->release(100);
+        QTRY_COMPARE(laterAnswered.count(), 1);
+        QCOMPARE(answered.count(), 0);
         pad.setAi(nullptr);
     }
 
@@ -665,6 +692,8 @@ private slots:
         QCOMPARE(named.background(), QColor("#eff1f5"));
         QCOMPARE(named.surface(), QColor("#e6e9ef"));
         QCOMPARE(named.foreground(), QColor("#4c4f69"));
+        // Nothing says what a selection looks like: the background, as Omarchy.
+        QCOMPARE(named.selection(), QColor("#eff1f5"));
         QVERIFY(Theme::contrast(named.muted(), named.surface()) >= 4.5);
         // It is the theme's own grey that was made readable, not another.
         QVERIFY2(theme.muted() != QColor("#8a8a8a") && theme.muted() != QColor("#000000"), qPrintable(theme.muted().name()));
@@ -827,6 +856,11 @@ private slots:
             QVERIFY2(!outcome.ok, typed);
             QCOMPARE(outcome.mainValue, QString("—"));
             QVERIFY2(outcome.reason.contains("is unclear: type 200000 or 200"), qPrintable(outcome.reason));
+        }
+        // The sign behind the currency is kept in what is suggested.
+        for (const char *typed : {"€-200.000", "€ \u2212200.000", "-€200.000"}) {
+            const Finance::Outcome outcome = loan(QString::fromUtf8(typed));
+            QVERIFY2(outcome.reason.contains("is unclear: type -200000 or -200"), qPrintable(outcome.reason));
         }
         // Clear amounts with the same spaces are read as before.
         for (const char *typed : {"200000\u00a0€", "200\u00a0000\u00a0€", "200.000,00\u00a0€", "€\u202f200,000.00", "200\u202f000"}) {
