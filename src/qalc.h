@@ -134,6 +134,13 @@ public:
     // The last evaluate() ran out of its time ("Too complex" by the clock,
     // not by the size of its numbers): it may succeed when tried again.
     bool lastOutOfTime() const;
+    // While FreeText reads a line it asks unitRatio() and rootIsPlain(),
+    // each with a time limit of its own. One that ran out of it says "no"
+    // without knowing, so the line may be read as something else. It sets
+    // this mark; whoever reads a line clears it first and takes nothing
+    // from the reading when it is set afterwards.
+    static void setReadingOutOfTime(bool out);
+    static bool readingOutOfTime();
 
 private:
     Qalc();
