@@ -3099,13 +3099,16 @@ Qalc::Result Qalc::evaluate(const QString &english) {
         //     for 1 kW / 1 s stays.
         //     Where rates were multiplied, also for the price in another
         //     currency than the line comes to (20 €/h × 1.10 $/€ is 22
-        //     $/h). 40 h/week × 20 €/h stays 4.76 €/h, as in 0.6.4.
+        //     $/h) and where a unit that cancels is left in another's place
+        //     (40 h/week × 20 €/h is 800 €/week, not 4.76 €/h).
         if (!newer && !sixUnit && quotient) {
             std::map<Unit *, std::set<Prefix *>> sixPrefixes;
             typedPrefixes(six, sixPrefixes);
             for (const auto &unit : powers)
                 newer = newer || (typedPerUnit && onePrefix && sixPrefixes[unit.first] != prefixes[unit.first]);
             newer = newer || (typedPerUnit && !onePrefix && prefixNotTyped(six, true));
+            UnitPowers sixPowers;
+            newer = newer || (crossed && unitPowers(six, sixPowers) && normalised(sixPowers) != powers);
             std::set<Unit *> shownUnits, squaredIn, squaredOut;
             collectUnits(six, shownUnits);
             squaredUnits(parsed, squaredIn);

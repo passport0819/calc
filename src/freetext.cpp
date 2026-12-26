@@ -2373,8 +2373,17 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
     // as one, not where a unit is a product ("(kW*h)"), where the rate has
     // more parts ("15 kg/m²/h"), nor with "pro"; there it gets parentheses.
     // A rate of several parts only where the spaces show which division is
-    // meant. "6 L/100 km" stays as it is typed, divided from the left.
+    // meant, and so for one per a number of units ("60 L / 6 L/100 km").
     // "1/2 kWh/m²" is no division by a rate but one rate, of a half.
+    auto parenthesised = [&tokens](int from, int to) {
+        Token open, close;
+        open.kind = Kind::Open;
+        open.english = QStringLiteral("(");
+        close.kind = Kind::Close;
+        close.english = QStringLiteral(")");
+        tokens.insert(to + 1, close);
+        tokens.insert(from, open);
+    };
     for (int s = 0; s < tokens.size(); ++s) {
         if (!isOperator(s, "/"))
             continue;
@@ -2385,8 +2394,17 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
         if (first == s + 1 && above >= 0
             && (tokens.at(above).kind == Kind::Number || isConstant(above)
                 || (tokens.at(above).kind == Kind::Close && termStart(above) >= 0
-                    && group(termStart(above), above) == Side::Number)))
+                    && group(termStart(above), above) == Side::Number))) {
+            // "1/2 L/100 km": per 100 km, not per 100 and times km.
+            const int of = first >= 0 && tokens.at(first).kind == Kind::Number ? nextSolid(tokens, first + 1) : -1;
+            const int below = of >= 0 && tokens.at(of).kind == Kind::Unit ? withPowers(of) + 2 : -1;
+            if (below > 0 && below < tokens.size() && isOperator(below - 1, "/") && tokens.at(below).kind == Kind::Number) {
+                const int per = nextSolid(tokens, below + 1);
+                if (per >= 0 && tokens.at(per).kind == Kind::Unit)
+                    parenthesised(below, withPowers(per));
+            }
             continue;
+        }
         int value = first;
         while (value >= 0
                && (isOperator(value, "-") || isOperator(value, "+") || tokens.at(value).kind == Kind::Prefix
@@ -2421,6 +2439,18 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                 whole = tokens.at(end).kind == Kind::Close && group(below, end) == Side::Unit;
                 for (int j = below; j < end; ++j)
                     whole = whole && tokens.at(j).kind != Kind::Number && tokens.at(j).kind != Kind::Value;
+            } else if (below >= 0 && tokens.at(below).kind == Kind::Number && !several) {
+                // "6 L/100 km", but not "5 €/2"; nothing more behind it.
+                const int of = nextSolid(tokens, below + 1);
+                whole = spacedSlash && of >= 0 && tokens.at(of).kind == Kind::Unit;
+                if (!whole)
+                    break;
+                product = true;
+                end = withPowers(of);
+                whole = !(end + 1 < tokens.size() && isOperator(end + 1, "/"));
+                word = word || per;
+                ++parts;
+                break;
             } else {
                 whole = below >= 0 && tokens.at(below).kind == Kind::Unit && (!several || spacedSlash);
                 if (!whole)
@@ -2442,13 +2472,7 @@ FreeText::Translation FreeText::translate(const QString &input, const QMap<QStri
                      || (tokens.at(over).kind == Kind::Unit && unitRatio()
                          && unitRatio()(tokens.at(over).english, tokens.at(unit).english) > 0))))
             continue;
-        Token open, close;
-        open.kind = Kind::Open;
-        open.english = QStringLiteral("(");
-        close.kind = Kind::Close;
-        close.english = QStringLiteral(")");
-        tokens.insert(end + 1, close);
-        tokens.insert(first, open);
+        parenthesised(first, end);
     }
     // 6. The English text. A function followed directly by a number, a name
     // or a constant takes it with its sign as its argument ("sin 30" ->

@@ -200,7 +200,22 @@ private slots:
         row("100 / 5 kWh/kg", "20 kg/kWh");
         row("900 kg / 15 kg/m²/h", "60 h·m²");
         row("n = 6\n90 € / n €/kWh", "15 kWh");
+        // A rate per a number of units, with spaces around the division.
+        row("60 L / 6 L/100 km", "1,000 km");
+        row("60 l / 6 l/100km", "1,000 km");
+        row("60 L / 6 L/100 km in km", "1,000 km");
+        row("60 L / 6 L pro 100 km", "1,000 km");
+        row("60 L / 6 L/100 km * 2", "2,000 km");
+        row("10 kg / 2 kg/5 m²", "25 m²");
+        row("n = 6\n60 L / n L/100 km", "1,000 km");
         // stays
+        row("60 L/6 L/100 km", "0.0001 m^−1"); // without spaces: from the left
+        row("60 L / 6 L / 100 km", "0.0001 m^−1");
+        row("100 € / 5 €/2 / 5 m", "2 m^−1");
+        row("6 L/100 km", "0.06 L/km");
+        row("6 L / 100 km", "0.06 L/km");
+        row("1/2 L/100 km", "0.005 L/km"); // was 0.005 m⁴
+        row("3/4 L/100 km * 200 km", "1.5 L");
         row("90 € / (0,30 €/kWh)", "300 kWh");
         row("90 € / 1,80 €/L", "50 L");
         row("90 € / 20 €/h", "4.5 h");

@@ -164,8 +164,18 @@ private slots:
         row("0,30 €/kWh * 2 kW", "0.6 €/h");
         row("2 kW * 0,30 €/kWh", "0.6 €/h");
         row("1000 W/m² * 5 h", "5,000 Wh/m²");
-        // As before: the corpus of everyday lines pins this shape.
-        row("12 € / h * 40 h/week", "2.857142857142857 €/h");
+        // The time a rate is per comes from the other one.
+        row("12 € / h * 40 h/week", "480 €/week");
+        row("40 h/Woche * 20 €/h", "800 €/week");
+        row("12 €/h * 8 h/d", "96 €/d");
+        row("850 €/Monat * 12 Monate/Jahr", "10,200 €/year");
+        row("50 km/Tag * 220 Tage/Jahr", "11,000 km/year");
+        row("Lohn = 20 €/h\nLohn * 40 h/Woche", "800 €/week");
+        // As before.
+        row("12 €/h * 40 h", "480 €");
+        row("3 €/kg * 2 kg/m²", "6 €/m²");
+        row("60 km/h * 2 h/d", "120 km/d");
+        row("10 m/s * 36 km/h", "100 m²/s²");
         row("8 h/d * 5 d/Woche", "0.2380952380952381");
         row("40 h/Woche * 20 €/h in €/Woche", "800 €/week");
         row("1000 W/m² * 5 h in kWh/m²", "5 kWh/m²");

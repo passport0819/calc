@@ -313,7 +313,7 @@ Umfang 2 * pi * 0,35 m	error
 100 °F in °C	ok	37.77777777777778 °C
 20 °C + 5 °C	ok	25 °C
 20 °C - 5 K	ok	15 °C
-450 km / 6 l/100km	ok	750 m^−3
+450 km / 6 l/100km	ok	7,500 km²/L
 450 km * 6 l / 100 km	ok	27 L
 450 km * 6 l/100 km	ok	27 L
 6 l/100 km * 450 km	ok	27 L
@@ -2263,7 +2263,7 @@ Mehl 500 g * 1,5	error
 100 g in oz	ok	3.527396194958041 oz
 2 lbs in kg	ok	0.90718474 kg
 800 g + 1,2 kg	ok	2 kg
-450 km / 6,5 l/100 km	ok	692.3076923076923 m^−3
+450 km / 6,5 l/100 km	ok	6,923.076923076923 km²/L
 6,5 l/100 km * 450 km	ok	29.25 L
 6,5 l / 100 km * 450 km	ok	29.25 L
 450 km * 6,5 l / 100 km	ok	29.25 L
@@ -3223,7 +3223,7 @@ EUR 50 + EUR 25	ok	75 €
 1500 €/month * 12 month	ok	18,000 €
 40000 € / year in €/month	ok	3,333.333333333333 €/month
 3000 €/month in €/year	ok	36,000 €/year
-12 € / h * 40 h/week	ok	2.857142857142857 €/h
+12 € / h * 40 h/week	ok	480 €/week
 50 € / 1 h in €/min	ok	0.8333333333333333 €/min
 50 €/h * 90 min	ok	75 €
 30 € * 2.5 h/h	ok	75 €

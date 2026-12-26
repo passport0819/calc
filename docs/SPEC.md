@@ -430,9 +430,9 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   or watts meet hours, and libqalculate has units nobody typed or another
   currency than the line comes to, the units left are shown: 0,30 €/kWh ×
   2 kW = "0.6 €/h", 1000 W/m² × 5 h = "5,000 Wh/m²", 20 €/h × 1,10 $/€ =
-  "22 $/h". A result in units typed stays as in 0.6.4, also where it reads
-  oddly: 12 €/h × 40 h/Woche = "2.857142857142857 €/h" (480 €/week; type
-  "in €/Woche").
+  "22 $/h". So also where libqalculate leaves the unit that cancels in the
+  place of another: 12 €/h × 40 h/Woche = "480 €/week" (0.6.4 to 0.16.0:
+  "2.857142857142857 €/h"), 60 km/h × 2 h/d = "120 km/d".
 - An exchange rate typed as money per one unit of another currency is shown
   as typed (since 0.17.0), also times a number and through its name:
   Kurs = 1,10 $/€ = "1.1 $/€" (0.16.0: that rate divided by the table's,
@@ -687,13 +687,12 @@ fit.
 - Divided by a price or rate (since 0.17.0 for every unit): a rate written
   tight after a division is one amount, as a name for it would be: "100 km /
   50 km/h" = "2 h", "90 € / 0,30 €/kWh" = "300 kWh", "90 € / 1,80 € pro
-  Liter" = "50 L". A rate per more than one unit only with spaces around
-  the division ("900 kg / 15 kg/m²/h" = "60 h·m²"); one per a number of units
-  is still divided from the left when typed ("60 L / 6 L/100 km"), a name
-  for it or parentheses give 1,000 km.
+  Liter" = "50 L". A rate per more than one unit or per a number of units
+  only with spaces around the division ("900 kg / 15 kg/m²/h" = "60 h·m²",
+  "60 L / 6 L/100 km" = "1,000 km"; "60 L/6 L/100 km" divides from the left).
   With spaces around every slash the line divides from left to right ("100
   € / 5 € / m²" = "20 m^−2"). An unspaced fraction is the number of its
-  unit: "1/2 kWh/m²" = "0.5 kWh/m²", and after a spaced × too: "200 € *
+  unit: "1/2 kWh/m²" = "0.5 kWh/m²", "1/2 L/100 km" = "0.005 L/km", and after a spaced × too: "200 € *
   1/2 %" = "1 €", "20 €/h * 1/2 h" = "10 €".
 - Refused as unclear (since 0.7.0), "not understood": two binary operators
   in a row ("5 / / 2", "5 * * 2", "2 * * 3"; only a sign may follow an
