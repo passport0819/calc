@@ -387,16 +387,23 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
 - Among several units no prefix is chosen after units of one kind were
   cancelled (70 kg × 9,81 m/s² × 3 km = "2,060,100 kg·m²/s²"), and base
   units are never gathered into the gray or the sievert (10 m/s × 36 km/h =
-  "100 m²/s²").
+  "100 m²/s²"); since 0.17.0 no result is in them: 4,18 kJ/kg = "4.18
+  kJ/kg", 500 kcal / 100 g = "5 kcal/g" (0.16.0: "4,180 Gy").
 - Units of one kind that appear with two prefixes cancel or add when an
   amount is divided by an amount: 10 kg / 500 g = 20, 40 g / 80 kg =
   0.0005, 4 GB / 2 MB = 2,000, 2.99 €/kg × 500 g = "1.50 €". A rate typed
-  as units alone stays as typed: 15 mg/kg = "15 mg/kg".
+  as units alone stays as typed: 15 mg/kg = "15 mg/kg". Since 0.17.0 such
+  rates of one unit in several prefixes add up in the first one's units:
+  3 g/kg + 500 mg/kg = "3.5 g/kg", 3 mL/L + 1 cL/L = "13 mL/L".
 - A result is never turned by itself into a unit of the inverse kind:
   1 / (50 Hz) = "0.02 s", 1 / (2 W) = "0.5 W^−1". A conversion typed to
   such a unit is carried out (5 min/km in km/h = "12 km/h").
 - Prices per unit in units of one kind add up in the first term's units:
-  0,32 €/kWh − 5 ct/kWh = "0.27 €/kWh".
+  0,32 €/kWh − 5 ct/kWh = "0.27 €/kWh". Since 0.17.0 also when a unit is
+  typed with several prefixes, where the result would otherwise be in units
+  or prefixes nobody typed: 300 €/MWh + 5 ct/kWh = "350 €/MWh", 5 kWh/m² +
+  300 Wh/m² = "5.3 kWh/m²", 5 MB/s + 300 kB/s = "5.3 MB/s" (500 m/h +
+  100 km/h stays "100.5 km/h").
 - A quotient of units typed in the line is kept where libqalculate would
   change it (since 0.7.0): 0,32 €/kWh = "0.32 €/kWh", 32 ct/kWh =
   "32 ct/kWh", 6,5 l/100 km = "0.065 L/km", 100 km / 8 L = "12.5 km/L",
@@ -404,6 +411,18 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   libqalculate: 3 € / 500 g = "6 €/kg", 1000 W / 230 V = "4.347826086956522
   A"; kW × min and Ah × V stay joules (0,5 kW × 30 min = "900,000 J",
   60 Ah × 12 V = "2,592,000 J").
+- Rates multiplied (since 0.17.0): where a typed unit cancels with itself,
+  or watts meet hours, and libqalculate has units nobody typed or another
+  currency than the line comes to, the units left are shown: 0,30 €/kWh ×
+  2 kW = "0.6 €/h", 1000 W/m² × 5 h = "5,000 Wh/m²", 20 €/h × 1,10 $/€ =
+  "22 $/h". A result in units typed stays as in 0.6.4, also where it reads
+  oddly: 12 €/h × 40 h/Woche = "2.857142857142857 €/h" (480 €/week; type
+  "in €/Woche").
+- An exchange rate typed as money per one unit of another currency is shown
+  as typed (since 0.17.0), also times a number and through its name:
+  Kurs = 1,10 $/€ = "1.1 $/€" (0.16.0: that rate divided by the table's,
+  "0.967"), without a rates date. The name calculates as before (100 € ×
+  Kurs = "110 $"). A ratio of two amounts (5 € / 5 $) stays a number.
 - Watts typed with hours come back in watt-hours with the watt's prefix
   (calc adds a "Wh" unit to libqalculate to show them): 3500 kWh =
   "3,500 kWh", 2 kW × 3 h = "6 kWh", 2 kWh × 0,30 = "0.6 kWh".
@@ -468,7 +487,11 @@ only where the list below says so; where 0.6.4 showed one unit, it stays (1 J / 
   (shown "10 °C"), "D in °C" = "10 °C", but "D in °F" and "D in K" are
   refused (0.8.0 showed 50 °F and 283.15 K), and so is "D + 2 K" ("A
   temperature difference cannot be added to kelvins"; it would be counted
-  from absolute zero, 285.15 K). A sum of two scales is refused ("Cannot add °F and °C").
+  from absolute zero, 285.15 K). Since 0.17.0 such a name multiplied or
+  divided beside kelvins counts as its difference in kelvins, like the
+  difference typed: D × 100 W/K = "1 kW", D / 5 K = "2". This holds for a
+  difference and its multiples only, not for a temperature worked out with
+  one (Innen + D). A sum of two scales is refused ("Cannot add °F and °C").
 - A conversion is ok only when the result is an amount of exactly the
   target with its powers, or of a whole power of it ((5 kg)² in lb =
   "121.5090226191843 lb²"). "1 m in ft²" and "1 L in m²" are "Cannot
@@ -510,7 +533,10 @@ Errors (exact texts):
   not affected, and a line with + or − and a conversion is as in 0.6.4
   ("(20 °C + 5 K) − 30 °C in K" = "−5 K").
 - "Cannot add 5 € and 1", "Cannot add 5 kg and 3 m": the first sum typed
-  whose terms do not add up ("(5 € + 1) × 2" → "Cannot add 5 € and 1"). A
+  whose terms do not add up ("(5 € + 1) × 2" → "Cannot add 5 € and 1"),
+  since 0.17.0 also inside a quotient ("1 / (5 € + 3)", "20 €/h + 5 km/h" →
+  "Cannot add 20 €/h and 5 km/h"), each term in the units typed ("3 kWh + 5"
+  → "Cannot add 3 kWh and 5"). A
   term that is zero is never named ("5 kg + 0 + 3 m" → "Cannot add 5 kg and
   3 m").
   Where none is found (a sum of more than 12 terms) only the kinds are
